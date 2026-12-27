@@ -262,9 +262,13 @@ public struct RootView: View {
                 .foregroundStyle(Color.rmText)
                 .frame(minWidth: 60, alignment: .leading)
 
-            TopSearchField(initialText: state.searchQuery) { query in
-                state.selectTab(.search)
-                state.runSearch(query)
+            // 搜索页使用页面内的大搜索框（带搜索按钮）；其余页面用顶栏全局搜索，
+            // 同一时间只显示一个搜索入口，避免重复和状态不同步。
+            if !(state.path.isEmpty && state.activeTab == .search) {
+                TopSearchField(initialText: state.searchQuery) { query in
+                    state.selectTab(.search)
+                    state.runSearch(query)
+                }
             }
 
             Spacer(minLength: 8)

@@ -938,7 +938,7 @@ private struct SearchBar: View {
         HStack(spacing: 10) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.rmMuted)
-                RMPlainTextField(text: $text, placeholder: "搜索剧名或拼音首字母…",
+                RMPlainTextField(text: $text, placeholder: "搜索剧名、演员或关键词…",
                                  fontSize: 13) { value in onSubmit(value) }
                     .frame(maxWidth: .infinity)
                     .frame(height: 20)
