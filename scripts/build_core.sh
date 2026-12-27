@@ -20,6 +20,10 @@ done
 
 # 本机 /opt/homebrew/bin/rustc 因 Homebrew llvm 与 z3 版本不匹配无法启动，
 # 改用 rustup 自带 rustc（cargo 仍用 Homebrew 版本）。
-RUSTC="$(rustup which rustc)" cargo build -p lvguo-core --release --target "$TARGET" --manifest-path "$SRC/Cargo.toml"
-cp "$SRC/target/$TARGET/release/liblvguo_core.a" "$ROOT/Vendor/liblvguo_core.a"
-echo "✅ 核心静态库已更新: $ROOT/Vendor/liblvguo_core.a"
+# macOS 27 dyld 要求 __LINKEDIT 字符串表 8 字节对齐；Xcode 27 链接器默认旧 LC_DYLD_INFO
+# 格式会生成 4 字节对齐的字符串表导致 dlopen 失败（mis-aligned LINKEDIT string pool）。
+# 强制 chained fixups 可规避。
+RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-fixup_chains" \
+  RUSTC="$(rustup which rustc)" cargo build -p lvguo-core --release --target "$TARGET" --manifest-path "$SRC/Cargo.toml"
+cp "$SRC/target/$TARGET/release/liblvguo_core.dylib" "$ROOT/Vendor/liblvguo_core.dylib"
+echo "✅ 核心动态库已更新: $ROOT/Vendor/liblvguo_core.dylib"

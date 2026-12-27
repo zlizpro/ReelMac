@@ -40,8 +40,8 @@ index 0f5c42e..6394c32 100644
      pub artifacts: HashMap<String, CoreArtifactInfo>,
  }
  
-+/// GuoDuo：核心热更新验签公钥（Ed25519，base64）。私钥只在发布机上。
-+pub const GUODUO_CORE_SIGN_PUBKEY: &str = "cmJha8kH0WlM/cWl7Tl0Pss/90XTre5zDIp8WuviLE8=";
++/// ReelMac：核心热更新验签公钥（Ed25519，base64）。私钥只在发布机上。
++pub const GUODUO_CORE_SIGN_PUBKEY: &str = "n+cezewD638y3+/pXnLUNmNBsY+Wuvn5Gw1k0wKRwWY=";
 +
 +/// GuoDuo：每个架构条目单独签名，内容 = "version|abiVersion|target|url|sha256|size"，与发布脚本一致。
 +pub fn manifest_sign_payload(manifest: &CoreManifest, target: &str, art: &CoreArtifactInfo) -> String {

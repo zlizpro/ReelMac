@@ -9,16 +9,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     targets: [
         .target(
-            name: "LvguoCoreC",
-            path: "CoreLib",
-            publicHeadersPath: "include",
-            linkerSettings: [
-                .unsafeFlags(["\(vendor)/liblvguo_core.a", "-framework", "Security"])
-            ]
-        ),
-        .target(
-            name: "GuoDuoCore",
-            dependencies: ["LvguoCoreC"]
+            name: "GuoDuoCore"
         ),
         .target(
             name: "GuoDuoKit",

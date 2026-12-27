@@ -9,6 +9,8 @@ public final class CatalogService {
     public let mediaBaseURL: String
     public let target: String
     public let coreVersion: String
+    public let coreIsHotLoaded: Bool
+    public let coreLoadedPath: String
 
     public init(dataDir: String) throws {
         let client = try CoreClient(dataDir: dataDir)
@@ -16,6 +18,8 @@ public final class CatalogService {
         self.mediaBaseURL = client.initInfo["mediaBaseUrl"] as? String ?? ""
         self.target = client.initInfo["target"] as? String ?? ""
         self.coreVersion = client.initInfo["version"] as? String ?? CoreClient.coreVersion
+        self.coreIsHotLoaded = client.isHotLoaded
+        self.coreLoadedPath = client.loadedPath
     }
 
     /// 通用 action 调用，返回原始字典（供未建模的扩展 action 使用）。

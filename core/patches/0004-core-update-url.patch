@@ -7,10 +7,10 @@ index 3cb7e7e..ed397ac 100644
  
  /// 默认官方 Core 单文件更新源地址。
 -pub const DEFAULT_CORE_UPDATE_URL: &str = "https://update.pengfei.ink/api/v1/core/check";
-+/// GuoDuo：改指向自家下载站；编译时可用 GUODUO_CORE_UPDATE_URL 覆盖（局域网联调用）。
-+pub const DEFAULT_CORE_UPDATE_URL: &str = match option_env!("GUODUO_CORE_UPDATE_URL") {
++/// ReelMac：默认指向幕客签名 core 更新源；编译时可用 REELMAC_CORE_UPDATE_URL 覆盖。
++pub const DEFAULT_CORE_UPDATE_URL: &str = match option_env!("REELMAC_CORE_UPDATE_URL") {
 +    Some(v) if !v.is_empty() => v,
-+    _ => "https://dl.oneduo.app/guoduo/tv/core/manifest.json",
++    _ => "https://zlizpro.github.io/ReelMac/core-manifest.json",
 +};
  
  /// 默认官方客户端安装包检查更新地址（Web/PC 桌面端）。

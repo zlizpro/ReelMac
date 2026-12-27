@@ -63,6 +63,7 @@ public struct SettingsView: View {
     @State private var restEndMinute: Int = 7 * 60
     @State private var singleLoop = false
     @State private var updateChannel = 0
+    @State private var coreCustomUrlDraft = ""
     @State private var downloadDirDraft = ""
 
     private let qualityLabels = ["360P", "540P", "720P", "1080P"]
@@ -95,6 +96,8 @@ public struct SettingsView: View {
             restStartMinute = state.prefs.restStart
             restEndMinute = state.prefs.restEnd
             downloadDirDraft = state.downloadSettings.downloadDir
+            coreCustomUrlDraft = state.coreUpdateStatus?.customUrl ?? ""
+            state.refreshCoreUpdateStatus()
         }
     }
 
@@ -338,13 +341,36 @@ public struct SettingsView: View {
     private var updateCard: some View {
         card("更新") {
             row("更新渠道") {
-                RMSegmented(labels: ["官方默认", "自建渠道", "关闭更新"], index: Binding(
-                    get: { updateChannel },
+                let curMode = state.coreUpdateStatus?.mode ?? "disabled"
+                let curIdx = curMode == "custom" ? 1 : (curMode == "default" ? 0 : 2)
+                RMSegmented(labels: ["官方签名源", "自建渠道", "关闭更新"], index: Binding(
+                    get: { curIdx },
                     set: { v in
                         updateChannel = v
-                        if v != 0 { state.showNotice("自建渠道 / 关闭更新将在 Core 热更阶段启用") }
+                        let mode = ["default", "custom", "disabled"][max(0, min(v, 2))]
+                        if mode == "custom" {
+                            state.setCoreUpdateChannel(mode: "custom",
+                                                       customUrl: coreCustomUrlDraft.isEmpty ? nil : coreCustomUrlDraft)
+                        } else {
+                            state.setCoreUpdateChannel(mode: mode)
+                        }
                     }
                 ))
+            }
+            if (state.coreUpdateStatus?.mode ?? "disabled") == "custom" {
+                divider()
+                row("Core 自建源", subtitle: "签名 Manifest JSON 地址") {
+                    HStack(spacing: 6) {
+                        TextField("https://…/core-manifest.json", text: $coreCustomUrlDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 10))
+                            .frame(maxWidth: 180)
+                        Button("保存") {
+                            state.setCoreUpdateChannel(mode: "custom", customUrl: coreCustomUrlDraft)
+                        }
+                        .buttonStyle(RMGhostButtonStyle())
+                    }
+                }
             }
             divider()
             row("自动检查更新") {
@@ -380,11 +406,49 @@ public struct SettingsView: View {
                     .padding(.top, 2)
             }
             divider()
-            row("Core 更新", subtitle: "lvguo-core v\(state.catalog.coreVersion) · 静态链接") {
-                Button("检查更新") { state.showNotice("Core 热更将在 Phase 3 接入") }
-                    .buttonStyle(RMGhostButtonStyle())
+            row("Core 更新",
+                subtitle: "lvguo-core v\(state.catalog.coreVersion) · \(state.catalog.coreIsHotLoaded ? "热更库" : "内置基线")") {
+                HStack(spacing: 6) {
+                    Button(state.coreUpdateBusy ? "检查中…" : "检查更新") { state.checkCoreUpdate() }
+                        .buttonStyle(RMGhostButtonStyle())
+                        .disabled(state.coreUpdateBusy)
+                    if state.catalog.coreIsHotLoaded || state.coreUpdateStatus?.stagedExists == true
+                        || state.coreUpdateStatus?.restartRequired == true {
+                        Button("回滚热更") { state.rollbackCoreUpdate() }
+                            .buttonStyle(RMGhostButtonStyle())
+                    }
+                }
+            }
+            if let st = state.coreUpdateStatus {
+                if st.restartRequired == true || st.stagedExists == true {
+                    HStack(spacing: 8) {
+                        Text("已就绪 v\(st.stagedVersion ?? st.latestVersion ?? "")，重启应用后生效")
+                            .font(.system(size: 10)).foregroundStyle(Color.rmAccent)
+                        Spacer()
+                        Button("立即重启") { restartApp() }
+                            .buttonStyle(RMGhostButtonStyle())
+                    }
+                    .padding(.top, 2)
+                } else if let err = st.lastError, !err.isEmpty {
+                    Text("最近检查：\(err)")
+                        .font(.system(size: 10)).foregroundStyle(Color.red)
+                        .padding(.top, 2)
+                } else if let latest = st.latestVersion, !latest.isEmpty {
+                    Text("签名源最新版本：v\(latest)（当前 v\(st.currentVersion ?? state.catalog.coreVersion)）")
+                        .font(.system(size: 10)).foregroundStyle(Color.rmSecondary)
+                        .padding(.top, 2)
+                }
             }
         }
+    }
+
+    private func restartApp() {
+        let path = Bundle.main.bundlePath
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-n", path]
+        try? p.run()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
     }
 
     private var downloadCard: some View {

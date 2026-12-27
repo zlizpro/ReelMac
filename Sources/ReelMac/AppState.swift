@@ -91,6 +91,8 @@ public final class AppState: ObservableObject {
     @Published public var upcomingReservations: [ReservationItem] = []
     @Published public var downloadTasks: [DownloadTaskItem] = []
     @Published public var downloadSettings = DownloadSettings()
+    @Published public var coreUpdateStatus: CoreUpdateStatus?
+    @Published public var coreUpdateBusy = false
 
     public let catalog: CatalogService
     public let media: MediaService
@@ -128,6 +130,7 @@ public final class AppState: ObservableObject {
         historyItems = store.history()
         downloadSettings = (try? catalog.downloadSettings()) ?? DownloadSettings()
         downloadTasks = (try? catalog.downloadList()) ?? []
+        coreUpdateStatus = try? catalog.coreUpdateStatus()
         engine.setRate(prefs.playbackSpeed)
 
         engine.fallbackGearProvider = { [weak self] side in
@@ -421,6 +424,75 @@ public final class AppState: ObservableObject {
         var next = downloadSettings
         mutate(&next)
         updateDownloadSettings(next)
+    }
+
+    // MARK: - Core 热更（绿果宿主式 dylib 热替换 + Ed25519 签名源）
+
+    public func refreshCoreUpdateStatus() {
+        let c = catalog
+        Task.detached { [weak self] in
+            if let st = try? c.coreUpdateStatus() {
+                await MainActor.run { self?.coreUpdateStatus = st }
+            }
+        }
+    }
+
+    public func checkCoreUpdate() {
+        guard !coreUpdateBusy else { return }
+        coreUpdateBusy = true
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                let st = try c.coreUpdateCheck(autoDownload: true)
+                await MainActor.run {
+                    self?.coreUpdateBusy = false
+                    self?.coreUpdateStatus = st
+                    if st.restartRequired == true {
+                        let v = st.stagedVersion ?? st.latestVersion ?? ""
+                        self?.showNotice("Core 已下载到 \(v)，重启应用后生效")
+                    } else if let err = st.lastError, !err.isEmpty {
+                        self?.showNotice("Core 更新检查失败：\(err)")
+                    } else {
+                        self?.showNotice("Core 已是最新（v\(st.currentVersion ?? self?.catalog.coreVersion ?? "")）")
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self?.coreUpdateBusy = false
+                    self?.showNotice("Core 更新检查失败：\(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    public func setCoreUpdateChannel(mode: String, customUrl: String? = nil) {
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                let st = try c.coreUpdateChannel(mode: mode, customUrl: customUrl)
+                await MainActor.run {
+                    self?.coreUpdateStatus = st
+                    self?.showNotice("Core 更新渠道：\(st.modeLabel)")
+                }
+            } catch {
+                await MainActor.run { self?.showNotice("切换 Core 更新渠道失败：\(error.localizedDescription)") }
+            }
+        }
+    }
+
+    public func rollbackCoreUpdate() {
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                let st = try c.coreUpdateRollback()
+                await MainActor.run {
+                    self?.coreUpdateStatus = st
+                    self?.showNotice("已清除热更 Core，重启应用后恢复内置基线")
+                }
+            } catch {
+                await MainActor.run { self?.showNotice("回滚 Core 失败：\(error.localizedDescription)") }
+            }
+        }
     }
 
     public func toggleFavorite(_ id: String, enabled: Bool? = nil) {

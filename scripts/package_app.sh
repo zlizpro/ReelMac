@@ -20,6 +20,9 @@ if [ -d "$ROOT/Vendor/SparkleDist/Sparkle.framework" ]; then
     mkdir -p "$APP/Contents/Frameworks"
     cp -R "$ROOT/Vendor/SparkleDist/Sparkle.framework" "$APP/Contents/Frameworks/"
 fi
+# 内置基线 core dylib（热更库在 <dataDir>/core_hot/ 运行时由 CoreClient 加载）
+mkdir -p "$APP/Contents/Frameworks"
+cp "$ROOT/Vendor/liblvguo_core.dylib" "$APP/Contents/Frameworks/liblvguo_core.dylib"
 chmod +x "$APP/Contents/MacOS/ReelMac"
-codesign --force --deep --sign - "$APP"
+codesign --force --deep --options runtime --entitlements "$ROOT/Resources/ReelMac.entitlements" --sign - "$APP"
 echo "PACKED: $APP"
