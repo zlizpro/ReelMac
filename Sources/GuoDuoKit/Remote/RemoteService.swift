@@ -183,9 +183,15 @@ public final class RemoteService {
         let bridge = delegate ?? fallbackDelegate
 
         // 静态遥控页，原样复用 Android 版 companion.html
-        if path == "/" || path == "/index.html" {
+        if path == "/" || path == "/index.html" || path == "/%23remote" || path == "/%23search" {
             let html = (try? String(contentsOf: Self.companionURL(), encoding: .utf8)) ?? ""
-            let page = html.replacingOccurrences(of: "__TV_SESSION__", with: auth.issueToken())
+            var page = html.replacingOccurrences(of: "__TV_SESSION__", with: auth.issueToken())
+            // 兼容旧二维码：/%23remote、/%23search 被编码成路径时，在页面脚本运行前还原成 hash。
+            if path.hasPrefix("/%23") {
+                let hash = String(path.dropFirst(4))
+                let fix = "<head><script>try{history.replaceState(null,'','/#\(hash)')}catch(e){location.hash='#\(hash)'}</script>"
+                page = page.replacingOccurrences(of: "<head>", with: fix)
+            }
             return (200, "text/html; charset=utf-8", Data(page.utf8), nil)
         }
         if path == "/manifest.webmanifest" {

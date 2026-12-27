@@ -2064,7 +2064,8 @@ public struct RemoteQRView: View {
             }
             Text("手机遥控").font(.system(size: 22, weight: .bold)).foregroundStyle(Color.rmText)
             if let url = state.remoteURL {
-                if let qr = Self.qrImage(for: url.appendingPathComponent("#remote").absoluteString) {
+                let qrText = Self.qrAddress(base: url.absoluteString)
+                if let qr = Self.qrImage(for: qrText) {
                     Image(nsImage: qr)
                         .interpolation(.none)
                         .resizable()
@@ -2079,7 +2080,7 @@ public struct RemoteQRView: View {
                         .foregroundStyle(Color.rmText)
                     Button(copied ? "已复制" : "复制") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                        NSPasteboard.general.setString(qrText, forType: .string)
                         copied = true
                     }.buttonStyle(RMGhostButtonStyle())
                 }
@@ -2090,6 +2091,12 @@ public struct RemoteQRView: View {
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// 拼接遥控页地址的 hash，不能用 appendingPathComponent（会把 # 编码成 %23 导致手机 404）。
+    static func qrAddress(base: String) -> String {
+        if base.contains("#") { return base }
+        return base + "#remote"
     }
 
     private static func qrImage(for text: String) -> NSImage? {
