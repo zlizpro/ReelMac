@@ -5,6 +5,7 @@ import SwiftUI
 public struct RootView: View {
     @ObservedObject public var state: AppState
     @AppStorage("reelmac.sidebarCollapsed") private var sidebarCollapsed = false
+    @State private var hoveringSidebarToggle = false
 
     public init(state: AppState) {
         self.state = state
@@ -64,18 +65,6 @@ public struct RootView: View {
                             .foregroundStyle(Color.rmMuted)
                     }
                     Spacer(minLength: 0)
-                    Button { toggleSidebar() } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.rmSecondary)
-                            .frame(width: 22, height: 22)
-                            .background(Color.rmSurface.opacity(0.72),
-                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .stroke(Color.rmBorder, lineWidth: 0.5))
-                    }
-                    .buttonStyle(.plain)
-                    .help("收起侧边栏")
                 }
             }
             .padding(.horizontal, sidebarCollapsed ? 0 : 16)
@@ -219,14 +208,15 @@ public struct RootView: View {
         HStack(spacing: 14) {
             Button { toggleSidebar() } label: {
                 Image(systemName: "sidebar.left")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color.rmSecondary)
                     .frame(width: 28, height: 28)
-                    .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(Color.rmBorder, lineWidth: 1))
+                    .background(hoveringSidebarToggle ? Color.rmSurface2 : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .onHover { hoveringSidebarToggle = $0 }
             .help(sidebarCollapsed ? "展开侧边栏" : "收起侧边栏")
 
             Text(pageTitle)
