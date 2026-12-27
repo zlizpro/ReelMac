@@ -262,27 +262,10 @@ public struct RootView: View {
                 .foregroundStyle(Color.rmText)
                 .frame(minWidth: 60, alignment: .leading)
 
-            HStack(spacing: 7) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.rmMuted)
-                TextField("搜索剧名、演员或关键词...", text: $state.searchQuery)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color.rmText)
-                    .onSubmit {
-                        state.selectTab(.search)
-                        state.runSearch(state.searchQuery)
-                    }
-                Text("⌘F").font(.system(size: 10)).foregroundStyle(Color.rmMuted)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 4))
+            TopSearchField(initialText: state.searchQuery) { query in
+                state.selectTab(.search)
+                state.runSearch(query)
             }
-            .padding(.horizontal, 10)
-            .frame(maxWidth: 520)
-            .frame(height: 30)
-            .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.rmBorder, lineWidth: 1))
 
             Spacer(minLength: 8)
 
@@ -411,6 +394,37 @@ public struct RootView: View {
             state.engine.togglePlayPause()
         default:
             break
+        }
+    }
+}
+
+/// 顶栏搜索框：输入只更新局部状态，不每次按键都发布 AppState，避免焦点丢失/回车失效和整页重绘。
+private struct TopSearchField: View {
+    let initialText: String
+    let onSubmit: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.rmMuted)
+            RMPlainTextField(text: $text, placeholder: "搜索剧名、演员或关键词...",
+                             fontSize: 12) { value in onSubmit(value) }
+                .frame(maxWidth: .infinity)
+                .frame(height: 18)
+            Text("⌘F").font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 4))
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: 520)
+        .frame(height: 30)
+        .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.rmBorder, lineWidth: 1))
+        .onAppear { text = initialText }
+        .onChange(of: initialText) { newValue in
+            if newValue != text { text = newValue }
         }
     }
 }

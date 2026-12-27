@@ -928,6 +928,35 @@ public struct CategoryView: View {
 
 // MARK: - 搜索
 
+/// 搜索页输入条：局部状态保存输入，避免每敲一个字发布 AppState 触发整页重绘/失去焦点。
+private struct SearchBar: View {
+    let initialText: String
+    let onSubmit: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Color.rmMuted)
+                RMPlainTextField(text: $text, placeholder: "搜索剧名或拼音首字母…",
+                                 fontSize: 13) { value in onSubmit(value) }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 20)
+            }
+            .padding(.horizontal, 12).frame(height: 34)
+            .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rmBorder, lineWidth: 1))
+
+            Button("搜索") { onSubmit(text) }
+                .buttonStyle(RMPrimaryButtonStyle())
+        }
+        .onAppear { text = initialText }
+        .onChange(of: initialText) { newValue in
+            if newValue != text { text = newValue }
+        }
+    }
+}
+
 public struct SearchPageView: View {
     @ObservedObject public var state: AppState
 
@@ -935,21 +964,8 @@ public struct SearchPageView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 pageHeader("搜索", subtitle: "三源合并：红果 · 西饭 · 河马")
-                HStack(spacing: 10) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "magnifyingglass").foregroundStyle(Color.rmMuted)
-                        TextField("搜索剧名或拼音首字母…", text: $state.searchQuery)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.rmText)
-                            .onSubmit { state.runSearch(state.searchQuery) }
-                    }
-                    .padding(.horizontal, 12).frame(height: 34)
-                    .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rmBorder, lineWidth: 1))
-
-                    Button("搜索") { state.runSearch(state.searchQuery) }
-                        .buttonStyle(RMPrimaryButtonStyle())
+                SearchBar(initialText: state.searchQuery) { query in
+                    state.runSearch(query)
                 }
 
                 if state.searchLoading && state.searchResults.isEmpty {
