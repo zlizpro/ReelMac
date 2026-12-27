@@ -5,7 +5,7 @@
 #   ./scripts/sign_and_notarize.sh
 # 正式发布：
 #   xcrun notarytool store-credentials "ReelMac-Notary" --apple-id ... --team-id ... --password ...
-#   SPARKLE_FEED_URL="https://your.domain/guoduomac/appcast.xml" \
+#   SPARKLE_FEED_URL="https://your.domain/reelmac/appcast.xml" \
 #   GUODUO_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 #   ./scripts/sign_and_notarize.sh
 set -euo pipefail

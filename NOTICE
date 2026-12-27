@@ -1,0 +1,54 @@
+幕客 · ReelMac
+===============
+
+macOS 桌面端短剧播放客户端，基于 SwiftUI 与 Rust 核心库 lvguo-core 构建。
+
+Copyright (C) 2026 zlizpro and ReelMac contributors
+
+本项目 macOS 侧的原创代码（SwiftUI 界面、C ABI 桥接、AVPlayer 播放引擎、
+手机遥控服务、本地存储、WatchCare、Sparkle 更新集成及相关构建/发行脚本）
+由上述版权人享有著作权。
+
+许可说明
+--------
+
+本项目整体以 GNU General Public License Version 3.0 only（GPL-3.0-only）
+授权分发，完整许可正文见根目录 LICENSE 文件（FSF 标准原文，未作修改）。
+
+之所以整体采用 GPL-3.0-only，是因为本项目静态链接并分发 GPL-3.0-only
+的 lvguo-core，且包含来自 GPL-3.0-only 上游项目的资源与协议实现。
+这不影响本项目原创部分由版权人另行授权的权利；如需对自有代码采用其他
+授权方式，请单独联系版权人。
+
+上游组件与署名
+--------------
+
+1. GuoDuo-TV（https://github.com/81199000/GuoDuo-TV）
+   Copyright 2026 Amor5207，GPL-3.0-only。
+   本项目的手机遥控网页 Sources/GuoDuoKit/Resources/companion.html、
+   遥控 HTTP/Bonjour 协议与部分业务逻辑源自该项目的设计或实现。
+   本项目为独立命名的 macOS 复刻/衍生作品，与「果多 / GuoDuo」官方
+   无隶属、授权或背书关系。
+
+2. lvguo-core（https://github.com/Amor5207/lvguo-core）
+   Copyright Amor5207，GPL-3.0-only。
+   锁定版本 commit d23d1af874860f62d63b53d276451322152a701a
+   （见 core/LVGUO_CORE_COMMIT），本地适配补丁见 core/patches/。
+   由 scripts/build_core.sh 从上游拉取源码并打补丁后编译静态库。
+
+第三方组件
+----------
+
+3. Sparkle 2.11.1（https://github.com/sparkle-project/Sparkle）
+   Copyright (c) 2006-2013 Andy Matuschak, 2009-2013 Elgato Systems GmbH,
+   2011-2014 Kornel Lesiński, 2015-2017 Mayur Pawashe, 2014 C.W. Betts,
+   2014 Petroules Corporation, 2014 Big Nerd Ranch；MIT License。
+   许可正文见 Vendor/SparkleDist/LICENSE（由 scripts/fetch_sparkle.sh 拉取）。
+   本项目仅使用其自动更新框架，不改变本项目其他部分的许可。
+
+分发要求
+--------
+
+分发本项目二进制或源码时，请一并保留本 NOTICE 与 LICENSE 文件，
+并按 GPL-3.0 第 6 条提供对应源码或其书面获取方式；上游组件的版权
+声明与许可文本不得移除。
