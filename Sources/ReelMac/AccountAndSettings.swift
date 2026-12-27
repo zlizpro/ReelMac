@@ -44,6 +44,7 @@ public struct LoginView: View {
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task { await startQR() }
+        .onDisappear { qrToken = "" }
     }
 
     private var qrSection: some View {
@@ -98,11 +99,13 @@ public struct LoginView: View {
 
     private func pollQR(token: String) {
         Task { @MainActor in
+            let c = state.catalog
             for _ in 0..<60 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
+                if Task.isCancelled { return }
                 guard qrToken == token else { return }
                 do {
-                    let res = try await state.catalog.qrPoll(token: token)
+                    let res = try await Task.detached { try c.qrPoll(token: token) }.value
                     switch res.state {
                     case "confirmed":
                         qrState = "登录成功"

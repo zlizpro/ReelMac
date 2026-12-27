@@ -131,11 +131,16 @@ public struct GlassMenu: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            guard isShowing, sheet == nil else { return }
-            if Date().timeIntervalSince(lastPoke) >= Self.autoHideSeconds {
-                isShowing = false
-                selectedIndex = 0
+        .task(id: isShowing) {
+            guard isShowing else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if Task.isCancelled || !isShowing { return }
+                if sheet == nil, Date().timeIntervalSince(lastPoke) >= Self.autoHideSeconds {
+                    isShowing = false
+                    selectedIndex = 0
+                    return
+                }
             }
         }
         .onChange(of: isShowing) { showing in

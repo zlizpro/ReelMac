@@ -100,12 +100,12 @@ struct PosterCard: View {
             hovering = on
             if on {
                 state.schedulePreview(for: series)
-            } else if state.preview.activeSeriesId == series.id {
-                state.preview.cancel()
+            } else {
+                state.preview.cancelIfCurrentOrPending(series.id)
             }
         }
         .onDisappear {
-            if state.preview.activeSeriesId == series.id { state.preview.cancel() }
+            state.preview.cancelIfCurrentOrPending(series.id)
         }
     }
 }
@@ -215,7 +215,6 @@ public struct HomeShelfView: View {
     @State private var hemaItems: [Series] = []
     @State private var upcomingItems: [Series] = []
     @State private var continueItems: [ContinueItem] = []
-    private let timer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
 
     private var recommendItems: [Series] {
         let items = state.home?.forYou.items ?? []
@@ -270,12 +269,16 @@ public struct HomeShelfView: View {
             continueItems = state.home?.continueItems ?? []
             await loadBoards()
         }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if Task.isCancelled { return }
+                guard heroItems.count > 1 else { continue }
+                heroIndex = (heroIndex + 1) % heroItems.count
+            }
+        }
         .onChange(of: state.home?.continueItems.count) { _ in
             continueItems = state.home?.continueItems ?? []
-        }
-        .onReceive(timer) { _ in
-            guard heroItems.count > 1 else { return }
-            heroIndex = (heroIndex + 1) % heroItems.count
         }
         .onDisappear { state.preview.cancel() }
     }
@@ -284,14 +287,7 @@ public struct HomeShelfView: View {
     private var heroSection: some View {
         if let s = currentHero {
             ZStack {
-                RMPlaceholderPoster(title: s.title)
-                if let cover = s.cover, let url = URL(string: cover) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        }
-                    }
-                }
+                RMThumbImage(urlString: s.cover, title: s.title, maxPixel: 1400)
                 Color.black.opacity(0.28)
                 LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.46), Color.black.opacity(0.12)],
                                startPoint: .leading, endPoint: .trailing)
@@ -989,7 +985,8 @@ public struct DownloadsPageView: View {
         .task {
             state.refreshDownloads()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                let delay: UInt64 = state.downloadTasks.isEmpty ? 3_000_000_000 : 1_000_000_000
+                try? await Task.sleep(nanoseconds: delay)
                 state.refreshDownloads()
             }
         }

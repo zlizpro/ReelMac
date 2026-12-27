@@ -341,7 +341,7 @@ public struct SettingsView: View {
     private var updateCard: some View {
         card("更新") {
             row("更新渠道") {
-                let curMode = state.coreUpdateStatus?.mode ?? "disabled"
+                let curMode = state.coreUpdateStatus?.mode ?? "default"
                 let curIdx = curMode == "custom" ? 1 : (curMode == "default" ? 0 : 2)
                 RMSegmented(labels: ["官方签名源", "自建渠道", "关闭更新"], index: Binding(
                     get: { curIdx },

@@ -39,14 +39,14 @@ struct ReelMacApp: App {
     @StateObject private var state = AppState()
     @StateObject private var updater = UpdateManager.shared
 
-    init() {
-        appDelegate.onTerminate = { [weak state] in state?.stop() }
-    }
-
     var body: some Scene {
         WindowGroup("幕客 · ReelMac") {
             RootView(state: state)
                 .frame(minWidth: 980, minHeight: 640)
+                .onAppear {
+                    let appState = state
+                    appDelegate.onTerminate = { [weak appState] in appState?.stop() }
+                }
         }
         .windowStyle(.titleBar)
         .defaultSize(width: 1360, height: 860)

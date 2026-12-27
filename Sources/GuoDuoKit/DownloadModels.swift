@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - 离线下载（lvguo-core download.*）
 
-public struct DownloadTaskItem: Codable, Identifiable, Sendable {
+public struct DownloadTaskItem: Codable, Identifiable, Sendable, Equatable {
     public var id: String
     public var seriesId: String?
     public var seriesTitle: String?

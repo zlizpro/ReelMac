@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 
 /// 主程序 AppIcon（侧边栏品牌区使用真实应用图标，而不是文字占位 Logo）。
@@ -145,6 +146,90 @@ struct RMPlaceholderPoster: View {
     }
 }
 
+/// 封面图加载器：下载后按显示尺寸降采样，并用 NSCache 限制解码图内存（避免全尺寸海报解码占数百 MB）。
+@MainActor
+final class RMImageLoader {
+    static let shared = RMImageLoader()
+    private let cache = NSCache<NSString, NSImage>()
+    private var inflight: [String: Task<NSImage?, Never>] = [:]
+
+    private init() {
+        cache.totalCostLimit = 48 * 1024 * 1024
+        cache.countLimit = 160
+    }
+
+    func cached(url: String, maxPixel: Int) -> NSImage? {
+        cache.object(forKey: "\(url)#\(maxPixel)" as NSString)
+    }
+
+    func load(urlString: String, maxPixel: Int) async -> NSImage? {
+        let key = "\(urlString)#\(maxPixel)"
+        if let img = cache.object(forKey: key as NSString) { return img }
+        if let running = inflight[key] { return await running.value }
+        let task = Task.detached(priority: .utility) { () -> NSImage? in
+            guard let url = URL(string: urlString) else { return nil }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 15
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode) else { return nil }
+            return Self.downsample(data: data, maxPixel: maxPixel)
+        }
+        inflight[key] = task
+        let image = await task.value
+        inflight[key] = nil
+        if let image {
+            let cost = Int(min(image.size.width * image.size.height * 4, 32 * 1024 * 1024))
+            cache.setObject(image, forKey: key as NSString, cost: cost)
+        }
+        return image
+    }
+
+    nonisolated private static func downsample(data: Data, maxPixel: Int) -> NSImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+    }
+}
+
+/// 降采样封面视图：按目标尺寸解码并缓存，替代 AsyncImage 全尺寸解码。
+struct RMThumbImage: View {
+    let urlString: String?
+    let title: String
+    var maxPixel: Int = 480
+    var cornerRadius: CGFloat = 0
+    @State private var image: NSImage?
+
+    var body: some View {
+        ZStack {
+            RMPlaceholderPoster(title: title)
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.medium)
+                    .scaledToFill()
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .task(id: urlString) {
+            image = nil
+            guard let urlString, !urlString.isEmpty else { return }
+            if let cached = RMImageLoader.shared.cached(url: urlString, maxPixel: maxPixel) {
+                image = cached
+                return
+            }
+            let loaded = await RMImageLoader.shared.load(urlString: urlString, maxPixel: maxPixel)
+            if !Task.isCancelled { image = loaded }
+        }
+    }
+}
+
 /// 封面图 + 渐变占位，统一 10px 圆角与裁切。
 struct RMCover: View {
     let urlString: String?
@@ -152,17 +237,7 @@ struct RMCover: View {
     var cornerRadius: CGFloat = 10
 
     var body: some View {
-        ZStack {
-            RMPlaceholderPoster(title: title)
-            if let urlString, let url = URL(string: urlString) {
-                AsyncImage(url: url) { phase in
-                    if case .success(let image) = phase {
-                        image.resizable().scaledToFill()
-                    }
-                }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        RMThumbImage(urlString: urlString, title: title, maxPixel: 480, cornerRadius: cornerRadius)
     }
 }
 

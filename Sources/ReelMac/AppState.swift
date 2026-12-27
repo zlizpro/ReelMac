@@ -115,9 +115,20 @@ public final class AppState: ObservableObject {
     private var autoRestartTask: Task<Void, Never>?
     private var promptedCoreVersion = ""
     private var corePollInFlight = false
+    private var downloadPollInFlight = false
+    private var lastProgressPersistAt: TimeInterval = 0
+    private var lastProgressReportAt: TimeInterval = 0
+    private var lastProgressEpisodeKey = ""
+    private var openSeriesToken = 0
+    private var playRequestToken = 0
+    private let homeCacheURL: URL
+    private let rankCacheURL: URL
 
     public init() {
-        let dataDir = AppPaths.supportDirectory().path
+        let support = AppPaths.supportDirectory()
+        let dataDir = support.path
+        homeCacheURL = support.appendingPathComponent("home_cache.json")
+        rankCacheURL = support.appendingPathComponent("rank_cache.json")
         try? FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
         do {
             catalog = try CatalogService(dataDir: dataDir)
@@ -134,9 +145,16 @@ public final class AppState: ObservableObject {
         )
         favorites = store.favorites()
         historyItems = store.history()
-        downloadSettings = (try? catalog.downloadSettings()) ?? DownloadSettings()
-        downloadTasks = (try? catalog.downloadList()) ?? []
-        coreUpdateStatus = try? catalog.coreUpdateStatus()
+        // 启动先用上次成功拉取的首页/榜单缓存填满首屏，网络刷新回来后再覆盖，避免启动空白转圈。
+        if let data = try? Data(contentsOf: homeCacheURL),
+           let cachedHome = try? JSONDecoder().decode(HomeResponse.self, from: data) {
+            home = cachedHome
+            feedItems = cachedHome.forYou.items
+        }
+        if let data = try? Data(contentsOf: rankCacheURL),
+           let cachedRank = try? JSONDecoder().decode(ItemPage.self, from: data) {
+            rankItems = cachedRank.items
+        }
         engine.setRate(prefs.playbackSpeed)
 
         engine.fallbackGearProvider = { [weak self] side in
@@ -155,17 +173,48 @@ public final class AppState: ObservableObject {
             guard let self, let detail = self.detail,
                   self.engine.meta.episodeIndex < detail.episodes.count else { return }
             let ep = detail.episodes[self.engine.meta.episodeIndex]
-            let durationMs = Int64(self.engine.duration * 1000)
-            let entry = LibraryEntry(seriesId: detail.id, title: detail.title,
-                                     cover: detail.cover ?? "", vid: ep.vid,
-                                     episodeIndex: ep.index, episodeCount: detail.episodeCount,
-                                     positionMs: Int(ms), durationMs: Int(durationMs))
-            self.store.recordProgress(entry)
-            self.historyItems = self.store.history()
-            try? self.catalog.reportProgress(seriesId: detail.id, vid: ep.vid,
-                                             index: ep.index, positionMs: ms,
-                                             title: detail.title, cover: detail.cover ?? "",
-                                             episodeCount: detail.episodeCount)
+            let now = Date().timeIntervalSince1970
+            let key = "\(detail.id)|\(ep.vid)|\(ep.index)"
+            let episodeChanged = key != self.lastProgressEpisodeKey
+
+            // 本地进度：最多每 2 秒落盘一次；播放页可见时不刷新 @Published historyItems，
+            // 避免每 2 秒触发整棵 SwiftUI 视图树重绘。切到历史页时会重新读取。
+            if episodeChanged || now - self.lastProgressPersistAt >= 2.0 {
+                self.lastProgressPersistAt = now
+                let durationMs = Int64(self.engine.duration * 1000)
+                let entry = LibraryEntry(seriesId: detail.id, title: detail.title,
+                                         cover: detail.cover ?? "", vid: ep.vid,
+                                         episodeIndex: ep.index, episodeCount: detail.episodeCount,
+                                         positionMs: Int(ms), durationMs: Int(durationMs))
+                let store = self.store
+                let refreshHistory = self.path.last?.isPlayer != true
+                Task.detached { [weak self] in
+                    store.recordProgress(entry)
+                    if refreshHistory {
+                        let items = store.history()
+                        await MainActor.run { self?.historyItems = items }
+                    }
+                }
+            }
+
+            // 云端进度上报：后台线程，最多每 10 秒一次，换集时立即上报。
+            if episodeChanged || now - self.lastProgressReportAt >= 10.0 {
+                self.lastProgressReportAt = now
+                self.lastProgressEpisodeKey = key
+                let c = self.catalog
+                let seriesId = detail.id
+                let vid = ep.vid
+                let index = ep.index
+                let title = detail.title
+                let cover = detail.cover ?? ""
+                let episodeCount = detail.episodeCount
+                let position = ms
+                Task.detached {
+                    try? c.reportProgress(seriesId: seriesId, vid: vid, index: index,
+                                          positionMs: position, title: title, cover: cover,
+                                          episodeCount: episodeCount)
+                }
+            }
         }
     }
 
@@ -200,6 +249,17 @@ public final class AppState: ObservableObject {
         syncMenuConfig()
         startCareTimer()
         startCoreUpdatePolling()
+        // 下载设置/任务与 Core 状态不阻塞启动首帧，后台读取后再发布。
+        let startupCatalog = catalog
+        Task.detached { [weak self] in
+            let ds = (try? startupCatalog.downloadSettings()) ?? DownloadSettings()
+            let tasks = (try? startupCatalog.downloadList()) ?? []
+            await MainActor.run {
+                guard let self else { return }
+                self.downloadSettings = ds
+                if self.downloadTasks != tasks { self.downloadTasks = tasks }
+            }
+        }
         await loadAccount()
         do {
             let catalog = self.catalog
@@ -209,6 +269,7 @@ public final class AppState: ObservableObject {
             self.home = homeData
             self.rankItems = rankData.items
             self.feedItems = homeData.forYou.items
+            self.saveHomeCache(home: homeData, rank: rankData)
             status = .ready
         } catch {
             status = .failed(error.localizedDescription)
@@ -234,9 +295,23 @@ public final class AppState: ObservableObject {
             home = h
             rankItems = r.items
             feedItems = h.forYou.items
+            saveHomeCache(home: h, rank: r)
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func saveHomeCache(home: HomeResponse, rank: ItemPage) {
+        let homeURL = homeCacheURL
+        let rankURL = rankCacheURL
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(home) {
+                try? data.write(to: homeURL, options: .atomic)
+            }
+            if let data = try? JSONEncoder().encode(rank) {
+                try? data.write(to: rankURL, options: .atomic)
+            }
         }
     }
 
@@ -342,10 +417,16 @@ public final class AppState: ObservableObject {
     // MARK: - 离线下载（Phase 3）
 
     public func refreshDownloads() {
+        guard !downloadPollInFlight else { return }
+        downloadPollInFlight = true
         let c = catalog
         Task.detached { [weak self] in
             let items = (try? c.downloadList()) ?? []
-            await MainActor.run { self?.downloadTasks = items }
+            await MainActor.run {
+                guard let self else { return }
+                self.downloadPollInFlight = false
+                if self.downloadTasks != items { self.downloadTasks = items }
+            }
         }
     }
 
@@ -461,7 +542,7 @@ public final class AppState: ObservableObject {
     }
 
     private func applyCoreUpdateStatus(_ st: CoreUpdateStatus, promptIfReady: Bool = true) {
-        coreUpdateStatus = st
+        if coreUpdateStatus != st { coreUpdateStatus = st }
         guard promptIfReady, st.isRestartReady else { return }
         let ver = st.readyVersion
         guard !ver.isEmpty, coreRestartPrompt == nil, promptedCoreVersion != ver else { return }
@@ -633,14 +714,18 @@ public final class AppState: ObservableObject {
         activeTab = tab
         path.removeAll()
         preview.cancel()
+        if tab == .history { historyItems = store.history() }
     }
 
     public func goBack() {
         if !path.isEmpty { path.removeLast() }
         else if activeTab != .home { activeTab = .home }
+        if path.isEmpty && activeTab == .history { historyItems = store.history() }
     }
 
     public func openSeries(id: String, resumeAtMs: Int64? = nil) async {
+        openSeriesToken += 1
+        let token = openSeriesToken
         // 若是从焦点预告点进来，把盒面已播的位置作为续播起点
         let previewPos = preview.previewPosition(seriesId: id)
         preview.cancel()
@@ -649,6 +734,7 @@ public final class AppState: ObservableObject {
         if OtherSources.isOther(id) {
             do {
                 let d = try await OtherSources.shared.detail(seriesId: id)
+                guard token == openSeriesToken else { return }
                 detail = d
                 seasons = []
                 gears = []
@@ -657,7 +743,7 @@ public final class AppState: ObservableObject {
                 path = [.detail(id)]
                 if startAt > 0 { showNotice("从上次观看位置继续") }
             } catch {
-                errorMessage = error.localizedDescription
+                if token == openSeriesToken { errorMessage = error.localizedDescription }
             }
             return
         }
@@ -665,16 +751,31 @@ public final class AppState: ObservableObject {
         do {
             let c = catalog
             let d = try await Task.detached { try c.detail(id: id) }.value
+            guard token == openSeriesToken else { return }
             let ss = try? await Task.detached { try c.seasons(id: id) }.value
+            guard token == openSeriesToken else { return }
             detail = d
             seasons = ss ?? []
             gears = []
             danmaku = []
-            comments = (try? c.comments(id: d.id, vid: d.episodes.first?.vid ?? ""))?.items ?? []
+            comments = []
             path = [.detail(id)]
+            // 首集评论异步加载，避免在主线程做核心/网络调用造成打开详情卡顿。
+            if let firstVid = d.episodes.first?.vid, !firstVid.isEmpty {
+                let c = catalog
+                let seriesId = d.id
+                Task.detached { [weak self] in
+                    let items = (try? c.comments(id: seriesId, vid: firstVid))?.items ?? []
+                    await MainActor.run {
+                        guard let self, self.openSeriesToken == token, self.detail?.id == seriesId else { return }
+                        self.comments = items
+                        self.syncMenuConfig()
+                    }
+                }
+            }
             if startAt > 0 { showNotice("从上次观看位置继续") }
         } catch {
-            errorMessage = error.localizedDescription
+            if token == openSeriesToken { errorMessage = error.localizedDescription }
         }
     }
 
@@ -682,6 +783,8 @@ public final class AppState: ObservableObject {
         guard let detail else { return }
         let clamped = max(0, min(index, detail.episodes.count - 1))
         guard clamped < detail.episodes.count else { return }
+        playRequestToken += 1
+        let token = playRequestToken
         let ep = detail.episodes[clamped]
         let seriesID = detail.id
         let seriesTitle = detail.title
@@ -699,6 +802,7 @@ public final class AppState: ObservableObject {
                 do {
                     let list = try await OtherSources.shared.play(seriesId: seriesID, vid: epVid)
                     await MainActor.run {
+                        guard self.playRequestToken == token else { return }
                         self.gears = list
                         self.danmaku = []
                         self.comments = []
@@ -717,7 +821,10 @@ public final class AppState: ObservableObject {
                         self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
                     }
                 } catch {
-                    await MainActor.run { self.errorMessage = error.localizedDescription }
+                    await MainActor.run {
+                        guard self.playRequestToken == token else { return }
+                        self.errorMessage = error.localizedDescription
+                    }
                 }
                 return
             }
@@ -727,6 +834,7 @@ public final class AppState: ObservableObject {
                 let dm = try? catalog.danmaku(id: seriesID, vid: epVid, durationSec: epDuration)
                 let cm = try? catalog.comments(id: seriesID, vid: epVid)
                 await MainActor.run {
+                    guard self.playRequestToken == token else { return }
                     self.gears = list
                     self.danmaku = dm?.items ?? []
                     self.comments = cm?.items ?? []
@@ -743,7 +851,10 @@ public final class AppState: ObservableObject {
                     }
                 }
             } catch {
-                await MainActor.run { self.errorMessage = error.localizedDescription }
+                await MainActor.run {
+                    guard self.playRequestToken == token else { return }
+                    self.errorMessage = error.localizedDescription
+                }
             }
         }
     }
@@ -972,7 +1083,7 @@ public final class AppState: ObservableObject {
         if isResting {
             if engine.state == .playing { engine.pause() }
             lastCareTick = now
-            restSecondsLeft = 0
+            if restSecondsLeft != 0 { restSecondsLeft = 0 }
             return
         }
         guard engine.state == .playing else {
@@ -1009,7 +1120,8 @@ public final class AppState: ObservableObject {
                 if self.clockOverlay == clock { self.clockOverlay = nil }
             }
         }
-        restSecondsLeft = care.secondsUntilRest(prefs: prefs, now: now)
+        let seconds = care.secondsUntilRest(prefs: prefs, now: now)
+        if restSecondsLeft != seconds { restSecondsLeft = seconds }
     }
 }
 

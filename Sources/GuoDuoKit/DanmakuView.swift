@@ -54,63 +54,75 @@ public struct DanmakuOverlay: View {
     }
 
     public var body: some View {
-        TimelineView(.animation) { timeline in
-            Canvas { ctx, size in
-                guard settings.enabled, !items.isEmpty else { return }
-                let t = currentTime + (isPlaying ? timeline.date.timeIntervalSince(anchor) : 0)
-                let fontSize = DanmakuSettings.sizes[clamped(settings.sizeIndex, DanmakuSettings.sizes.count)]
-                let alpha = DanmakuSettings.alphas[clamped(settings.alphaIndex, DanmakuSettings.alphas.count)]
-                let speedFactor = DanmakuSettings.speeds[clamped(settings.speedIndex, DanmakuSettings.speeds.count)]
-                let speedPx = 115 * speedFactor * max(size.width, 320) / 900
-                let lineCap = settings.lineIndex == 0
-                    ? max(1, Int((size.height * 0.42) / (fontSize + 10)))
-                    : DanmakuSettings.lineOptions[clamped(settings.lineIndex, DanmakuSettings.lineOptions.count)]
-                let bandTop: CGFloat = {
-                    switch settings.placeIndex {
-                    case 0: return size.height * 0.08
-                    case 2: return size.height * 0.62
-                    default: return size.height * 0.30
-                    }
-                }()
-                let bandHeight = CGFloat(lineCap) * (fontSize + 10)
-                let font = Font.system(size: fontSize, weight: .semibold)
-
-                // 只取当前时间附近的一段，避免每帧扫描数千条
-                let window = items.filter { item in
-                    let offset = Double(item.offsetMs) / 1000.0
-                    return offset <= t + 0.2 && offset >= t - 14
+        Group {
+            if settings.enabled && isPlaying && !items.isEmpty {
+                // 播放中才驱动 TimelineView，并以 30fps 重绘，降低 CPU/GPU 占用。
+                TimelineView(.periodic(from: anchor, by: 1.0 / 30.0)) { timeline in
+                    canvasView(now: timeline.date)
                 }
-                let visible = window.suffix(settings.maxOnScreen)
-
-                for item in visible {
-                    let offset = Double(item.offsetMs) / 1000.0
-                    let elapsed = t - offset
-                    guard elapsed >= 0 else { continue }
-                    let text = item.text
-                    let lane = hash_id(item.id, lineCap)
-                    let y = bandTop + CGFloat(lane) * (fontSize + 10) + fontSize / 2
-                    guard y <= bandTop + bandHeight else { continue }
-                    let textWidth = NSString(string: text).size(
-                        withAttributes: [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold)]
-                    ).width
-                    let x = size.width - elapsed * speedPx
-                    guard x + textWidth > 0, x < size.width else { continue }
-                    let life = (size.width + textWidth) / speedPx
-                    guard elapsed < life else { continue }
-
-                    var color = Self.parseColor(item.color ?? "#FFFFFF")
-                    if item.isMine == true { color = .accentColor }
-                    let fade = min(1.0, (life - elapsed) / 0.6)
-                    let opacity = alpha * max(0, fade)
-                    ctx.draw(Text(text).font(font).foregroundColor(.black.opacity(0.65 * opacity)),
-                             at: CGPoint(x: x + 1, y: y + 1), anchor: .leading)
-                    ctx.draw(Text(text).font(font).foregroundColor(color.opacity(opacity)),
-                             at: CGPoint(x: x, y: y), anchor: .leading)
-                }
+            } else {
+                // 暂停/关闭弹幕/无弹幕时静态绘制，不保持 60fps 刷新。
+                canvasView(now: nil)
             }
         }
         .onChange(of: currentTime) { _ in anchor = Date() }
         .allowsHitTesting(false)
+    }
+
+    private func canvasView(now: Date?) -> some View {
+        Canvas { ctx, size in
+            guard settings.enabled, !items.isEmpty else { return }
+            let t = currentTime + ((isPlaying && now != nil) ? now!.timeIntervalSince(anchor) : 0)
+            let fontSize = DanmakuSettings.sizes[clamped(settings.sizeIndex, DanmakuSettings.sizes.count)]
+            let alpha = DanmakuSettings.alphas[clamped(settings.alphaIndex, DanmakuSettings.alphas.count)]
+            let speedFactor = DanmakuSettings.speeds[clamped(settings.speedIndex, DanmakuSettings.speeds.count)]
+            let speedPx = 115 * speedFactor * max(size.width, 320) / 900
+            let lineCap = settings.lineIndex == 0
+                ? max(1, Int((size.height * 0.42) / (fontSize + 10)))
+                : DanmakuSettings.lineOptions[clamped(settings.lineIndex, DanmakuSettings.lineOptions.count)]
+            let bandTop: CGFloat = {
+                switch settings.placeIndex {
+                case 0: return size.height * 0.08
+                case 2: return size.height * 0.62
+                default: return size.height * 0.30
+                }
+            }()
+            let bandHeight = CGFloat(lineCap) * (fontSize + 10)
+            let font = Font.system(size: fontSize, weight: .semibold)
+
+            // 只取当前时间附近的一段，避免每帧扫描数千条
+            let window = items.filter { item in
+                let offset = Double(item.offsetMs) / 1000.0
+                return offset <= t + 0.2 && offset >= t - 14
+            }
+            let visible = window.suffix(settings.maxOnScreen)
+
+            for item in visible {
+                let offset = Double(item.offsetMs) / 1000.0
+                let elapsed = t - offset
+                guard elapsed >= 0 else { continue }
+                let text = item.text
+                let lane = hash_id(item.id, lineCap)
+                let y = bandTop + CGFloat(lane) * (fontSize + 10) + fontSize / 2
+                guard y <= bandTop + bandHeight else { continue }
+                let textWidth = NSString(string: text).size(
+                    withAttributes: [.font: NSFont.systemFont(ofSize: fontSize, weight: .semibold)]
+                ).width
+                let x = size.width - elapsed * speedPx
+                guard x + textWidth > 0, x < size.width else { continue }
+                let life = (size.width + textWidth) / speedPx
+                guard elapsed < life else { continue }
+
+                var color = Self.parseColor(item.color ?? "#FFFFFF")
+                if item.isMine == true { color = .accentColor }
+                let fade = min(1.0, (life - elapsed) / 0.6)
+                let opacity = alpha * max(0, fade)
+                ctx.draw(Text(text).font(font).foregroundColor(.black.opacity(0.65 * opacity)),
+                         at: CGPoint(x: x + 1, y: y + 1), anchor: .leading)
+                ctx.draw(Text(text).font(font).foregroundColor(color.opacity(opacity)),
+                         at: CGPoint(x: x, y: y), anchor: .leading)
+            }
+        }
     }
 
     private func clamped(_ i: Int, _ count: Int) -> Int { max(0, min(i, count - 1)) }

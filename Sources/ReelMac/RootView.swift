@@ -71,24 +71,7 @@ public struct RootView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 9) {
-                Image(nsImage: RMAppIcon.image)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 32, height: 32)
-                if !sidebarCollapsed {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("幕客").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.rmText)
-                        Text("REELMAC").font(.system(size: 9, weight: .medium)).tracking(1.2)
-                            .foregroundStyle(Color.rmMuted)
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(.horizontal, sidebarCollapsed ? 0 : 16)
-            .frame(maxWidth: .infinity, alignment: sidebarCollapsed ? .center : .leading)
-            .padding(.top, 18).padding(.bottom, 14)
+            sidebarHeader
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
@@ -119,6 +102,55 @@ public struct RootView: View {
         withAnimation(.easeInOut(duration: 0.18)) {
             sidebarCollapsed.toggle()
         }
+    }
+
+    private var sidebarHeader: some View {
+        Group {
+            if sidebarCollapsed {
+                VStack(spacing: 8) {
+                    Image(nsImage: RMAppIcon.image)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 32, height: 32)
+                    sidebarToggleButton
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 14).padding(.bottom, 10)
+            } else {
+                HStack(spacing: 9) {
+                    Image(nsImage: RMAppIcon.image)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 32, height: 32)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("幕客").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.rmText)
+                        Text("REELMAC").font(.system(size: 9, weight: .medium)).tracking(1.2)
+                            .foregroundStyle(Color.rmMuted)
+                    }
+                    Spacer(minLength: 0)
+                    sidebarToggleButton
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 18).padding(.bottom, 14)
+            }
+        }
+    }
+
+    private var sidebarToggleButton: some View {
+        Button { toggleSidebar() } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.rmSecondary)
+                .frame(width: 28, height: 28)
+                .background(hoveringSidebarToggle ? Color.rmSurface2 : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hoveringSidebarToggle = $0 }
+        .help(sidebarCollapsed ? "展开侧边栏" : "收起侧边栏")
     }
 
     @ViewBuilder
@@ -225,19 +257,6 @@ public struct RootView: View {
 
     private var topBar: some View {
         HStack(spacing: 14) {
-            Button { toggleSidebar() } label: {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color.rmSecondary)
-                    .frame(width: 28, height: 28)
-                    .background(hoveringSidebarToggle ? Color.rmSurface2 : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .onHover { hoveringSidebarToggle = $0 }
-            .help(sidebarCollapsed ? "展开侧边栏" : "收起侧边栏")
-
             Text(pageTitle)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.rmText)

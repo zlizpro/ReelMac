@@ -1,7 +1,7 @@
 import Foundation
 
 /// core.update.status / check / channel / rollback 的返回快照。
-public struct CoreUpdateStatus: Codable, Sendable {
+public struct CoreUpdateStatus: Codable, Sendable, Equatable {
     public var mode: String?
     public var customUrl: String?
     public var defaultUrl: String?

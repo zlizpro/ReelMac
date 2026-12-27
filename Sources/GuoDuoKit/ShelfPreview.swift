@@ -14,6 +14,7 @@ public final class ShelfPreviewPlayer: ObservableObject {
     private var timeObserver: Any?
     private var currentPositionMs: Int64 = 0
     private var startTimeMs: Int64 = 0
+    private var pendingSeriesId: String?
 
     public init() {}
 
@@ -21,6 +22,7 @@ public final class ShelfPreviewPlayer: ObservableObject {
     public func schedule(seriesId: String, resumeAtMs: Int64 = 0,
                          gearProvider: @escaping @MainActor () async -> Gear?) {
         cancel()
+        pendingSeriesId = seriesId
         let my = token
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.token == my else { return }
@@ -37,6 +39,7 @@ public final class ShelfPreviewPlayer: ObservableObject {
         token += 1
         workItem?.cancel()
         workItem = nil
+        pendingSeriesId = nil
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         player?.pause()
@@ -44,6 +47,11 @@ public final class ShelfPreviewPlayer: ObservableObject {
         activeSeriesId = nil
         currentPositionMs = 0
         startTimeMs = 0
+    }
+
+    /// 取消指定剧集的预览：既包含已激活的播放器，也包含 1.2 秒防抖队列里的待启动任务。
+    public func cancelIfCurrentOrPending(_ seriesId: String) {
+        if activeSeriesId == seriesId || pendingSeriesId == seriesId { cancel() }
     }
 
     /// 盒面看到哪，点进去就从哪接着播；非当前预览剧集返回 nil。
@@ -68,7 +76,10 @@ public final class ShelfPreviewPlayer: ObservableObject {
             return
         }
         guard let url = gear.mainUrl.flatMap({ URL(string: $0) }), self.token == my else { return }
-        let p = AVPlayer(url: url)
+        pendingSeriesId = nil
+        let item = AVPlayerItem(url: url)
+        item.preferredForwardBufferDuration = 2
+        let p = AVPlayer(playerItem: item)
         p.isMuted = true
         p.volume = 0
         if resumeAtMs > 0 {
