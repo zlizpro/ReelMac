@@ -8,7 +8,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RELEASE_DIR="${RELEASE_DIR:-$ROOT/dist/release}"
 GEN="$ROOT/Vendor/SparkleDist/bin/generate_appcast"
-KEY_FILE="${SPARKLE_PRIVATE_KEY_FILE:-$HOME/.guoduomac-sparkle/sparkle_private_key.txt}"
+KEY_FILE="${SPARKLE_PRIVATE_KEY_FILE:-$HOME/.config/reelmac/sparkle_private_key}"
 
 if [ ! -x "$GEN" ]; then
     echo "ERROR: 找不到 $GEN，请先下载 Sparkle 2 发行包到 Vendor/SparkleDist" >&2
@@ -23,7 +23,7 @@ FEED_URL="${SPARKLE_FEED_URL:-}"
 if [ -z "$FEED_URL" ]; then
     FEED_URL="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$ROOT/Resources/Info.plist" 2>/dev/null || true)"
 fi
-PREFIX="${FEED_URL%/*}/"
+PREFIX="${SPARKLE_DOWNLOAD_PREFIX:-${FEED_URL%/*}/}"
 if [[ "$FEED_URL" != http* ]]; then
     echo "WARN: 未配置有效的 SPARKLE_FEED_URL，appcast 中的 enclosure URL 将只有文件名"
     PREFIX=""

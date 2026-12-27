@@ -12,5 +12,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 "$ROOT/scripts/package_app.sh"
 "$ROOT/scripts/sign_and_notarize.sh"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")"
+export SPARKLE_DOWNLOAD_PREFIX="${SPARKLE_DOWNLOAD_PREFIX:-https://github.com/zlizpro/ReelMac/releases/download/v${VERSION}/}"
 "$ROOT/scripts/generate_appcast.sh"
 echo "RELEASE READY: $ROOT/dist/release"

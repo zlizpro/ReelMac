@@ -1,0 +1,82 @@
+# 幕客（ReelMac）
+
+**原生 SwiftUI 的 macOS 桌面短剧客户端**：浏览、搜索、播放、收藏、下载与局域网手机遥控，一个应用全搞定。
+
+> 基于 SwiftUI + Rust 核心库 `lvguo-core`，播放使用 AVPlayer，支持 Sparkle 2 自动更新与 `lvguo-core` 热更新。
+
+![幕客首页](pages/assets/screenshot-home.png)
+
+![幕客播放页](pages/assets/screenshot-player.png)
+
+## 功能
+
+- **桌面短剧资料库**：首页推荐与轮播、8 个榜单、分类筛选、搜索、收藏、历史、预约、下载
+- **三源内容**：红果 / 西饭 / 河马，搜索与详情统一呈现
+- **原生播放器**：AVPlayer 播放、清晰度、倍速、选集、自动连播、弹幕、环境光、独立播放窗口
+- **手机遥控**：同一 Wi‑Fi 下扫码打开网页遥控，支持搜索、选剧、选集、进度、收藏、设置；兼容果多 TV 遥控协议
+- **桌面体验**：左侧边栏导航、浅色/深色主题、全中文精简菜单栏、停靠栏菜单、原生窗口
+- **观看关怀**：观看时长提醒、休息锁屏
+- **自动更新**：Sparkle 2 应用更新；`lvguo-core` 独立热更新（Ed25519 签名 + 回退）
+- **本地优先**：观看进度、收藏、历史、下载都保存在本机，数据目录 `~/Library/Application Support/ReelMac/`
+
+## 下载与安装
+
+从 [Releases](https://github.com/zlizpro/ReelMac/releases/latest) 下载 `ReelMac-<版本>.dmg`：
+
+1. 打开 DMG，把 **ReelMac.app**（中文系统显示为「幕客」）拖进「应用程序」
+2. 首次打开如果提示“无法验证开发者”，在「应用程序」里 **右键 → 打开**；或执行：
+   ```bash
+   xattr -dr com.apple.quarantine "/Applications/ReelMac.app"
+   ```
+3. 之后的新版本由 Sparkle 自动检查和更新
+
+要求：macOS 13 及以上，Apple Silicon（arm64）。
+
+> 当前版本为自签名（`ReelMac Signing`），未经 Apple 公证；首次安装需要右键打开，后续 Sparkle 更新不会再次弹 Gatekeeper。
+
+## 使用
+
+- **手机遥控**：菜单栏 **幕客 → 设置… → 手机遥控** 开启「允许手机遥控」并点「显示二维码」；手机和 Mac 连同一个 Wi‑Fi，用系统相机扫码即可。也可以从播放器 **菜单 → 更多 → 手机遥控** 打开二维码。
+- **遥控地址**：`设置 → 手机遥控` 里显示本机地址，形如 `http://<Mac 局域网 IP>:8765/#remote`。如果手机打不开，检查是否同一 Wi‑Fi、手机是否开了 VPN/代理、路由器是否开启 AP 隔离。
+- **独立播放窗口**：播放页点「独立窗口」可把视频放进单独窗口；点「收回」回到主窗口播放，关闭主窗口不会中断独立播放。
+- **数据目录**：`~/Library/Application Support/ReelMac/`（`library.json`、`page_cache/`、`remote-state.json` 等）
+- **更新**：菜单栏 **幕客 → 检查更新…**，或设置页「更新」卡片
+
+## 从源码构建
+
+要求：macOS 13+、Xcode Command Line Tools（Swift 5.9+）。`scripts/build.sh` 固定使用 `MacOSX26.5.sdk` 以兼容 `@State` 属性包装器。
+
+```bash
+# 1. 拉取并构建 lvguo-core（生成 Vendor/liblvguo_core.a + dylib）
+./scripts/build_core.sh
+
+# 2. 下载 Sparkle 2 到 Vendor/SparkleDist
+./scripts/fetch_sparkle.sh
+
+# 3. 构建并打包
+./scripts/package_app.sh          # -> dist/ReelMac.app（本地 ad-hoc 签名）
+
+# 4. 发行版（签名 + DMG + appcast）
+./scripts/release.sh              # 自动优先 Developer ID，其次 ReelMac Signing
+```
+
+其他脚本：
+
+- `./scripts/smoke_test.sh`：冷/热启动、首页快照、搜索、缓存与启动埋点冒烟
+- `./scripts/sign_and_notarize.sh`：嵌入 Sparkle、签名、生成 DMG；有 Developer ID 时自动公证
+- `./scripts/generate_appcast.sh`：用 Sparkle `generate_appcast` 生成签名 `appcast.xml`
+- `env -u PYTHONPATH swift run GuoDuoProbe`：core 网络/功能探针
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases](https://github.com/zlizpro/ReelMac/releases)；项目主页：[zlizpro.github.io/ReelMac](https://zlizpro.github.io/ReelMac/)。
+
+## 许可与致谢
+
+本项目以 [GPL-3.0-only](LICENSE) 授权。完整的第三方署名见 [NOTICE](NOTICE)：
+
+- [GuoDuo-TV](https://github.com/81199000/GuoDuo-TV)（GPL-3.0-only）：手机遥控网页与协议设计的上游参考
+- [lvguo-core](https://github.com/Amor5207/lvguo-core)（GPL-3.0-only）：Rust 内容核心
+- [Sparkle 2](https://github.com/sparkle-project/Sparkle)（MIT）：自动更新框架
+
+本项目为独立命名的 macOS 客户端，与「果多 / GuoDuo」官方无隶属、授权或背书关系。

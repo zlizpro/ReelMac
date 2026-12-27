@@ -1,0 +1,38 @@
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>ReelMac</title>
+        <item>
+            <title>0.1.0</title>
+            <pubDate>Sun, 27 Dec 2026 17:43:24 +0800</pubDate>
+            <sparkle:version>1</sparkle:version>
+            <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.1.0
+
+首个公开版本。
+
+### 主要功能
+
+- 桌面短剧浏览：首页推荐、爆款轮播、8 个榜单、分类筛选、搜索、收藏、历史、预约、下载
+- 播放器：AVPlayer 播放、清晰度切换、倍速、选集、自动连播、弹幕、环境光、独立播放窗口
+- 三源内容：红果 / 西饭 / 河马
+- 手机遥控：局域网扫码遥控（网页遥控 + 果多 TV 协议兼容）、搜索、收藏、选集、进度控制
+- 关怀：观看时长提醒、休息锁屏
+- 自动更新：Sparkle 2（应用更新 + lvguo-core 热更新）
+- 原生 SwiftUI 界面，浅色 / 深色主题，简体中文菜单栏
+
+### 安装说明
+
+- 要求 macOS 13 及以上
+- 当前版本为自签名（未公证）：首次打开若提示无法验证开发者，请在「应用程序」中右键幕客 → 打开；或执行：
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/ReelMac.app"
+  ```
+- 首次打开后后续版本通过 Sparkle 自动更新
+]]></description>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.1.0/ReelMac-0.1.0.dmg" length="6212921" type="application/octet-stream" sparkle:edSignature="EFwBTH9yp7r0PwGlGtNOB3QkJz9lNqRDgAqoAnJpCvdaHuUPqEF/7YPqrjUdoDgTcLFFDsITe6ggzqPn2sMMAA=="/>
+        </item>
+    </channel>
+</rss>

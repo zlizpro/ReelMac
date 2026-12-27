@@ -1,14 +1,122 @@
 <!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ReelMac Core Updates</title>
-<style>body{font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;max-width:680px;margin:48px auto;padding:0 20px;line-height:1.6;color:#222}a{color:#00A033}</style>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>幕客 ReelMac — macOS 桌面短剧客户端</title>
+<meta name="description" content="幕客（ReelMac）是原生 SwiftUI 编写的 macOS 桌面短剧客户端：首页、榜单、分类、搜索、AVPlayer 播放、手机扫码遥控、下载与自动更新。">
+<style>
+  :root { --green:#00A033; --ink:#171a18; --muted:#66706a; --line:#e6eae7; --card:#ffffff; --bg:#f7f9f7; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Segoe UI",sans-serif; color:var(--ink); background:var(--bg); line-height:1.65; }
+  a { color:var(--green); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  header { border-bottom:1px solid var(--line); background:rgba(255,255,255,.86); backdrop-filter:saturate(160%) blur(14px); position:sticky; top:0; z-index:10; }
+  nav { max-width:1080px; margin:0 auto; padding:14px 22px; display:flex; align-items:center; gap:18px; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:17px; color:var(--ink); }
+  .brand img { width:30px; height:30px; border-radius:8px; }
+  nav .links { margin-left:auto; display:flex; gap:18px; font-size:14px; flex-wrap:wrap; }
+  nav .links a { color:var(--muted); }
+  main { max-width:1080px; margin:0 auto; padding:56px 22px 72px; }
+  .hero { display:grid; grid-template-columns:1.05fr .95fr; gap:44px; align-items:center; }
+  .badge { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:var(--green); background:#e7f6ec; border:1px solid #c9ebd4; padding:4px 11px; border-radius:999px; font-weight:600; }
+  h1 { font-size:46px; line-height:1.15; margin:16px 0 14px; letter-spacing:-.02em; }
+  h1 span { color:var(--green); }
+  .lead { font-size:17px; color:var(--muted); margin:0 0 26px; max-width:560px; }
+  .actions { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+  .btn { display:inline-flex; align-items:center; gap:8px; padding:12px 20px; border-radius:12px; font-weight:650; font-size:15px; border:1px solid transparent; }
+  .btn.primary { background:var(--green); color:#fff; box-shadow:0 6px 18px rgba(0,160,51,.24); }
+  .btn.primary:hover { background:#008e2c; text-decoration:none; }
+  .btn.ghost { background:#fff; border-color:var(--line); color:var(--ink); }
+  .btn.ghost:hover { border-color:#cfd8d2; text-decoration:none; }
+  .meta { margin-top:16px; font-size:13px; color:var(--muted); }
+  .shot { border-radius:16px; overflow:hidden; border:1px solid var(--line); box-shadow:0 24px 60px rgba(20,40,26,.16); background:#fff; }
+  .shot img { display:block; width:100%; height:auto; }
+  section { margin-top:74px; }
+  h2 { font-size:26px; letter-spacing:-.01em; margin:0 0 18px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; }
+  .card .ico { font-size:22px; }
+  .card h3 { font-size:16px; margin:8px 0 6px; }
+  .card p { margin:0; font-size:14px; color:var(--muted); }
+  .shot-wide { margin-top:22px; }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; counter-reset:s; }
+  .step { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px 20px; }
+  .step::before { counter-increment:s; content:counter(s); display:inline-flex; width:26px; height:26px; border-radius:50%; align-items:center; justify-content:center; background:#e7f6ec; color:var(--green); font-weight:700; font-size:13px; margin-bottom:8px; }
+  .step h3 { margin:0 0 4px; font-size:15px; }
+  .step p { margin:0; font-size:14px; color:var(--muted); }
+  pre { background:#121713; color:#e8f2ea; padding:16px 18px; border-radius:12px; overflow:auto; font-size:13px; line-height:1.6; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  .note { background:#fff8e8; border:1px solid #f1dfb5; border-radius:12px; padding:14px 16px; font-size:14px; color:#6d5318; margin-top:16px; }
+  footer { border-top:1px solid var(--line); margin-top:60px; padding:26px 22px 44px; color:var(--muted); font-size:13px; text-align:center; }
+  @media (max-width:820px) { .hero { grid-template-columns:1fr; gap:28px; } h1 { font-size:36px; } .grid, .steps { grid-template-columns:1fr 1fr; } }
+  @media (max-width:560px) { .grid, .steps { grid-template-columns:1fr; } }
+</style>
 </head>
 <body>
-<h1>ReelMac Core Updates</h1>
-<p>Signed lvguo-core hot-update artifacts for ReelMac.</p>
-<ul>
-  <li><a href="./core-manifest.json">core-manifest.json</a> — signed update manifest (UPDATE_SPEC v1 + Ed25519)</li>
-</ul>
+<header>
+  <nav>
+    <a class="brand" href="./"><img src="assets/app-icon.png" alt="幕客图标">幕客 ReelMac</a>
+    <div class="links">
+      <a href="#features">功能</a>
+      <a href="#install">下载安装</a>
+      <a href="#build">从源码构建</a>
+      <a href="https://github.com/zlizpro/ReelMac">GitHub</a>
+    </div>
+  </nav>
+</header>
+<main>
+  <div class="hero">
+    <div>
+      <span class="badge">macOS 13+ · Apple Silicon · 原生 SwiftUI</span>
+      <h1>把手机里的<span>短剧</span>，<br>搬到 Mac 桌面。</h1>
+      <p class="lead">幕客（ReelMac）是原生 SwiftUI 的 macOS 桌面短剧客户端：浏览、搜索、播放、收藏、下载与局域网手机遥控，一个应用全搞定。</p>
+      <div class="actions">
+        <a class="btn primary" href="https://github.com/zlizpro/ReelMac/releases/latest">下载最新版</a>
+        <a class="btn ghost" href="https://github.com/zlizpro/ReelMac">查看源码</a>
+        <a class="btn ghost" href="https://zlizpro.github.io/ReelMac/appcast.xml">更新源 appcast</a>
+      </div>
+      <div class="meta">GPL-3.0-only · SwiftUI + Rust lvguo-core · AVPlayer · Sparkle 2 自动更新</div>
+    </div>
+    <div class="shot"><img src="assets/screenshot-home.png" alt="幕客首页截图"></div>
+  </div>
+
+  <section id="features">
+    <h2>功能</h2>
+    <div class="grid">
+      <div class="card"><div class="ico">📺</div><h3>桌面短剧资料库</h3><p>首页推荐与轮播、8 个榜单、分类筛选、搜索、收藏、历史、预约与下载，一应俱全。</p></div>
+      <div class="card"><div class="ico">▶️</div><h3>原生播放器</h3><p>AVPlayer 播放，清晰度、倍速、选集、自动连播、弹幕、环境光与独立播放窗口。</p></div>
+      <div class="card"><div class="ico">📱</div><h3>手机扫码遥控</h3><p>同一 Wi‑Fi 扫码打开网页遥控：搜索、选剧、选集、进度、收藏；兼容果多 TV 遥控协议。</p></div>
+      <div class="card"><div class="ico">🎬</div><h3>三源内容</h3><p>红果 / 西饭 / 河马，搜索与详情统一呈现，自动匹配可用片源。</p></div>
+      <div class="card"><div class="ico">🌿</div><h3>观看关怀</h3><p>观看时长提醒、休息锁屏，长时间刷剧也能歇一歇。</p></div>
+      <div class="card"><div class="ico">🔄</div><h3>自动更新</h3><p>Sparkle 2 应用更新 + lvguo-core 独立签名热更新，修复无需重装。</p></div>
+    </div>
+    <div class="shot shot-wide"><img src="assets/screenshot-player.png" alt="幕客播放页截图"></div>
+  </section>
+
+  <section id="install">
+    <h2>下载与安装</h2>
+    <div class="steps">
+      <div class="step"><h3>下载 DMG</h3><p>从 <a href="https://github.com/zlizpro/ReelMac/releases/latest">Releases</a> 下载 <code>ReelMac-&lt;版本&gt;.dmg</code>。</p></div>
+      <div class="step"><h3>拖进应用程序</h3><p>打开 DMG，把 <strong>ReelMac.app</strong>（中文显示为「幕客」）拖进「应用程序」。</p></div>
+      <div class="step"><h3>首次右键打开</h3><p>当前为自签名未公证版本；首次打开若提示无法验证开发者，请 <strong>右键 → 打开</strong>。</p></div>
+    </div>
+    <div class="note">命令行放行（可选）：<code>xattr -dr com.apple.quarantine "/Applications/ReelMac.app"</code>。之后的新版本由 Sparkle 自动更新，不会再次弹 Gatekeeper。</div>
+  </section>
+
+  <section id="build">
+    <h2>从源码构建</h2>
+    <p>要求 macOS 13+ 与 Xcode Command Line Tools：</p>
+    <pre><code>git clone https://github.com/zlizpro/ReelMac.git &amp;&amp; cd ReelMac
+./scripts/build_core.sh      # 拉取并构建 lvguo-core
+./scripts/fetch_sparkle.sh   # 下载 Sparkle 2
+./scripts/package_app.sh     # 构建 dist/ReelMac.app
+./scripts/release.sh         # 签名、DMG 与 appcast</code></pre>
+  </section>
+</main>
+<footer>
+  幕客（ReelMac）· <a href="https://github.com/zlizpro/ReelMac">GitHub</a> · <a href="https://github.com/zlizpro/ReelMac/blob/main/LICENSE">GPL-3.0-only</a> · <a href="core-manifest.json">Core 热更新清单</a> · <a href="appcast.xml">Sparkle appcast</a><br>
+  手机遥控与协议设计参考 GuoDuo-TV；本地内容核心为 lvguo-core；自动更新使用 Sparkle。与「果多 / GuoDuo」官方无隶属、授权或背书关系。
+</footer>
 </body>
 </html>
