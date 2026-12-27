@@ -11,6 +11,8 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Sources/GuoDuoKit/Resources/companion.html" "$APP/Contents/Resources/companion.html"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"
+cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+cp "$ROOT/Resources/app-icon.png" "$APP/Contents/Resources/app-icon.png"
 if [ -d "$ROOT/.build/release/ReelMac_GuoDuoKit.bundle" ]; then
     cp -R "$ROOT/.build/release/ReelMac_GuoDuoKit.bundle" "$APP/Contents/Resources/"
 fi

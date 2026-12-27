@@ -193,6 +193,9 @@ public final class RemoteService {
             return (200, "application/manifest+json", Data(m.utf8), nil)
         }
         if path == "/app-icon.png" || path == "/guoduo-icon.png" {
+            if let data = try? Data(contentsOf: Self.iconURL()) {
+                return (200, "image/png", data, nil)
+            }
             return (404, "text/plain", Data("icon unavailable".utf8), nil)
         }
 
@@ -353,6 +356,16 @@ public final class RemoteService {
             return module
         }
         return URL(fileURLWithPath: "/tmp/guoduo-tv-inspect/res/raw/companion.html")
+    }
+
+    private static func iconURL() -> URL {
+        if let main = Bundle.main.url(forResource: "app-icon", withExtension: "png") {
+            return main
+        }
+        if let module = Bundle.module.url(forResource: "app-icon", withExtension: "png", subdirectory: "Resources") {
+            return module
+        }
+        return URL(fileURLWithPath: "/tmp/reelmac-icon.png")
     }
 
     private static func lanIP() -> String? {
