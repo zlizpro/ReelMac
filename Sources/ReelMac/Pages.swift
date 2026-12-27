@@ -2021,7 +2021,7 @@ public struct PlayerContainerView: View {
             PlaybackDiagnosticsView(state: state)
         }
         .sheet(isPresented: $showRemoteQR) {
-            ScrollView { RemoteQRView(state: state) }
+            ScrollView { RemoteQRView(state: state, onBack: { showRemoteQR = false }) }
                 .frame(width: 560, height: 620)
                 .background(Color.rmCanvas)
         }
@@ -2039,12 +2039,20 @@ private extension AppState {
 
 public struct RemoteQRView: View {
     @ObservedObject public var state: AppState
+    public var onBack: (() -> Void)?
     @State private var copied = false
+
+    public init(state: AppState, onBack: (() -> Void)? = nil) {
+        self.state = state
+        self.onBack = onBack
+    }
 
     public var body: some View {
         VStack(spacing: 20) {
             HStack {
-                Button { state.goBack() } label: {
+                Button {
+                    if let onBack { onBack() } else { state.goBack() }
+                } label: {
                     Label("返回", systemImage: "chevron.left")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.rmText)

@@ -88,6 +88,11 @@ struct IndependentPlayerView: View {
     }
 
     private func configure(_ w: NSWindow) {
+        // macOS 可能恢复上次的独立播放器窗口；未处于独立播放状态时直接关掉，避免凭空多出窗口。
+        guard state.isPlayerDetached else {
+            DispatchQueue.main.async { w.close() }
+            return
+        }
         w.styleMask.insert(.resizable)
         w.minSize = NSSize(width: 320, height: 240)
         w.isExcludedFromWindowsMenu = true
