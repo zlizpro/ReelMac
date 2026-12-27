@@ -43,6 +43,19 @@ public struct ContinueItem: Codable, Identifiable, Sendable {
     public var time: Int64?
 
     public var id: String { seriesId }
+
+    public init(seriesId: String, title: String? = nil, cover: String? = nil,
+                episodeIndex: Int? = nil, episodeCount: Int? = nil,
+                vid: String? = nil, positionMs: Int64? = nil, time: Int64? = nil) {
+        self.seriesId = seriesId
+        self.title = title
+        self.cover = cover
+        self.episodeIndex = episodeIndex
+        self.episodeCount = episodeCount
+        self.vid = vid
+        self.positionMs = positionMs
+        self.time = time
+    }
 }
 
 /// 剧集卡片（首页 / 推荐 / 榜单 / 搜索 / 分类共用）。

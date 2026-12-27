@@ -209,20 +209,42 @@ private func rowHeader(_ title: String, actionTitle: String = "查看全部 ›"
 public struct HomeShelfView: View {
     @ObservedObject public var state: AppState
     @State private var heroIndex = 0
-    @State private var hotItems: [Series] = []
-    @State private var newItems: [Series] = []
-    @State private var xifanItems: [Series] = []
-    @State private var hemaItems: [Series] = []
-    @State private var upcomingItems: [Series] = []
-    @State private var continueItems: [ContinueItem] = []
+    @State private var boardsLoading = true
 
     private var recommendItems: [Series] {
+        if !state.homeDeck.shown.isEmpty { return state.homeDeck.shown }
         let items = state.home?.forYou.items ?? []
         return items.isEmpty ? state.rankItems : items
     }
 
     private var heroItems: [Series] {
-        Array(recommendItems.prefix(5))
+        if !state.homeDeck.hero.isEmpty { return Array(state.homeDeck.hero.prefix(5)) }
+        return Array(recommendItems.prefix(5))
+    }
+
+    private var hotItems: [Series] {
+        state.homeDeck.hot.isEmpty ? state.rankItems : state.homeDeck.hot
+    }
+    private var newItems: [Series] { state.homeDeck.fresh }
+    private var xifanItems: [Series] { state.homeDeck.xifan }
+    private var hemaItems: [Series] { state.homeDeck.hema }
+    private var upcomingItems: [Series] { state.homeDeck.upcoming }
+
+    /// 继续观看首帧优先用本地历史（刚看过的剧立即出现），再补云端 continue。
+    private var continueItems: [ContinueItem] {
+        var out: [ContinueItem] = []
+        var seen = Set<String>()
+        let local = state.historyItems.map { e in
+            ContinueItem(seriesId: e.seriesId, title: e.title,
+                         cover: e.cover.isEmpty ? nil : e.cover,
+                         episodeIndex: e.episodeIndex, episodeCount: e.episodeCount,
+                         vid: e.vid.isEmpty ? nil : e.vid,
+                         positionMs: Int64(e.positionMs), time: e.time)
+        }
+        for c in local + (state.home?.continueItems ?? []) where !c.seriesId.isEmpty && !seen.contains(c.seriesId) {
+            out.append(c); seen.insert(c.seriesId)
+        }
+        return Array(out.prefix(12))
     }
 
     private var currentHero: Series? {
@@ -239,7 +261,7 @@ public struct HomeShelfView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         rowHeader("继续观看") { state.selectTab(.history) }
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 16) {
+                            LazyHStack(spacing: 16) {
                                 ForEach(continueItems) { item in
                                     ContinueCard(state: state, item: item)
                                 }
@@ -249,32 +271,37 @@ public struct HomeShelfView: View {
                     }
                 }
 
-                cardRow("为你推荐", items: recommendItems, showAll: { state.selectTab(.rank) })
-                cardRow("今日热播", items: hotItems.isEmpty ? state.rankItems : hotItems, showAll: { state.selectTab(.rank) })
-                cardRow("新剧上线", items: newItems, showAll: { state.selectTab(.rank) })
-                if !xifanItems.isEmpty {
-                    cardRow("西饭 · 都市热播", items: xifanItems, showAll: { state.selectTab(.search) })
+                cardRow("为你推荐", items: recommendItems,
+                        loading: boardsLoading && recommendItems.isEmpty,
+                        showAll: { state.selectTab(.rank) })
+                cardRow("今日热播", items: hotItems,
+                        loading: boardsLoading && hotItems.isEmpty,
+                        showAll: { state.selectTab(.rank) })
+                cardRow("新剧上线", items: newItems,
+                        loading: boardsLoading && newItems.isEmpty,
+                        showAll: { state.selectTab(.rank) })
+                if !xifanItems.isEmpty || boardsLoading {
+                    cardRow("西饭 · 都市热播", items: xifanItems,
+                            loading: boardsLoading && xifanItems.isEmpty,
+                            showAll: { state.selectTab(.search) })
                 }
-                if !hemaItems.isEmpty {
-                    cardRow("河马 · 免费短剧", items: hemaItems, showAll: { state.selectTab(.search) })
+                if !hemaItems.isEmpty || boardsLoading {
+                    cardRow("河马 · 免费短剧", items: hemaItems,
+                            loading: boardsLoading && hemaItems.isEmpty,
+                            showAll: { state.selectTab(.search) })
                 }
-                if !upcomingItems.isEmpty {
-                    cardRow("即将上线", items: upcomingItems, showAll: { state.selectTab(.appointments) })
+                if !upcomingItems.isEmpty || boardsLoading {
+                    cardRow("即将上线", items: upcomingItems,
+                            loading: boardsLoading && upcomingItems.isEmpty,
+                            showAll: { state.selectTab(.appointments) })
                 }
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
         .background(Color.rmCanvas)
         .task {
-            if let cached = PageCache.read(CachedHomeBoards.self, key: "home:boards") {
-                hotItems = cached.hot
-                newItems = cached.fresh
-                upcomingItems = cached.upcoming
-                xifanItems = cached.xifan
-                hemaItems = cached.hema
-            }
-            continueItems = state.home?.continueItems ?? []
             await loadBoards()
+            boardsLoading = false
         }
         .task {
             while !Task.isCancelled {
@@ -284,8 +311,12 @@ public struct HomeShelfView: View {
                 heroIndex = (heroIndex + 1) % heroItems.count
             }
         }
-        .onChange(of: state.home?.continueItems.count) { _ in
-            continueItems = state.home?.continueItems ?? []
+        .task(id: heroItems.compactMap { $0.cover }.joined(separator: "|")) {
+            // 预加载 hero 全部轮播封面，切换时不再等图。
+            for url in heroItems.compactMap({ $0.cover }).filter({ !$0.isEmpty }) {
+                if Task.isCancelled { return }
+                _ = await RMImageLoader.shared.load(urlString: url, maxPixel: 1400)
+            }
         }
         .onDisappear { state.preview.cancel() }
     }
@@ -294,7 +325,7 @@ public struct HomeShelfView: View {
     private var heroSection: some View {
         if let s = currentHero {
             ZStack {
-                RMThumbImage(urlString: s.cover, title: s.title, maxPixel: 1400)
+                RMHeroBackdrop(urlString: s.cover, title: s.title, maxPixel: 1400)
                 Color.black.opacity(0.28)
                 LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.46), Color.black.opacity(0.12)],
                                startPoint: .leading, endPoint: .trailing)
@@ -388,9 +419,7 @@ public struct HomeShelfView: View {
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: .black.opacity(0.14), radius: 14, y: 8)
         } else {
-            RoundedRectangle(cornerRadius: 14).fill(Color.rmSurface)
-                .frame(height: 318)
-                .overlay(ProgressView("加载首页推荐…"))
+            RMHeroSkeleton()
         }
     }
 
@@ -407,16 +436,21 @@ public struct HomeShelfView: View {
         heroIndex = (heroIndex + delta + heroItems.count) % heroItems.count
     }
 
-    private func cardRow(_ title: String, items: [Series], showAll: @escaping () -> Void) -> some View {
+    private func cardRow(_ title: String, items: [Series], loading: Bool = false,
+                         showAll: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             rowHeader(title, action: showAll)
             if items.isEmpty {
-                RoundedRectangle(cornerRadius: 10).fill(Color.rmSurface)
-                    .frame(height: 120)
-                    .overlay(Text("暂无内容").font(.system(size: 12)).foregroundStyle(Color.rmSecondary))
+                if loading {
+                    RMCardRowSkeleton(count: 5)
+                } else {
+                    RoundedRectangle(cornerRadius: 10).fill(Color.rmSurface)
+                        .frame(height: 120)
+                        .overlay(Text("暂无内容").font(.system(size: 12)).foregroundStyle(Color.rmSecondary))
+                }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(alignment: .top, spacing: 16) {
+                    LazyHStack(alignment: .top, spacing: 16) {
                         ForEach(items) { s in
                             PosterCard(state: state, series: s, width: 168)
                         }
@@ -429,6 +463,7 @@ public struct HomeShelfView: View {
 
     private func loadBoards() async {
         let c = state.catalog
+        async let heroTask = Task.detached { Array(((try? c.rank(board: "ranklist_hot_sc").items) ?? []).prefix(5)) }.value
         async let hotTask = Task.detached { (try? c.rank(board: "ranklist_hot_play_sc").items) ?? [] }.value
         async let newTask = Task.detached { (try? c.rank(board: "ranklist_new_rank_sc").items) ?? [] }.value
         async let upcomingTask = Task.detached { (try? c.rank(board: "ranklist_subscribe").items) ?? [] }.value
@@ -436,22 +471,21 @@ public struct HomeShelfView: View {
             source: OtherSourceKind.xifan.rawValue, genre: "", page: 1)
         async let hmTask: OtherSources.OtherPage? = try? OtherSources.shared.browse(
             source: OtherSourceKind.hema.rawValue, genre: "", page: 1)
+        let hero = await heroTask
         let hot = await hotTask
         let fresh = await newTask
         let upcoming = await upcomingTask
         let xf = await xfTask
         let hm = await hmTask
-        hotItems = hot
-        newItems = fresh
-        upcomingItems = upcoming
-        xifanItems = xf?.items ?? []
-        hemaItems = hm?.items ?? []
-        if !hot.isEmpty || !fresh.isEmpty || !upcoming.isEmpty || !(xf?.items ?? []).isEmpty || !(hm?.items ?? []).isEmpty {
-            PageCache.write(CachedHomeBoards(hot: hot, fresh: fresh, upcoming: upcoming,
-                                             xifan: xf?.items ?? [], hema: hm?.items ?? [],
-                                             savedAt: Date().timeIntervalSince1970),
-                            key: "home:boards")
-        }
+        var deck = state.homeDeck
+        // 只覆盖成功拿到的区块；失败时保留缓存内容，避免首屏突然变空。
+        if !hero.isEmpty { deck.hero = hero }
+        if !hot.isEmpty { deck.hot = hot }
+        if !fresh.isEmpty { deck.fresh = fresh }
+        if !upcoming.isEmpty { deck.upcoming = upcoming }
+        if let items = xf?.items, !items.isEmpty { deck.xifan = items }
+        if let items = hm?.items, !items.isEmpty { deck.hema = items }
+        state.applyHomeDeck(deck)
     }
 }
 

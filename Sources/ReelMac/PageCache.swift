@@ -31,6 +31,23 @@ struct CachedReservations: Codable {
     var savedAt: TimeInterval
 }
 
+/// 首页首帧快照：hero 单独缓存 + 为你推荐多行 + 各横排，启动同步读取即可完整出首屏。
+struct CachedHomeDeck: Codable {
+    var hero: [Series]
+    var shown: [Series]
+    var hot: [Series]
+    var fresh: [Series]
+    var upcoming: [Series]
+    var xifan: [Series]
+    var hema: [Series]
+    var savedAt: TimeInterval
+}
+
+struct CachedMe: Codable {
+    var me: MeInfo
+    var savedAt: TimeInterval
+}
+
 enum PageCache {
     private static let lock = NSLock()
     private static var directory: URL {
@@ -54,6 +71,13 @@ enum PageCache {
         defer { lock.unlock() }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+    }
+
+    static func remove(key: String) {
+        let url = fileURL(key)
+        lock.lock()
+        defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: url)
     }
 
     static func isFresh(_ savedAt: TimeInterval, maxAge: TimeInterval) -> Bool {

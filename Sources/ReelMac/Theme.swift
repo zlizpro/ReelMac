@@ -241,6 +241,114 @@ struct RMCover: View {
     }
 }
 
+/// 首页 hero 背景：首图加载完成或 1.2s 兜底后淡入，避免先闪空底。
+struct RMHeroBackdrop: View {
+    let urlString: String?
+    let title: String
+    var maxPixel: Int = 1400
+    @State private var image: NSImage?
+    @State private var revealed = false
+
+    var body: some View {
+        ZStack {
+            RMPlaceholderPoster(title: title)
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.medium)
+                    .scaledToFill()
+                    .opacity(revealed ? 1 : 0)
+            }
+        }
+        .clipped()
+        .task(id: urlString) {
+            image = nil
+            revealed = false
+            let fallback = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                if !Task.isCancelled, !revealed {
+                    withAnimation(.easeOut(duration: 0.2)) { revealed = true }
+                }
+            }
+            defer { fallback.cancel() }
+            guard let urlString, !urlString.isEmpty else { return }
+            if let cached = RMImageLoader.shared.cached(url: urlString, maxPixel: maxPixel) {
+                image = cached
+                revealed = true
+                return
+            }
+            let loaded = await RMImageLoader.shared.load(urlString: urlString, maxPixel: maxPixel)
+            if Task.isCancelled { return }
+            if let loaded { image = loaded }
+            withAnimation(.easeOut(duration: 0.25)) { revealed = true }
+        }
+    }
+}
+
+/// 首屏骨架占位组件：网络未返回时先撑出完整布局，不出现空白/转圈。
+struct RMPosterSkeleton: View {
+    var width: CGFloat = 168
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.rmSurface2)
+                .frame(width: width, height: width * 4 / 3)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.rmSurface2)
+                .frame(width: width * 0.78, height: 11)
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(Color.rmSurface2.opacity(0.65))
+                .frame(width: width * 0.5, height: 9)
+        }
+    }
+}
+
+struct RMCardRowSkeleton: View {
+    var count: Int = 5
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 16) {
+                ForEach(0..<count, id: \.self) { _ in
+                    RMPosterSkeleton()
+                }
+            }
+            .padding(.horizontal, 2).padding(.vertical, 2)
+        }
+    }
+}
+
+struct RMHeroSkeleton: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .fill(Color.rmSurface)
+            .frame(height: 318)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                VStack(alignment: .leading, spacing: 12) {
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.rmSurface2).frame(width: 86, height: 16)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.rmSurface2).frame(width: 360, height: 34)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.rmSurface2.opacity(0.8)).frame(width: 260, height: 12)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.rmSurface2.opacity(0.7)).frame(width: 400, height: 12)
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.rmSurface2.opacity(0.7)).frame(width: 300, height: 12)
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.rmSurface2).frame(width: 84, height: 32)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.rmSurface2).frame(width: 64, height: 32)
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(.horizontal, 40)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 /// 通用分段选择器（预约页 / 设置页）
 struct RMSegmentedControl: View {
     let labels: [String]

@@ -51,6 +51,17 @@ public enum AppRoute: Hashable {
     case login
 }
 
+/// 首页首屏所需的全部数据块，AppState.init 从磁盘快照同步恢复，保证首帧完整。
+public struct HomeDeck: Equatable, Sendable {
+    public var hero: [Series] = []
+    public var shown: [Series] = []
+    public var hot: [Series] = []
+    public var fresh: [Series] = []
+    public var upcoming: [Series] = []
+    public var xifan: [Series] = []
+    public var hema: [Series] = []
+}
+
 /// 主框架状态：串联核心、播放、遥控、本地库、关怀与导航。
 @MainActor
 public final class AppState: ObservableObject {
@@ -62,6 +73,7 @@ public final class AppState: ObservableObject {
     @Published public var activeTab: MainTab = .home
     @Published public var path: [AppRoute] = []
     @Published public var home: HomeResponse?
+    @Published public var homeDeck = HomeDeck()
     @Published public var rankItems: [Series] = []
     @Published public var feedItems: [Series] = []
     @Published public var detail: Detail?
@@ -134,6 +146,8 @@ public final class AppState: ObservableObject {
     private var searchHemaMore = false
     private let homeCacheURL: URL
     private let rankCacheURL: URL
+    private var homeFeedToken = 0
+    private var warmDetail: (id: String, detail: Detail, seasons: [Season])?
 
     public init() {
         let support = AppPaths.supportDirectory()
@@ -169,6 +183,20 @@ public final class AppState: ObservableObject {
         if let cachedRes = PageCache.read(CachedReservations.self, key: "reservations") {
             onlineReservations = cachedRes.online
             upcomingReservations = cachedRes.upcoming
+        }
+        // 首帧快照：hero/多行推荐/各横排 + 账号、历史本地缓存，窗口出现后无需等待网络。
+        if let snap = PageCache.read(CachedHomeDeck.self, key: "home:snapshot") {
+            homeDeck = HomeDeck(hero: snap.hero, shown: snap.shown, hot: snap.hot,
+                                fresh: snap.fresh, upcoming: snap.upcoming,
+                                xifan: snap.xifan, hema: snap.hema)
+        } else if let old = PageCache.read(CachedHomeBoards.self, key: "home:boards") {
+            homeDeck = HomeDeck(hot: old.hot, fresh: old.fresh, upcoming: old.upcoming,
+                                xifan: old.xifan, hema: old.hema)
+        }
+        if homeDeck.shown.isEmpty { homeDeck.shown = home?.forYou.items ?? [] }
+        if homeDeck.hero.isEmpty { homeDeck.hero = Array((home?.forYou.items ?? rankItems).prefix(5)) }
+        if let cachedMe = PageCache.read(CachedMe.self, key: "me") {
+            meInfo = cachedMe.me
         }
         engine.setRate(prefs.playbackSpeed)
 
@@ -284,8 +312,13 @@ public final class AppState: ObservableObject {
             self.home = homeData
             self.rankItems = rankData.items
             self.feedItems = homeData.forYou.items
-            self.saveHomeCache(home: homeData, rank: rankData)
+            self.homeDeck.shown = mergeHomeFeed(incoming: homeData.forYou.items, existing: homeDeck.shown)
+            if homeDeck.hero.isEmpty { homeDeck.hero = Array(homeData.forYou.items.prefix(5)) }
+            saveHomeCache(home: homeData, rank: rankData)
+            saveHomeSnapshot()
             status = .ready
+            Task { await self.prefetchHomeFeed() }
+            warmFirstClick()
         } catch {
             status = .failed(error.localizedDescription)
             errorMessage = error.localizedDescription
@@ -310,10 +343,133 @@ public final class AppState: ObservableObject {
             home = h
             rankItems = r.items
             feedItems = h.forYou.items
+            homeDeck.shown = mergeHomeFeed(incoming: h.forYou.items, existing: homeDeck.shown)
+            if homeDeck.hero.isEmpty { homeDeck.hero = Array(h.forYou.items.prefix(5)) }
             saveHomeCache(home: h, rank: r)
+            saveHomeSnapshot()
+            Task { await self.prefetchHomeFeed() }
+            warmFirstClick()
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func mergeHomeFeed(incoming: [Series], existing: [Series]) -> [Series] {
+        if existing.isEmpty { return incoming }
+        var out: [Series] = []
+        var seen = Set<String>()
+        for s in incoming where !seen.contains(s.id) {
+            out.append(s); seen.insert(s.id)
+        }
+        // 保留已缓存的后续行，刷新首页时不缩水回 6 条
+        for s in existing where !seen.contains(s.id) {
+            out.append(s); seen.insert(s.id)
+        }
+        return out
+    }
+
+    public func applyHomeDeck(_ deck: HomeDeck) {
+        if deck != homeDeck { homeDeck = deck }
+        saveHomeSnapshot()
+    }
+
+    private func saveHomeSnapshot() {
+        let deck = homeDeck
+        Task.detached(priority: .utility) {
+            PageCache.write(CachedHomeDeck(hero: deck.hero, shown: deck.shown, hot: deck.hot,
+                                           fresh: deck.fresh, upcoming: deck.upcoming,
+                                           xifan: deck.xifan, hema: deck.hema,
+                                           savedAt: Date().timeIntervalSince1970),
+                            key: "home:snapshot")
+        }
+    }
+
+    /// 首页推荐首屏之后后台继续预取，凑够多行缓存；失败/重复自动停止。
+    private func prefetchHomeFeed() async {
+        guard let h = home else { return }
+        homeFeedToken += 1
+        let token = homeFeedToken
+        let c = catalog
+        let cell = h.cell ?? ""
+        var shown = homeDeck.shown.isEmpty ? h.forYou.items : homeDeck.shown
+        var seen = Set(shown.map(\.id))
+        var more = h.forYou.more ?? false
+        var next = h.forYou.next ?? 0
+        var session = h.forYou.session ?? h.session ?? ""
+        let target = 24
+        var rounds = 0
+        while more && shown.count < target && rounds < 6 {
+            if token != homeFeedToken { return }
+            let reqNext = next
+            let reqSession = session
+            guard let page = try? await Task.detached { () -> ItemPage? in
+                try? c.forYou(channel: "16", offset: reqNext, cell: cell, session: reqSession)
+            }.value, !page.items.isEmpty else { break }
+            for s in page.items where !seen.contains(s.id) {
+                shown.append(s); seen.insert(s.id)
+            }
+            more = page.more ?? false
+            if let n = page.next { next = n }
+            if let sess = page.session, !sess.isEmpty { session = sess }
+            rounds += 1
+        }
+        // 推荐流重复/提前结束时，像绿果一样从各榜单补足到目标条数（去重），保证首页推荐不只有几条。
+        let fallbackBoards = ["ranklist_hot_sc", "ranklist_hot_play_sc", "ranklist_new_rank_sc",
+                              "ranklist_prestige", "ranklist_hot_search_sc",
+                              "ranklist_chase_update", "ranklist_must_watch", "ranklist_followed"]
+        var bi = 0
+        var boff = 0
+        var bsess = ""
+        while shown.count < target && bi < fallbackBoards.count {
+            if token != homeFeedToken { return }
+            let board = fallbackBoards[bi]
+            let off = boff
+            let sess = bsess
+            let page = try? await Task.detached { () -> ItemPage? in
+                try? c.rank(board: board, offset: off, session: sess)
+            }.value
+            guard let page, !page.items.isEmpty else {
+                bi += 1; boff = 0; bsess = ""; continue
+            }
+            var added = 0
+            for s in page.items where !seen.contains(s.id) {
+                shown.append(s); seen.insert(s.id); added += 1
+            }
+            if added == 0 || !(page.more ?? false) {
+                bi += 1; boff = 0; bsess = ""
+            } else {
+                boff = page.next ?? boff
+                bsess = page.session ?? bsess
+            }
+        }
+        guard token == homeFeedToken else { return }
+        let oldIds = homeDeck.shown.map(\.id)
+        if oldIds != shown.map(\.id) {
+            homeDeck.shown = shown
+            saveHomeSnapshot()
+        }
+    }
+
+    /// 首个可能点击项（继续观看第一部或 hero 第一部）180ms 后预热详情/分集/播放信息。
+    private func warmFirstClick() {
+        let id: String? = historyItems.first?.seriesId
+            ?? homeDeck.hero.first?.id
+            ?? home?.forYou.items.first?.id
+            ?? rankItems.first?.id
+        guard let id, !id.isEmpty, !OtherSources.isOther(id) else { return }
+        if warmDetail?.id == id { return }
+        let c = catalog
+        Task.detached { [weak self] in
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard let detail = try? c.detail(id: id) else { return }
+            let seasons = (try? c.seasons(id: id)) ?? []
+            if let ep = detail.episodes.first, !ep.vid.isEmpty {
+                _ = try? c.play(vid: ep.vid)
+            }
+            await MainActor.run { [weak self] in
+                self?.warmDetail = (id: id, detail: detail, seasons: seasons)
+            }
         }
     }
 
@@ -358,6 +514,9 @@ public final class AppState: ObservableObject {
             }
             await MainActor.run {
                 self.meInfo = me
+                if let me {
+                    PageCache.write(CachedMe(me: me, savedAt: Date().timeIntervalSince1970), key: "me")
+                }
                 if me?.loggedIn == true {
                     self.store.replaceCloudFavorites(favs)
                     self.store.replaceCloudHistory(hist)
@@ -382,6 +541,8 @@ public final class AppState: ObservableObject {
         meInfo = nil
         onlineReservations = []
         upcomingReservations = []
+        warmDetail = nil
+        PageCache.remove(key: "me")
         showNotice("已退出登录")
     }
 
@@ -772,6 +933,21 @@ public final class AppState: ObservableObject {
             return
         }
 
+        if let warm = warmDetail, warm.id == id {
+            warmDetail = nil
+            detail = warm.detail
+            seasons = warm.seasons
+            gears = []
+            danmaku = []
+            comments = []
+            path = [.detail(id)]
+            if let firstVid = warm.detail.episodes.first?.vid, !firstVid.isEmpty {
+                loadFirstComments(seriesId: warm.detail.id, firstVid: firstVid, token: token)
+            }
+            if startAt > 0 { showNotice("从上次观看位置继续") }
+            return
+        }
+
         do {
             let c = catalog
             let d = try await Task.detached { try c.detail(id: id) }.value
@@ -786,20 +962,23 @@ public final class AppState: ObservableObject {
             path = [.detail(id)]
             // 首集评论异步加载，避免在主线程做核心/网络调用造成打开详情卡顿。
             if let firstVid = d.episodes.first?.vid, !firstVid.isEmpty {
-                let c = catalog
-                let seriesId = d.id
-                Task.detached { [weak self] in
-                    let items = (try? c.comments(id: seriesId, vid: firstVid))?.items ?? []
-                    await MainActor.run {
-                        guard let self, self.openSeriesToken == token, self.detail?.id == seriesId else { return }
-                        self.comments = items
-                        self.syncMenuConfig()
-                    }
-                }
+                loadFirstComments(seriesId: d.id, firstVid: firstVid, token: token)
             }
             if startAt > 0 { showNotice("从上次观看位置继续") }
         } catch {
             if token == openSeriesToken { errorMessage = error.localizedDescription }
+        }
+    }
+
+    private func loadFirstComments(seriesId: String, firstVid: String, token: Int) {
+        let c = catalog
+        Task.detached { [weak self] in
+            let items = (try? c.comments(id: seriesId, vid: firstVid))?.items ?? []
+            await MainActor.run {
+                guard let self, self.openSeriesToken == token, self.detail?.id == seriesId else { return }
+                self.comments = items
+                self.syncMenuConfig()
+            }
         }
     }
 
