@@ -2,6 +2,10 @@ import AppKit
 import GuoDuoKit
 import SwiftUI
 
+extension Notification.Name {
+    static let guoduoReopenMain = Notification.Name("com.reelmac.reopen.main")
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
     var onTerminate: (() -> Void)?
@@ -48,6 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         onTerminate?()
     }
+
+    /// 主窗口关闭后点 Dock 图标：请求现存窗口（独立播放器）打开主窗口。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        let mainVisible = sender.windows.contains { $0.isVisible && $0.title.contains("幕客 · ReelMac") }
+        if !mainVisible {
+            NotificationCenter.default.post(name: .guoduoReopenMain, object: nil)
+        }
+        return true
+    }
 }
 
 @main
@@ -57,7 +70,7 @@ struct ReelMacApp: App {
     @StateObject private var updater = UpdateManager.shared
 
     var body: some Scene {
-        WindowGroup("幕客 · ReelMac") {
+        WindowGroup("幕客 · ReelMac", id: "main") {
             RootView(state: state)
                 .frame(minWidth: 980, minHeight: 640)
                 .onAppear {
@@ -81,5 +94,11 @@ struct ReelMacApp: App {
                     .disabled(updater.updateInProgress)
             }
         }
+
+        Window("幕客 · 独立播放器", id: "player") {
+            IndependentPlayerView(state: state)
+        }
+        .windowStyle(.titleBar)
+        .defaultSize(width: 420, height: 760)
     }
 }

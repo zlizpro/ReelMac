@@ -35,6 +35,11 @@ public final class PlaybackEngine: ObservableObject {
     @Published public private(set) var currentTime: Double = 0
     @Published public private(set) var duration: Double = 0
     @Published public private(set) var buffered: Double = 0
+    @Published public private(set) var presentationSize: CGSize = .zero
+    public var videoAspectRatio: CGFloat? {
+        guard presentationSize.width > 0, presentationSize.height > 0 else { return nil }
+        return presentationSize.width / presentationSize.height
+    }
     @Published public private(set) var rate: Float = 1
     @Published public private(set) var volume: Float = 0.8
     @Published public private(set) var isMuted: Bool = false
@@ -64,6 +69,7 @@ public final class PlaybackEngine: ObservableObject {
     private var lastProgressReport: Double = -1
     private var endObserver: NSObjectProtocol?
     private var loadToken = 0
+    private var presentationFallbackTask: Task<Void, Never>?
 
     public init() {
         player.allowsExternalPlayback = false
@@ -133,6 +139,7 @@ public final class PlaybackEngine: ObservableObject {
         currentTime = max(0, startAt)
         duration = 0
         buffered = 0
+        presentationSize = .zero
         if resetRetries {
             networkRetries = 0
             sourceRetries = 0
@@ -220,6 +227,13 @@ public final class PlaybackEngine: ObservableObject {
         lastProgressReport = -1
     }
 
+    private func applyPresentationSize(_ size: CGSize) {
+        let w = abs(size.width), h = abs(size.height)
+        guard w > 1, h > 1 else { return }
+        let next = CGSize(width: w, height: h)
+        if presentationSize != next { presentationSize = next }
+    }
+
     public func skip(by seconds: Double) {
         seek(to: currentTime + seconds)
     }
@@ -248,6 +262,8 @@ public final class PlaybackEngine: ObservableObject {
             self.timeObserver = nil
         }
         observations.removeAll()
+        presentationFallbackTask?.cancel()
+        presentationFallbackTask = nil
         currentItem = nil
     }
 
@@ -301,6 +317,30 @@ public final class PlaybackEngine: ObservableObject {
                 if player.rate > 0 && self.state == .paused { self.state = .playing }
             }
         })
+        observations.append(item.observe(\.presentationSize, options: [.initial, .new]) { [weak self] item, _ in
+            let size = item.presentationSize
+            Task { @MainActor [weak self] in
+                guard let self, self.currentItem === item else { return }
+                self.applyPresentationSize(size)
+            }
+        })
+        // HLS 的 presentationSize 可能一开始为 0；兜底读轨道 naturalSize + preferredTransform（竖屏旋转）。
+        presentationFallbackTask?.cancel()
+        presentationFallbackTask = Task.detached { [weak self, weak item] in
+            guard let item else { return }
+            guard let track = try? await item.asset.loadTracks(withMediaType: .video).first else { return }
+            let natural = (try? await track.load(.naturalSize)) ?? .zero
+            let transform = (try? await track.load(.preferredTransform)) ?? .identity
+            let transformed = natural.applying(transform)
+            let size = CGSize(width: abs(transformed.width), height: abs(transformed.height))
+            guard size.width > 1, size.height > 1 else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.currentItem === item else { return }
+                if self.presentationSize == .zero {
+                    self.presentationSize = size
+                }
+            }
+        }
     }
 
     private func handleFailure(_ error: Error?) {

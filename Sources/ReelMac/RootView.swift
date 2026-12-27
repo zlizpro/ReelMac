@@ -344,7 +344,11 @@ public struct RootView: View {
             case .detail(let id):
                 SeriesDetailView(state: state, seriesID: id)
             case .player:
-                PlayerContainerView(state: state)
+                if state.isPlayerDetached {
+                    DetachedPlayerPlaceholder(state: state)
+                } else {
+                    PlayerContainerView(state: state)
+                }
             case .settings:
                 SettingsView(state: state)
             case .remoteQR:

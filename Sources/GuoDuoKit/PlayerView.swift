@@ -4,6 +4,7 @@ import SwiftUI
 
 extension Notification.Name {
     public static let guoduoRevealGlassMenu = Notification.Name("com.guoduomac.reveal.glassmenu")
+    public static let guoduoRequestDetachPlayer = Notification.Name("com.guoduomac.request.detach")
 }
 
 /// 播放页键盘监控是否激活；激活时 AppDelegate 不再抢 Space/Return/Esc。
@@ -87,6 +88,9 @@ public struct AVPlayerLayerView: NSViewRepresentable {
                     case "k": engine.pause(); return nil
                     case "m": engine.toggleMute(); return nil
                     case "f": Self.toggleFullscreen(); return nil
+                    case "p":
+                        NotificationCenter.default.post(name: .guoduoRequestDetachPlayer, object: nil)
+                        return nil
                     default: return event
                     }
                 }
@@ -125,6 +129,10 @@ public struct PlayerView: View {
     public var onRevealMenu: (() -> Void)?
     public var onShowDiagnostics: (() -> Void)? = nil
     public var onRetry: (() -> Void)? = nil
+    public var onDetach: (() -> Void)? = nil
+    public var onAttach: (() -> Void)? = nil
+    public var isAlwaysOnTop: Bool = false
+    public var onToggleAlwaysOnTop: (() -> Void)? = nil
     @State private var scrubValue: Double? = nil
 
     public init(engine: PlaybackEngine,
@@ -140,7 +148,11 @@ public struct PlayerView: View {
                 onBack: (() -> Void)? = nil,
                 onRevealMenu: (() -> Void)? = nil,
                 onShowDiagnostics: (() -> Void)? = nil,
-                onRetry: (() -> Void)? = nil) {
+                onRetry: (() -> Void)? = nil,
+                onDetach: (() -> Void)? = nil,
+                onAttach: (() -> Void)? = nil,
+                isAlwaysOnTop: Bool = false,
+                onToggleAlwaysOnTop: (() -> Void)? = nil) {
         self.engine = engine
         self.title = title
         self.coverURL = coverURL
@@ -155,6 +167,10 @@ public struct PlayerView: View {
         self.onRevealMenu = onRevealMenu
         self.onShowDiagnostics = onShowDiagnostics
         self.onRetry = onRetry
+        self.onDetach = onDetach
+        self.onAttach = onAttach
+        self.isAlwaysOnTop = isAlwaysOnTop
+        self.onToggleAlwaysOnTop = onToggleAlwaysOnTop
     }
 
     public var body: some View {
@@ -198,6 +214,36 @@ public struct PlayerView: View {
                 if let onRevealMenu {
                     HStack(spacing: 8) {
                         Spacer()
+                        if let onAttach {
+                            Button(action: onAttach) {
+                                Label("收回", systemImage: "rectangle.compress.vertical")
+                                    .font(.subheadline).foregroundStyle(.white)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .help("收回主窗口播放")
+                        }
+                        if let onDetach {
+                            Button(action: onDetach) {
+                                Label("独立窗口", systemImage: "rectangle.on.rectangle")
+                                    .font(.subheadline).foregroundStyle(.white)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .help("弹出独立播放器窗口 (P)")
+                        }
+                        if let onToggleAlwaysOnTop {
+                            Button(action: onToggleAlwaysOnTop) {
+                                Label(isAlwaysOnTop ? "已置顶" : "置顶",
+                                      systemImage: isAlwaysOnTop ? "pin.fill" : "pin")
+                                    .font(.subheadline).foregroundStyle(.white)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                        }
                         if let onShowDiagnostics {
                             Button(action: onShowDiagnostics) {
                                 Label("诊断", systemImage: "stethoscope")

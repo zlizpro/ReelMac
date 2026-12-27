@@ -1846,10 +1846,59 @@ public struct SeriesDetailView: View {
 
 // MARK: - 播放容器（玻璃菜单 + 关怀提示）
 
+public struct DetachedPlayerPlaceholder: View {
+    @ObservedObject public var state: AppState
+
+    public init(state: AppState) { self.state = state }
+
+    public var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "rectangle.on.rectangle.angled")
+                .font(.system(size: 42, weight: .regular))
+                .foregroundStyle(Color.rmAccent)
+            Text("正在独立播放器中播放")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color.rmText)
+            if let d = state.detail {
+                Text("\(d.title) · 第 \(state.currentEpisodeLabel) 集")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.rmSecondary)
+            }
+            HStack(spacing: 10) {
+                Button("收回播放器") { state.attachPlayer() }
+                    .buttonStyle(RMPrimaryButtonStyle())
+                Button("返回详情") { state.goBack() }
+                    .buttonStyle(RMGhostButtonStyle())
+            }
+            .padding(.top, 4)
+            Text("关闭主窗口不会中断独立播放器；⌘Q 退出应用会结束播放。")
+                .font(.system(size: 10))
+                .foregroundStyle(Color.rmMuted)
+                .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.rmCanvas)
+    }
+}
+
 public struct PlayerContainerView: View {
     @ObservedObject public var state: AppState
+    public var inIndependentWindow: Bool = false
+    @Environment(\.openWindow) private var openWindow
     @State private var glassShowing = false
     @State private var showDiagnostics = false
+
+    public init(state: AppState, inIndependentWindow: Bool = false) {
+        self.state = state
+        self.inIndependentWindow = inIndependentWindow
+    }
+
+    private func detachPlayer() {
+        guard !inIndependentWindow, !state.isPlayerDetached else { return }
+        state.syncMenuConfig()
+        state.isPlayerDetached = true
+        openWindow(id: "player")
+    }
 
     public var body: some View {
         ZStack(alignment: .top) {
@@ -1877,8 +1926,16 @@ public struct PlayerContainerView: View {
                     }
                 },
                 onShowDiagnostics: { showDiagnostics = true },
-                onRetry: { state.retryCurrentPlayback() }
+                onRetry: { state.retryCurrentPlayback() },
+                onDetach: inIndependentWindow ? nil : { detachPlayer() },
+                onAttach: inIndependentWindow ? { state.attachPlayer() } : nil,
+                isAlwaysOnTop: state.playerWindowAlwaysOnTop,
+                onToggleAlwaysOnTop: inIndependentWindow
+                    ? { state.playerWindowAlwaysOnTop.toggle() } : nil
             )
+            .onReceive(NotificationCenter.default.publisher(for: .guoduoRequestDetachPlayer)) { _ in
+                if !inIndependentWindow { detachPlayer() }
+            }
 
             GlassMenu(isShowing: $glassShowing, config: $state.menuConfig)
                 .onSelectEpisode { state.playEpisode($0) }
@@ -1897,6 +1954,7 @@ public struct PlayerContainerView: View {
                 .onShowRemoteQR { state.path.append(.remoteQR) }
                 .onShowDetail {
                     state.engine.pause()
+                    state.isPlayerDetached = false
                     state.path = [.detail(state.detail?.id ?? "")]
                 }
                 .padding(.top, 46)

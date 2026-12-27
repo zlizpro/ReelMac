@@ -72,6 +72,8 @@ public final class AppState: ObservableObject {
     @Published public var status: Status = .idle
     @Published public var activeTab: MainTab = .home
     @Published public var rankBoard = "ranklist_hot_sc"
+    @Published public var isPlayerDetached = false
+    @Published public var playerWindowAlwaysOnTop = false
     @Published public var path: [AppRoute] = []
     @Published public var home: HomeResponse?
     @Published public var homeDeck = HomeDeck()
@@ -984,11 +986,19 @@ public final class AppState: ObservableObject {
     // MARK: - 导航与播放
 
     public func selectTab(_ tab: MainTab) {
-        if path.last?.isPlayer == true { engine.pause() }
+        if path.last?.isPlayer == true {
+            engine.pause()
+            isPlayerDetached = false
+        }
         activeTab = tab
         path.removeAll()
         preview.cancel()
         if tab == .history { historyItems = store.history() }
+    }
+
+    /// 收回独立播放器：独立窗口收到状态变化后自行关闭，主窗口恢复嵌入播放器。
+    public func attachPlayer() {
+        isPlayerDetached = false
     }
 
     /// 从首页“查看全部”等入口直达指定榜单。
@@ -999,7 +1009,10 @@ public final class AppState: ObservableObject {
 
     public func goBack() {
         let leavingPlayer = path.last?.isPlayer == true
-        if leavingPlayer { engine.pause() }
+        if leavingPlayer {
+            engine.pause()
+            isPlayerDetached = false
+        }
         if !path.isEmpty { path.removeLast() }
         else if activeTab != .home { activeTab = .home }
         if path.isEmpty && activeTab == .history { historyItems = store.history() }
