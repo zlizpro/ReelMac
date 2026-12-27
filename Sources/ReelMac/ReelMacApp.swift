@@ -58,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             windowObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.refreshDockBadge()
                 self?.installMainMenu()
+                self?.interceptMainWindowClose()
             })
         }
         windowObservers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification,
@@ -144,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         root.addItem(editItem)
 
         mainMenu = root
+        interceptMainWindowClose()
     }
 
     @objc private func menuUndo(_ sender: Any?) {
@@ -217,12 +219,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    /// 主窗口关闭后点 Dock 图标：请求现存窗口（独立播放器）打开主窗口。
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        let mainVisible = sender.windows.contains { $0.isVisible && $0.title.contains("幕客 · ReelMac") }
-        if !mainVisible {
-            NotificationCenter.default.post(name: .guoduoReopenMain, object: nil)
+    /// 主窗口（非独立播放器）。关闭按钮只是隐藏它，保留窗口对象以便 Dock/菜单重新显示。
+    private var mainAppWindow: NSWindow? {
+        NSApp.windows.first(where: { $0.title.contains("幕客 · ReelMac") && !$0.title.contains("独立播放器") })
+    }
+
+    func activateMainWindowIfAvailable() {
+        if let w = mainAppWindow {
+            NSApp.unhide(nil)
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            w.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    @objc private func hideMainWindow(_ sender: Any?) {
+        mainAppWindow?.orderOut(nil)
+    }
+
+    private func interceptMainWindowClose() {
+        guard let w = mainAppWindow, let button = w.standardWindowButton(.closeButton) else { return }
+        if button.target !== self || button.action != #selector(hideMainWindow(_:)) {
+            button.target = self
+            button.action = #selector(hideMainWindow(_:))
+        }
+    }
+
+    /// 主窗口关闭后点 Dock 图标：主窗口还在（已隐藏）就重新显示；否则请求独立播放器打开主窗口。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if mainAppWindow != nil {
+            activateMainWindowIfAvailable()
+            return true
+        }
+        NotificationCenter.default.post(name: .guoduoReopenMain, object: nil)
         return true
     }
 }
@@ -244,6 +273,7 @@ struct ReelMacApp: App {
                         guard let appState else { return }
                         switch command {
                         case "settings":
+                            appDelegate.activateMainWindowIfAvailable()
                             appState.selectTab(.settings)
                         case "update":
                             UpdateManager.shared.checkForUpdates()
@@ -254,8 +284,10 @@ struct ReelMacApp: App {
                             let idx = appState.engine.meta.episodeIndex + delta
                             appState.playEpisode(idx, usePlaybackContext: true)
                         case "remoteQR":
+                            appDelegate.activateMainWindowIfAvailable()
                             appState.path.append(.remoteQR)
                         case "refresh":
+                            appDelegate.activateMainWindowIfAvailable()
                             Task { await appState.refresh() }
                         case "theme":
                             appState.themeMode = appState.isDark ? .light : .dark

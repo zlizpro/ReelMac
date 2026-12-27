@@ -281,12 +281,14 @@ public final class RemoteService {
         case "/api/remote/key" where req.method == "POST":
             let key = req.body["key"] as? String ?? ""
             let phase = req.body["phase"] as? String ?? "tap"
-            // 果多协议：App 不在前台时，第一下按键只把 App 叫到前台并返回 opened:true。
-            if !NSApp.isActive || NSApp.isHidden {
+            // 果多协议：App 不在前台（或无可见窗口）时，第一下按键只把 App 叫到前台并返回 opened:true。
+            let noVisible = NSApp.windows.allSatisfy { !$0.isVisible }
+            if !NSApp.isActive || NSApp.isHidden || noVisible {
                 NSApp.unhide(nil)
                 NSApp.activate(ignoringOtherApps: true)
-                let target = NSApp.windows.first(where: { $0.title.contains("幕客 · ReelMac") })
+                let target = NSApp.windows.first(where: { $0.title.contains("幕客 · ReelMac") && !$0.title.contains("独立播放器") })
                     ?? NSApp.windows.first(where: { $0.isVisible })
+                if target?.isMiniaturized == true { target?.deminiaturize(nil) }
                 target?.makeKeyAndOrderFront(nil)
                 (code, obj) = (200, ["ok": true, "opened": true])
             } else if ["vol_up", "vol_down", "mute"].contains(key) {
