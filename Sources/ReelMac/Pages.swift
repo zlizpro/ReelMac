@@ -1895,8 +1895,10 @@ public struct PlayerContainerView: View {
 
     private func detachPlayer() {
         guard !inIndependentWindow, !state.isPlayerDetached else { return }
+        let seriesId = state.playbackDetail?.id ?? state.detail?.id ?? state.engine.meta.seriesId
         state.syncMenuConfig()
         state.isPlayerDetached = true
+        state.path = seriesId.isEmpty ? [] : [.detail(seriesId)]
         openWindow(id: "player")
     }
 
@@ -1905,17 +1907,17 @@ public struct PlayerContainerView: View {
             Color.black.ignoresSafeArea()
             PlayerView(
                 engine: state.engine,
-                title: "\(state.detail?.title ?? "") · 第 \(state.currentEpisodeLabel)",
-                coverURL: state.detail?.cover,
+                title: "\(state.playbackDetail?.title ?? state.detail?.title ?? "") · 第 \(state.currentEpisodeLabel)",
+                coverURL: state.playbackDetail?.cover ?? state.detail?.cover,
                 danmakuItems: state.danmaku,
                 gears: state.gears,
                 ambientLevel: state.prefs.ambientLevel,
                 danmakuSettings: state.danmakuSettings,
                 onSelectGear: { state.selectGear($0) },
                 onPrev: state.engine.meta.episodeIndex > 0
-                    ? { state.playEpisode(state.engine.meta.episodeIndex - 1) } : nil,
-                onNext: state.engine.meta.episodeIndex + 1 < (state.detail?.episodes.count ?? 0)
-                    ? { state.playEpisode(state.engine.meta.episodeIndex + 1) } : nil,
+                    ? { state.playEpisode(state.engine.meta.episodeIndex - 1, usePlaybackContext: true) } : nil,
+                onNext: state.engine.meta.episodeIndex + 1 < ((state.playbackDetail ?? state.detail)?.episodes.count ?? 0)
+                    ? { state.playEpisode(state.engine.meta.episodeIndex + 1, usePlaybackContext: true) } : nil,
                 onBack: { state.goBack() },
                 onRevealMenu: {
                     if glassShowing {
@@ -1938,13 +1940,13 @@ public struct PlayerContainerView: View {
             }
 
             GlassMenu(isShowing: $glassShowing, config: $state.menuConfig)
-                .onSelectEpisode { state.playEpisode($0) }
+                .onSelectEpisode { state.playEpisode($0, usePlaybackContext: true) }
                 .onSelectSpeed { state.setSpeed($0) }
                 .onSpeedLock { on in state.updatePrefs { $0.speedLocked = on } }
                 .onSelectGear { state.selectGear($0) }
                 .onDanmakuSettings { state.updateDanmakuSettings($0) }
                 .onToggleFavorite {
-                    if let id = state.detail?.id { state.toggleFavorite(id) }
+                    if let id = state.playbackDetail?.id ?? state.detail?.id { state.toggleFavorite(id) }
                     state.syncMenuConfig()
                 }
                 .onToggleAutoplay { on in state.updatePrefs { $0.autoplayNext = on } }
@@ -1955,7 +1957,8 @@ public struct PlayerContainerView: View {
                 .onShowDetail {
                     state.engine.pause()
                     state.isPlayerDetached = false
-                    state.path = [.detail(state.detail?.id ?? "")]
+                    let id = state.playbackDetail?.id ?? state.detail?.id ?? ""
+                    state.path = [.detail(id)]
                 }
                 .padding(.top, 46)
 
@@ -1998,7 +2001,7 @@ public struct PlayerContainerView: View {
 
 private extension AppState {
     var currentEpisodeLabel: String {
-        guard let d = detail, engine.meta.episodeIndex < d.episodes.count else { return "1" }
+        guard let d = playbackDetail ?? detail, engine.meta.episodeIndex < d.episodes.count else { return "1" }
         return "\(d.episodes[engine.meta.episodeIndex].index)"
     }
 }

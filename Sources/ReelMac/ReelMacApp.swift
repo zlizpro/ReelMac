@@ -8,6 +8,7 @@ extension Notification.Name {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var keyMonitor: Any?
+    private var windowObservers: [NSObjectProtocol] = []
     var onTerminate: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -46,11 +47,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return event
         }
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification,
+                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+            windowObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                self?.refreshDockBadge()
+            })
+        }
+        refreshDockBadge()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        windowObservers.removeAll()
         onTerminate?()
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private func windowList(_ sender: NSApplication = NSApp) -> [NSWindow] {
+        sender.windows.filter {
+            $0.styleMask.contains(.titled) && !$0.title.isEmpty
+                && !($0 is NSPanel)
+                && ($0.isVisible || $0.isMiniaturized)
+        }
+    }
+
+    private func refreshDockBadge() {
+        let count = windowList().count
+        NSApp.dockTile.badgeLabel = count > 1 ? "\(count)" : nil
+        NSApp.dockTile.display()
+    }
+
+    /// 右键 Dock 图标：明确列出窗口数量和每个窗口是谁（点击可切到对应窗口）。
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let windows = windowList(sender)
+        let menu = NSMenu()
+        let header = NSMenuItem(title: "窗口数量：\(windows.count) 个", action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        if !windows.isEmpty { menu.addItem(.separator()) }
+        for w in windows {
+            let item = NSMenuItem(title: w.title, action: #selector(dockSelectWindow(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = w
+            if w.isKeyWindow { item.state = .on }
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func dockSelectWindow(_ sender: NSMenuItem) {
+        guard let w = sender.representedObject as? NSWindow else { return }
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     /// 主窗口关闭后点 Dock 图标：请求现存窗口（独立播放器）打开主窗口。

@@ -35,10 +35,16 @@ struct IndependentPlayerView: View {
                     configure(w)
                 }
             })
-            .onAppear { StartupTrace.mark("playerWindowAppear") }
+            .onAppear {
+                StartupTrace.mark("playerWindowAppear")
+                updateWindowTitle()
+            }
             .onChange(of: state.engine.presentationSize) { _ in
                 adaptWindow(force: false)
             }
+            .onChange(of: state.engine.meta.title) { _ in updateWindowTitle() }
+            .onChange(of: state.engine.meta.episodeNo) { _ in updateWindowTitle() }
+            .onChange(of: state.playbackDetail?.title) { _ in updateWindowTitle() }
             .onChange(of: state.playerWindowAlwaysOnTop) { _ in
                 applyWindowLevel()
             }
@@ -67,9 +73,9 @@ struct IndependentPlayerView: View {
     }
 
     private func configure(_ w: NSWindow) {
-        w.title = "幕客 · 独立播放器"
         w.styleMask.insert(.resizable)
         w.minSize = NSSize(width: 320, height: 240)
+        updateWindowTitle()
         applyWindowLevel()
         DispatchQueue.main.async {
             self.adaptWindow(force: true)
@@ -77,6 +83,15 @@ struct IndependentPlayerView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
             self.adaptWindow(force: true)
         }
+    }
+
+    private func updateWindowTitle() {
+        guard let window else { return }
+        let name = state.playbackDetail?.title ?? state.engine.meta.title
+        var title = "幕客 · 独立播放器"
+        if !name.isEmpty { title += " · \(name)" }
+        if state.engine.meta.episodeNo > 0 { title += " · 第 \(state.engine.meta.episodeNo) 集" }
+        if window.title != title { window.title = title }
     }
 
     private func applyWindowLevel() {

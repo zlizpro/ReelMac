@@ -15,6 +15,23 @@ public struct RootView: View {
 
     private var isPlayer: Bool { state.path.last?.isPlayer == true }
 
+    private var mainWindowTitle: String {
+        if let route = state.path.last {
+            switch route {
+            case .detail(let id):
+                let name = state.detail?.id == id ? state.detail?.title : state.playbackDetail?.title
+                return "幕客 · ReelMac · 详情" + (name.map { " · \($0)" } ?? "")
+            case .player:
+                let name = state.playbackDetail?.title ?? state.detail?.title ?? ""
+                return "幕客 · ReelMac · 播放" + (name.isEmpty ? "" : " · \(name)")
+            case .settings: return "幕客 · ReelMac · 设置"
+            case .remoteQR: return "幕客 · ReelMac · 手机遥控"
+            case .login: return "幕客 · ReelMac · 登录"
+            }
+        }
+        return "幕客 · ReelMac · \(state.activeTab.rawValue)"
+    }
+
     private var pageTitle: String {
         if let route = state.path.last {
             switch route {
@@ -40,6 +57,11 @@ public struct RootView: View {
             .background(Color.rmCanvas)
         }
         .background(Color.rmCanvas)
+        .background(WindowAccessor { w in
+            guard let w else { return }
+            let want = mainWindowTitle
+            if w.title != want { w.title = want }
+        })
         .preferredColorScheme(state.isDark ? .dark : .light)
         .overlay(alignment: .bottom) { toastOverlay }
         .overlay {
@@ -345,7 +367,8 @@ public struct RootView: View {
                 SeriesDetailView(state: state, seriesID: id)
             case .player:
                 if state.isPlayerDetached {
-                    DetachedPlayerPlaceholder(state: state)
+                    SeriesDetailView(state: state,
+                                     seriesID: state.playbackDetail?.id ?? state.detail?.id ?? "")
                 } else {
                     PlayerContainerView(state: state)
                 }

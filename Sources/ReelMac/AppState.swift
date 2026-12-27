@@ -80,6 +80,7 @@ public final class AppState: ObservableObject {
     @Published public var rankItems: [Series] = []
     @Published public var feedItems: [Series] = []
     @Published public var detail: Detail?
+    @Published public var playbackDetail: Detail?
     @Published public var seasons: [Season] = []
     @Published public var gears: [Gear] = []
     @Published public var danmaku: [DanmakuItem] = []
@@ -241,7 +242,7 @@ public final class AppState: ObservableObject {
             Task { @MainActor in self.handleGaplessAdvance(meta: meta, gears: gears) }
         }
         engine.onProgressMs = { [weak self] ms in
-            guard let self, let detail = self.detail,
+            guard let self, let detail = self.playbackDetail ?? self.detail,
                   self.engine.meta.episodeIndex < detail.episodes.count else { return }
             let ep = detail.episodes[self.engine.meta.episodeIndex]
             let now = Date().timeIntervalSince1970
@@ -1092,9 +1093,12 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func playEpisode(_ index: Int, startAtMs: Int64? = nil) {
-        guard let detail else { return }
+    public func playEpisode(_ index: Int, startAtMs: Int64? = nil, usePlaybackContext: Bool = false) {
+        let chosen = usePlaybackContext ? (playbackDetail ?? detail) : detail
+        guard let detail = chosen else { return }
         guard index >= 0, index < detail.episodes.count else { return }
+        if !usePlaybackContext && isPlayerDetached { isPlayerDetached = false }
+        playbackDetail = detail
         let clamped = index
         playRequestToken += 1
         let token = playRequestToken
@@ -1182,10 +1186,10 @@ public final class AppState: ObservableObject {
 
     /// 自动连播：本季下一集；播完最后一集时切到下一季第 1 集。
     public func advanceToNextEpisode() {
-        guard let d = detail else { return }
+        guard let d = playbackDetail ?? detail else { return }
         let next = engine.meta.episodeIndex + 1
         if next < d.episodes.count {
-            playEpisode(next)
+            playEpisode(next, usePlaybackContext: true)
             return
         }
         guard let i = seasons.firstIndex(where: { $0.id == d.id }), i + 1 < seasons.count else { return }
@@ -1199,7 +1203,7 @@ public final class AppState: ObservableObject {
 
     private func preloadNextEpisodeIfNeeded(currentIndex: Int) {
         guard prefs.gaplessPlayback, prefs.autoplayNext else { return }
-        guard let d = detail, currentIndex + 1 < d.episodes.count else { return }
+        guard let d = playbackDetail ?? detail, currentIndex + 1 < d.episodes.count else { return }
         let nextEp = d.episodes[currentIndex + 1]
         let seriesID = d.id
         let title = d.title
@@ -1211,7 +1215,7 @@ public final class AppState: ObservableObject {
                 guard let list = try? await OtherSources.shared.play(seriesId: seriesID, vid: nextEp.vid),
                       let gear = list.first else { return }
                 await MainActor.run {
-                    guard let self, self.prefs.gaplessPlayback, self.detail?.id == seriesID,
+                    guard let self, self.prefs.gaplessPlayback, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
                           self.engine.meta.episodeIndex == currentIndex else { return }
                     let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
                                             episodeIndex: nextIndex, episodeNo: nextEp.index)
@@ -1224,7 +1228,7 @@ public final class AppState: ObservableObject {
                 guard let list = try? media.gears(for: nextEp.vid),
                       let gear = media.pickGear(list, prefer: quality) else { return }
                 await MainActor.run {
-                    guard let self, self.prefs.gaplessPlayback, self.detail?.id == seriesID,
+                    guard let self, self.prefs.gaplessPlayback, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
                           self.engine.meta.episodeIndex == currentIndex else { return }
                     let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
                                             episodeIndex: nextIndex, episodeNo: nextEp.index)
@@ -1235,7 +1239,7 @@ public final class AppState: ObservableObject {
     }
 
     private func handleGaplessAdvance(meta: PlaybackMeta, gears: [Gear]) {
-        guard let d = detail, d.id == meta.seriesId else { return }
+        guard let d = playbackDetail ?? detail, d.id == meta.seriesId else { return }
         self.gears = gears
         if abs(engine.rate - effectivePlaybackSpeed) > 0.001 {
             engine.setRate(effectivePlaybackSpeed)
@@ -1277,7 +1281,7 @@ public final class AppState: ObservableObject {
 
     /// 播放诊断面板的「重试」：刷新取流并重载当前集（保留当前进度）。
     public func retryCurrentPlayback() {
-        guard let d = detail, !d.episodes.isEmpty else {
+        guard let d = playbackDetail ?? detail, !d.episodes.isEmpty else {
             showNotice("当前没有可重试的剧集")
             return
         }
@@ -1286,7 +1290,7 @@ public final class AppState: ObservableObject {
         if !OtherSources.isOther(d.id) { media.invalidate(vid) }
         let pos = Int64(max(0, engine.currentTime) * 1000)
         showNotice("正在重试第 \(d.episodes[idx].index) 集…")
-        playEpisode(idx, startAtMs: pos)
+        playEpisode(idx, startAtMs: pos, usePlaybackContext: true)
     }
 
     public func updatePrefs(_ mutate: (inout AppPreferences) -> Void) {
@@ -1635,15 +1639,16 @@ public final class AppState: ObservableObject {
     }
 
     public func syncMenuConfig() {
+        let d = playbackDetail ?? detail
         menuConfig.speed = engine.rate
         menuConfig.speedLocked = prefs.speedLocked
         menuConfig.qualityLabel = prefs.quality.uppercased()
         menuConfig.danmakuEnabled = danmakuSettings.enabled
-        menuConfig.favorite = detail.map { store.isFavorite($0.id) } ?? false
+        menuConfig.favorite = d.map { store.isFavorite($0.id) } ?? false
         menuConfig.autoplayNext = prefs.autoplayNext
         menuConfig.ambientLevel = prefs.ambientLevel
         menuConfig.clockMode = prefs.clockMode
-        menuConfig.episodes = detail?.episodes ?? []
+        menuConfig.episodes = d?.episodes ?? []
         menuConfig.currentEpisodeIndex = engine.meta.episodeIndex
         menuConfig.gears = gears
         menuConfig.currentGear = engine.currentGear
