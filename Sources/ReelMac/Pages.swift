@@ -915,6 +915,19 @@ public struct DownloadsPageView: View {
         state.downloadTasks.filter { $0.status == "completed" }.count
     }
 
+    private var mergeableSeries: [(id: String, title: String, count: Int)] {
+        var map: [String: (String, Int)] = [:]
+        for t in state.downloadTasks where t.status == "completed" {
+            let id = t.seriesId ?? ""
+            guard !id.isEmpty else { continue }
+            let old = map[id] ?? (t.seriesTitle ?? id, 0)
+            map[id] = (old.0, old.1 + 1)
+        }
+        return map.filter { $0.value.1 >= 2 }
+            .map { (id: $0.key, title: $0.value.0, count: $0.value.1) }
+            .sorted { $0.title < $1.title }
+    }
+
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -943,6 +956,18 @@ public struct DownloadsPageView: View {
                         if completedCount > 0 {
                             Button("清理已完成") { state.downloadAction(id: "", action: "clear_completed") }
                                 .buttonStyle(RMGhostButtonStyle())
+                        }
+                    }
+                    if !mergeableSeries.isEmpty {
+                        HStack(spacing: 8) {
+                            Text("整剧合并").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.rmSecondary)
+                            ForEach(mergeableSeries, id: \.id) { item in
+                                Button("合并 \(item.title)（\(item.count) 集）") {
+                                    state.mergeDownloadSeries(seriesId: item.id, seriesTitle: item.title)
+                                }
+                                .buttonStyle(RMGhostButtonStyle())
+                            }
+                            Spacer()
                         }
                     }
                     VStack(spacing: 0) {

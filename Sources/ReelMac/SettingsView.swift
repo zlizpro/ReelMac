@@ -169,6 +169,13 @@ public struct SettingsView: View {
                     .labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
             }
             divider()
+            row("无缝连播", subtitle: "预加载下一集，减少切集等待") {
+                Toggle("", isOn: Binding(
+                    get: { state.prefs.gaplessPlayback },
+                    set: { v in state.updatePrefs { $0.gaplessPlayback = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
             row("换集保持倍速") {
                 Toggle("", isOn: Binding(
                     get: { state.prefs.speedLocked },

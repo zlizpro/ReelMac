@@ -48,11 +48,14 @@ public final class PlaybackEngine: ObservableObject {
     public var fallbackGearProvider: ((_ currentShortSide: Int) -> Gear?)?
     /// 播放到片尾时回调（用于自动切下一集）。
     public var onEpisodeEnd: (() -> Void)?
+    /// 队列自动切到预加载的下一集后回调（无缝连播）。
+    public var onGaplessAdvance: ((PlaybackMeta, [Gear]) -> Void)?
     /// 每 ~0.5 秒回报一次播放进度（毫秒），供核心 progress.report 使用。
     public var onProgressMs: ((Int64) -> Void)?
 
-    private let player = AVPlayer()
+    private let player = AVQueuePlayer()
     private var currentItem: AVPlayerItem?
+    private var queuedNext: (item: AVPlayerItem, gear: Gear, meta: PlaybackMeta, gears: [Gear])?
     private var timeObserver: Any?
     private var observations: [NSKeyValueObservation] = []
     private var retryTask: Task<Void, Never>?
@@ -68,9 +71,29 @@ public final class PlaybackEngine: ObservableObject {
 
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
             Task { @MainActor in
                 guard let self else { return }
+                guard let ended = note.object as? AVPlayerItem, ended === self.currentItem else { return }
+                if let next = self.queuedNext {
+                    self.queuedNext = nil
+                    self.clearObservers()
+                    self.currentItem = next.item
+                    self.meta = next.meta
+                    self.currentGear = next.gear
+                    if !next.gears.isEmpty { self.availableGears = next.gears }
+                    self.errorMessage = nil
+                    self.currentTime = 0
+                    self.duration = 0
+                    self.buffered = 0
+                    self.lastProgressReport = -1
+                    self.attachObservers(to: next.item)
+                    self.installTimeObserver()
+                    self.state = .playing
+                    if self.rate != 1 { self.player.rate = self.rate }
+                    self.onGaplessAdvance?(next.meta, next.gears)
+                    return
+                }
                 self.state = .ended
                 self.onEpisodeEnd?()
             }
@@ -113,7 +136,9 @@ public final class PlaybackEngine: ObservableObject {
         let item = AVPlayerItem(url: url)
         item.preferredForwardBufferDuration = 8
         currentItem = item
-        player.replaceCurrentItem(with: item)
+        queuedNext = nil
+        player.removeAllItems()
+        player.insert(item, after: nil)
         attachObservers(to: item)
         installTimeObserver()
 
@@ -126,6 +151,17 @@ public final class PlaybackEngine: ObservableObject {
                 player.play()
             }
         }
+    }
+
+    /// 无缝连播：把下一集 AVPlayerItem 预先插入 AVQueuePlayer，当前集播完直接切换。
+    public func enqueueNext(gear: Gear, meta: PlaybackMeta, gears: [Gear]) {
+        guard let urlString = gear.mainUrl, let url = URL(string: urlString) else { return }
+        guard let currentItem, player.items().contains(currentItem) else { return }
+        if let old = queuedNext?.item { player.remove(old) }
+        let item = AVPlayerItem(url: url)
+        item.preferredForwardBufferDuration = 8
+        player.insert(item, after: currentItem)
+        queuedNext = (item, gear, meta, gears)
     }
 
     /// 切换清晰度，尽量保持当前进度和播放状态。

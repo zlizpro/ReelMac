@@ -138,6 +138,10 @@ public final class AppState: ObservableObject {
             guard let self, self.prefs.autoplayNext else { return }
             Task { @MainActor in self.advanceToNextEpisode() }
         }
+        engine.onGaplessAdvance = { [weak self] meta, gears in
+            guard let self else { return }
+            Task { @MainActor in self.handleGaplessAdvance(meta: meta, gears: gears) }
+        }
         engine.onProgressMs = { [weak self] ms in
             guard let self, let detail = self.detail,
                   self.engine.meta.episodeIndex < detail.episodes.count else { return }
@@ -379,6 +383,22 @@ public final class AppState: ObservableObject {
         downloadAction(id: id, action: "delete")
     }
 
+    public func mergeDownloadSeries(seriesId: String, seriesTitle: String) {
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                let res = try c.downloadMerge(seriesId: seriesId, outputName: seriesTitle)
+                let path = (res["outputPath"] as? String) ?? ""
+                await MainActor.run {
+                    self?.refreshDownloads()
+                    self?.showNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)")
+                }
+            } catch {
+                await MainActor.run { self?.showNotice("合并失败：\(error.localizedDescription)") }
+            }
+        }
+    }
+
     public func openDownloadFolder(id: String) {
         let c = catalog
         Task.detached { [weak self] in
@@ -531,6 +551,7 @@ public final class AppState: ObservableObject {
                                          gears: list)
                         self.path = [.detail(seriesID), .player(seriesID)]
                         self.syncMenuConfig()
+                        self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
                     }
                 } catch {
                     await MainActor.run { self.errorMessage = error.localizedDescription }
@@ -555,6 +576,7 @@ public final class AppState: ObservableObject {
                                          gears: list)
                         self.path = [.detail(seriesID), .player(seriesID)]
                         self.syncMenuConfig()
+                        self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
                     }
                 }
             } catch {
@@ -580,10 +602,73 @@ public final class AppState: ObservableObject {
         }
     }
 
+    private func preloadNextEpisodeIfNeeded(currentIndex: Int) {
+        guard prefs.gaplessPlayback, prefs.autoplayNext else { return }
+        guard let d = detail, currentIndex + 1 < d.episodes.count else { return }
+        let nextEp = d.episodes[currentIndex + 1]
+        let seriesID = d.id
+        let title = d.title
+        let cover = d.cover ?? ""
+        let nextIndex = currentIndex + 1
+        let quality = prefs.quality
+        if OtherSources.isOther(seriesID) {
+            Task.detached { [weak self] in
+                guard let list = try? await OtherSources.shared.play(seriesId: seriesID, vid: nextEp.vid),
+                      let gear = list.first else { return }
+                await MainActor.run {
+                    guard let self, self.prefs.gaplessPlayback, self.detail?.id == seriesID,
+                          self.engine.meta.episodeIndex == currentIndex else { return }
+                    let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
+                                            episodeIndex: nextIndex, episodeNo: nextEp.index)
+                    self.engine.enqueueNext(gear: gear, meta: meta, gears: list)
+                }
+            }
+        } else {
+            let media = self.media
+            Task.detached { [weak self] in
+                guard let list = try? media.gears(for: nextEp.vid),
+                      let gear = media.pickGear(list, prefer: quality) else { return }
+                await MainActor.run {
+                    guard let self, self.prefs.gaplessPlayback, self.detail?.id == seriesID,
+                          self.engine.meta.episodeIndex == currentIndex else { return }
+                    let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
+                                            episodeIndex: nextIndex, episodeNo: nextEp.index)
+                    self.engine.enqueueNext(gear: gear, meta: meta, gears: list)
+                }
+            }
+        }
+    }
+
+    private func handleGaplessAdvance(meta: PlaybackMeta, gears: [Gear]) {
+        guard let d = detail, d.id == meta.seriesId else { return }
+        self.gears = gears
+        syncMenuConfig()
+        if OtherSources.isOther(d.id) {
+            danmaku = []
+            comments = []
+            return
+        }
+        guard meta.episodeIndex >= 0, meta.episodeIndex < d.episodes.count else { return }
+        let ep = d.episodes[meta.episodeIndex]
+        let c = catalog
+        Task.detached { [weak self] in
+            let dm = try? c.danmaku(id: d.id, vid: ep.vid, durationSec: ep.duration ?? 0)
+            let cm = try? c.comments(id: d.id, vid: ep.vid)
+            await MainActor.run {
+                guard let self, self.detail?.id == d.id,
+                      self.engine.meta.episodeIndex == meta.episodeIndex else { return }
+                self.danmaku = dm?.items ?? []
+                self.comments = cm?.items ?? []
+                self.syncMenuConfig()
+            }
+        }
+    }
+
     public func selectGear(_ gear: Gear) {
         engine.switchGear(to: gear)
         updatePrefs { $0.quality = gear.definition ?? $0.quality }
         syncMenuConfig()
+        preloadNextEpisodeIfNeeded(currentIndex: engine.meta.episodeIndex)
     }
 
     public func setSpeed(_ rate: Float) {

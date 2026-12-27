@@ -93,4 +93,18 @@ public extension CatalogService {
     func downloadOpen(id: String) throws {
         _ = try raw("download.open", params: ["id": id])
     }
+
+    /// 把同一剧集已完成的分集无损拼接为单个 +faststart MP4（core 原生重封装/ffmpeg）。
+    func downloadMerge(seriesId: String, outputName: String? = nil,
+                       engine: String? = nil, progressToken: String? = nil) throws -> [String: Any] {
+        var params: [String: Any] = ["seriesId": seriesId]
+        if let outputName, !outputName.isEmpty { params["outputName"] = outputName }
+        if let engine, !engine.isEmpty { params["engine"] = engine }
+        if let progressToken, !progressToken.isEmpty { params["progressToken"] = progressToken }
+        return try raw("download.merge", params: params)
+    }
+
+    func downloadMergeStatus(progressToken: String) throws -> [String: Any] {
+        try raw("download.merge.status", params: ["progressToken": progressToken])
+    }
 }
