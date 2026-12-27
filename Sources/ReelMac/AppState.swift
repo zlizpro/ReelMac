@@ -1737,18 +1737,33 @@ extension AppState: RemoteControlDelegate {
         let bridge = PlaybackRemoteBridge(engine: engine, catalog: catalog)
         bridge.preferredQuality = prefs.quality
         bridge.autoplayNext = prefs.autoplayNext
+        bridge.speedLocked = prefs.speedLocked
+        bridge.danmakuEnabled = prefs.danmakuEnabled
         var s = bridge.remoteStatus()
+        // 果多协议 episode 是 1 开始的集号（Android PlaybackControl 的 ep），不是 0 开始索引。
+        if engine.state == .idle {
+            s["episode"] = 0
+        } else {
+            s["episode"] = engine.meta.episodeNo > 0 ? engine.meta.episodeNo : engine.meta.episodeIndex + 1
+        }
         s["rest"] = remoteResting()
         return s
     }
 
     public func remoteKey(_ key: String, phase: String) -> [String: Any] {
         if remoteResting() { return ["ok": false, "code": 423, "error": "休息时段"] }
+        let playerActive = path.last?.isPlayer == true || isPlayerDetached
         switch key {
         case "up", "down", "left", "right":
-            NotificationCenter.default.post(name: .guoduoRemoteKey, object: nil,
-                                            userInfo: ["key": key, "phase": phase])
-            case "ok":
+            if playerActive && key == "left" { engine.skip(by: -10) }
+            else if playerActive && key == "right" { engine.skip(by: 10) }
+            else if playerActive && key == "up" { playEpisode(engine.meta.episodeIndex - 1) }
+            else if playerActive && key == "down" { playEpisode(engine.meta.episodeIndex + 1) }
+            else {
+                NotificationCenter.default.post(name: .guoduoRemoteKey, object: nil,
+                                                userInfo: ["key": key, "phase": phase])
+            }
+        case "ok":
             // 按住 OK 2 秒 2 倍速，松开恢复；短按由 RootView 处理选择
             if phase == "down" {
                 okPressTask?.cancel()
@@ -1758,8 +1773,8 @@ extension AppState: RemoteControlDelegate {
                     guard !Task.isCancelled else { return }
                     self.engine.setRate(2.0)
                 }
-            } else if phase == "up" {
-                let wasHeld = okPressTask != nil && !okPressTask!.isCancelled && engine.rate > 1.5
+            } else if phase == "up" || phase == "tap" {
+                let wasHeld = phase == "up" && okPressTask != nil && !okPressTask!.isCancelled && engine.rate > 1.5
                 okPressTask?.cancel()
                 okPressTask = nil
                 if wasHeld {
@@ -1767,18 +1782,25 @@ extension AppState: RemoteControlDelegate {
                     rateBeforeBoost = nil
                     engine.setRate(restore)
                     syncMenuConfig()
+                } else if playerActive {
+                    rateBeforeBoost = nil
+                    engine.togglePlayPause()
                 } else {
                     rateBeforeBoost = nil
                     NotificationCenter.default.post(name: .guoduoRemoteKey, object: nil,
                                                    userInfo: ["key": "ok", "phase": "tap"])
                 }
-            } else {
-                NotificationCenter.default.post(name: .guoduoRemoteKey, object: nil,
-                                               userInfo: ["key": "ok", "phase": "tap"])
             }
-        case "back", "menu":
-            if path.last?.isPlayer == true { engine.pause() }
+        case "back":
+            if path.last?.isPlayer == true || isPlayerDetached { engine.pause() }
             goBack()
+        case "menu":
+            if path.last?.isPlayer == true || isPlayerDetached {
+                NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),
+                                                object: nil, userInfo: ["panel": "more"])
+            } else {
+                goBack()
+            }
         case "home":
             engine.pause()
             selectTab(.home)
@@ -1792,8 +1814,10 @@ extension AppState: RemoteControlDelegate {
     public func remoteControl(_ action: String, body: [String: Any]) -> [String: Any] {
         let bridge = PlaybackRemoteBridge(engine: engine, catalog: catalog)
         switch action {
-        case "next": playEpisode(engine.meta.episodeIndex + 1)
-        case "previous": playEpisode(engine.meta.episodeIndex - 1)
+        case "next":
+            playEpisode(engine.meta.episodeIndex + 1)
+        case "previous":
+            playEpisode(engine.meta.episodeIndex - 1)
         case "quality":
             if let key = body["key"] as? String, let g = gears.first(where: { $0.definition == key }) {
                 selectGear(g)
@@ -1802,10 +1826,25 @@ extension AppState: RemoteControlDelegate {
             if let on = body["enabled"] as? Bool { updatePrefs { $0.speedLocked = on } }
         case "autoplay":
             if let on = body["enabled"] as? Bool { updatePrefs { $0.autoplayNext = on } }
+        case "back":
+            if path.last?.isPlayer == true || isPlayerDetached {
+                engine.pause()
+            }
+            goBack()
+        case "retry":
+            let idx = engine.meta.episodeIndex
+            playEpisode(max(0, idx), startAtMs: Int64(engine.currentTime * 1000))
+        case "episodes", "comments", "menu":
+            let panel = action == "episodes" ? "episodes" : (action == "comments" ? "comments" : "more")
+            NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),
+                                            object: nil, userInfo: ["panel": panel])
+        case "home":
+            engine.pause()
+            selectTab(.home)
         default:
-            return bridge.remoteControl(action, body: body)
+            _ = bridge.remoteControl(action, body: body)
         }
-        return remoteStatus()
+        return ["ok": true, "status": remoteStatus()]
     }
 
     public func remoteInput(text: String, submit: Bool) -> Bool {
@@ -1818,10 +1857,17 @@ extension AppState: RemoteControlDelegate {
     }
 
     public func remotePlay(id: String, index: Int, resume: Bool, cover: String) throws {
-        let resumeAt: Int64? = resume ? Int64(store.resumePosition(id)?.positionMs ?? 0) : 0
+        var targetIndex = max(0, index)
+        var startAtMs: Int64 = 0
+        if resume, let saved = store.resumePosition(id) {
+            // Store 里 episodeIndex 存的是 1 开始的集号；remotePlay 的 index 是 0 开始的数组下标。
+            targetIndex = max(0, saved.episodeIndex - 1)
+            startAtMs = Int64(saved.positionMs)
+        }
+        let start = startAtMs
         Task {
-            await openSeries(id: id, resumeAtMs: resumeAt)
-            playEpisode(index, startAtMs: resumeAt ?? 0)
+            await openSeries(id: id, resumeAtMs: startAtMs)
+            playEpisode(targetIndex, startAtMs: start)
         }
     }
 
@@ -1837,16 +1883,54 @@ extension AppState: RemoteControlDelegate {
     public func remoteSpeedLocked() -> Bool { prefs.speedLocked }
 
     public func remoteSettingsAll() -> [String: Any] {
-        ["remoteOn": auth.remoteOn, "needPassword": auth.hasPassword,
-         "tvName": auth.tvName, "quality": prefs.quality,
-         "autoplay_next": prefs.autoplayNext, "themeMode": themeMode.rawValue,
-         "home_preview": prefs.homePreview, "care_remind": prefs.careRemindOn,
-         "clock_mode": prefs.clockMode, "ambient_level": prefs.ambientLevel,
-         "rest_on": prefs.restOn, "restStart": prefs.restStart, "restEnd": prefs.restEnd,
-         "rest_warn_s": prefs.restWarnSeconds]
+        let qual = ["1080p", "720p", "540p", "480p"]
+        let qIdx = qual.firstIndex(of: prefs.quality) ?? 1
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.1"
+        func item(_ key: String, _ type: String, _ title: String, extra: [String: Any] = [:]) -> [String: Any] {
+            var d: [String: Any] = ["key": key, "type": type, "title": title]
+            for (k, v) in extra { d[k] = v }
+            return d
+        }
+        func group(_ title: String, _ items: [[String: Any]]) -> [String: Any] {
+            ["title": title, "foot": "", "items": items]
+        }
+        let groups: [[String: Any]] = [
+            group("播放", [
+                item("quality", "choice", "画质", extra: ["options": qual, "value": qIdx, "hint": ""]),
+                item("autoplay", "toggle", "自动连播下一集", extra: ["value": prefs.autoplayNext, "hint": ""]),
+                item("speedlock", "toggle", "倍速锁定", extra: ["value": prefs.speedLocked, "hint": ""]),
+            ]),
+            group("弹幕", [
+                item("dm_on", "toggle", "弹幕", extra: ["value": prefs.danmakuEnabled, "hint": ""]),
+            ]),
+            group("这台电视", [
+                item("tv_name", "info", "设备名称", extra: ["text": auth.tvName]),
+                item("remote_password", "info", "遥控密码", extra: ["text": auth.hasPassword ? "已设置" : "未设置"]),
+                item("remote_url", "info", "遥控地址", extra: ["text": remoteAddressText]),
+                item("pair_qr", "action", "显示手机遥控二维码", extra: ["confirm": "将在电视上打开遥控二维码。"]),
+            ]),
+            group("外观", [
+                item("theme", "choice", "主题",
+                     extra: ["options": ThemeMode.allCases.map { $0.label },
+                             "value": themeMode.rawValue, "hint": ""]),
+                item("ambient_level", "choice", "环境光",
+                     extra: ["options": ["关闭", "亮", "中", "暗"],
+                             "value": prefs.ambientLevel, "hint": ""]),
+            ]),
+            group("数据", [
+                item("history_clear", "action", "清空观看历史",
+                     extra: ["confirm": "将清空电视上的观看历史。"]),
+            ]),
+            group("关于", [
+                item("about", "menu", "关于幕客",
+                     extra: ["text": version, "hint": "", "actions": [], "facts": []]),
+            ]),
+        ]
+        return ["groups": groups]
     }
 
     public func remoteSettingsSet(key: String, value: Any) -> [String: Any] {
+        let qual = ["1080p", "720p", "540p", "480p"]
         switch key {
         case "remoteOn":
             if let v = value as? Bool { auth.remoteOn = v }
@@ -1857,9 +1941,17 @@ extension AppState: RemoteControlDelegate {
         case "tvName", "tv_name":
             if let v = value as? String { auth.tvName = v; remote.refreshServiceName() }
         case "quality":
-            if let v = value as? String { updatePrefs { $0.quality = v } }
-        case "autoplay_next":
+            if let idx = value as? Int, qual.indices.contains(idx) {
+                updatePrefs { $0.quality = qual[idx] }
+            } else if let v = value as? String, qual.contains(v) {
+                updatePrefs { $0.quality = v }
+            }
+        case "autoplay", "autoplay_next":
             if let v = value as? Bool { updatePrefs { $0.autoplayNext = v } }
+        case "speedlock", "speedLock":
+            if let v = value as? Bool { updatePrefs { $0.speedLocked = v } }
+        case "dm_on", "danmaku":
+            if let v = value as? Bool { updatePrefs { $0.danmakuEnabled = v } }
         case "theme", "themeMode":
             if let v = value as? Int, let mode = ThemeMode(rawValue: v) {
                 themeMode = mode
@@ -1875,15 +1967,26 @@ extension AppState: RemoteControlDelegate {
             if let v = value as? Int { updatePrefs { $0.ambientLevel = v } }
         case "rest_on", "restOn":
             if let v = value as? Bool { updatePrefs { $0.restOn = v } }
-        case "restStart":
+        case "restStart", "rest_start":
             if let v = value as? Int { updatePrefs { $0.restStart = ((v % 1440) + 1440) % 1440 } }
-        case "restEnd":
+        case "restEnd", "rest_end":
             if let v = value as? Int { updatePrefs { $0.restEnd = ((v % 1440) + 1440) % 1440 } }
         case "rest_warn_s":
             if let v = value as? Int { updatePrefs { $0.restWarnSeconds = v } }
-        default: break
+        case "rest_warn":
+            if let v = value as? Int {
+                let opts = [0, 30, 60, 120, 300]
+                let idx = max(0, min(v, opts.count - 1))
+                updatePrefs { $0.restWarnSeconds = opts[idx] }
+            }
+        case "pair_qr":
+            if let v = value as? Bool, v { path.append(.remoteQR) }
+        case "history_clear":
+            _ = remoteClearHistory()
+        default:
+            break
         }
-        return ["ok": true, "settings": remoteSettingsAll()]
+        return remoteSettingsAll()
     }
 
     public func remoteResting() -> Bool { isResting }
@@ -1900,6 +2003,83 @@ extension AppState: RemoteControlDelegate {
 
     public func remoteAdjustVolume(_ key: String) -> [String: Any] {
         PlaybackRemoteBridge().remoteAdjustVolume(key)
+    }
+
+    // MARK: - 手机遥控内容扩展
+
+    public func remoteLibrary(kind: String, offset: Int) -> [String: Any] {
+        let all = kind == "favorites" ? store.favorites() : store.history()
+        let start = min(all.count, max(0, offset))
+        let end = min(all.count, start + 30)
+        let items: [[String: Any]] = all[start..<end].map { e in
+            let base: [String: Any] = ["id": e.seriesId, "title": e.title,
+                                       "cover": e.cover, "count": e.episodeCount]
+            return remoteLibraryOverlay(id: e.seriesId, item: base)
+        }
+        return ["items": items, "offset": end, "more": end < all.count, "total": all.count]
+    }
+
+    public func remoteLibraryOverlay(id: String, item: [String: Any]) -> [String: Any] {
+        var out = item
+        let saved = store.watched(id)
+        let fav = store.isFavorite(id)
+        let active = engine.state != .idle && engine.meta.seriesId == id
+        var episodeNo = saved?.episodeIndex ?? 0
+        var episodeIndex = max(0, episodeNo - 1)
+        var position = saved?.positionMs ?? 0
+        var duration = saved?.durationMs ?? 0
+        if active {
+            episodeIndex = max(0, engine.meta.episodeIndex)
+            episodeNo = engine.meta.episodeNo > 0 ? engine.meta.episodeNo : episodeIndex + 1
+            position = Int(engine.currentTime * 1000)
+            duration = Int(engine.duration * 1000)
+        }
+        out["watched"] = saved != nil || active
+        out["lastEpisode"] = episodeNo
+        out["lastIndex"] = episodeIndex
+        out["position"] = position
+        out["duration"] = duration
+        out["favorite"] = fav
+        return out
+    }
+
+    public func remoteProfile() -> [String: Any] {
+        let entries = store.history()
+        let watched = entries.reduce(Int64(0)) { $0 + $1.watchedMs }
+        let name = meInfo?.accountId?.isEmpty == false ? meInfo!.accountId! : "幕客用户"
+        return ["loggedIn": isLoggedIn, "name": name, "avatar": "", "signature": "",
+                "vip": false, "watchHours": watched / 3_600_000, "activeDays": 0,
+                "history": entries.count, "favorites": store.favorites().count]
+    }
+
+    public func remoteReservations() -> [String: Any] {
+        let online = onlineReservations
+        let upcoming = upcomingReservations
+        let rows = (online + upcoming).map { r -> [String: Any] in
+            let base: [String: Any] = ["id": r.seriesId, "title": r.title ?? "",
+                                       "cover": r.cover ?? "", "count": r.episodeCount ?? 0,
+                                       "online": r.online ?? false,
+                                       "time": r.time ?? 0,
+                                       "publishText": r.publishText ?? ""]
+            return remoteLibraryOverlay(id: r.seriesId, item: base)
+        }
+        return ["items": rows, "total": rows.count,
+                "onlineTotal": online.count,
+                "offlineTotal": upcoming.count]
+    }
+
+    public func remoteClearHistory() -> Int {
+        let ids = store.history().map { $0.seriesId }
+        for id in ids {
+            store.deleteHistory(id)
+            if isLoggedIn && !OtherSources.isOther(id) {
+                let c = catalog
+                Task.detached { try? c.historyDelete(seriesId: id) }
+            }
+        }
+        historyItems = store.history()
+        showNotice("观看历史已清空")
+        return 1
     }
 }
 

@@ -21,6 +21,27 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteRestUntilText() -> String?
     func remoteVolumeState() -> [String: Any]
     func remoteAdjustVolume(_ key: String) -> [String: Any]
+    // 手机页内容扩展（书架/预约/资料/清历史）；默认空实现，AppState 接管。
+    func remoteLibrary(kind: String, offset: Int) -> [String: Any]
+    func remoteLibraryOverlay(id: String, item: [String: Any]) -> [String: Any]
+    func remoteProfile() -> [String: Any]
+    func remoteReservations() -> [String: Any]
+    func remoteClearHistory() -> Int
+}
+
+public extension RemoteControlDelegate {
+    func remoteLibrary(kind: String, offset: Int) -> [String: Any] {
+        ["items": [], "offset": offset, "more": false, "total": 0]
+    }
+    func remoteLibraryOverlay(id: String, item: [String: Any]) -> [String: Any] { item }
+    func remoteProfile() -> [String: Any] {
+        ["loggedIn": false, "name": "", "avatar": "", "signature": "",
+         "history": 0, "favorites": 0]
+    }
+    func remoteReservations() -> [String: Any] {
+        ["items": [], "total": 0, "onlineTotal": 0, "offlineTotal": 0]
+    }
+    func remoteClearHistory() -> Int { 0 }
 }
 
 /// 默认桥接：直接操作 PlaybackEngine，并用 CoreAudio 读写系统输出音量。

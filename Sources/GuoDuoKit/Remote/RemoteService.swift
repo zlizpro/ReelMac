@@ -192,7 +192,15 @@ public final class RemoteService {
             let m = "{\"name\":\"幕客遥控\",\"short_name\":\"幕客\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0f0f12\",\"theme_color\":\"#0f0f12\"}"
             return (200, "application/manifest+json", Data(m.utf8), nil)
         }
-        if path == "/app-icon.png" || path == "/guoduo-icon.png" {
+        // 评论表情（与 Android 版同一套资源）
+        if path.hasPrefix("/emoji/"), path.hasSuffix(".webp"), path.count <= 16 {
+            let mid = path.dropFirst("/emoji/".count).dropLast(".webp".count)
+            if let url = Self.emojiURL(String(mid)), let data = try? Data(contentsOf: url) {
+                return (200, "image/webp", data, nil)
+            }
+            return (404, "text/plain", Data("emoji unavailable".utf8), nil)
+        }
+        if path == "/app-icon.png" || path == "/guoduo-icon.png" || path == "/brand-logo-v2.webp" {
             if let data = try? Data(contentsOf: Self.iconURL()) {
                 return (200, "image/png", data, nil)
             }
@@ -229,7 +237,9 @@ public final class RemoteService {
                     return jsonResponse(result.locked ? 429 : 403, ["error": msg, "needPassword": true])
                 }
             }
-            return jsonResponse(200, ["ok": true, "token": auth.issueToken(), "id": auth.tvId, "name": auth.tvName])
+            let token = auth.issueToken()
+            return jsonResponse(200, ["ok": true, "token": token, "id": auth.tvId, "name": auth.tvName],
+                                RemoteAuth.setCookie(token))
         }
         if path == "/api/remote/login" && req.method == "POST" {
             guard auth.remoteOn else { return jsonResponse(403, ["error": "手机遥控已关闭", "remoteOff": true]) }
@@ -274,7 +284,7 @@ public final class RemoteService {
             let action = req.body["action"] as? String ?? ""
             let allowed = ["toggle", "play", "pause", "seek", "next", "previous", "forward", "rewind",
                            "back", "episodes", "comments", "menu", "boost", "home", "speed", "quality",
-                           "speedLock", "autoplay"]
+                           "speedLock", "autoplay", "retry"]
             if allowed.contains(action) {
                 (code, obj) = (200, bridge.remoteControl(action, body: req.body))
             } else {
@@ -298,7 +308,7 @@ public final class RemoteService {
                 let key = req.body["key"] as? String ?? ""
                 (code, obj) = (200, bridge.remoteSettingsSet(key: key, value: req.body["value"] as Any))
             } else {
-                (code, obj) = (200, ["groups": bridge.remoteSettingsAll()])
+                (code, obj) = (200, bridge.remoteSettingsAll())
             }
 
         case "/api/playback/diagnostics":
@@ -356,6 +366,18 @@ public final class RemoteService {
             return module
         }
         return URL(fileURLWithPath: "/tmp/guoduo-tv-inspect/res/raw/companion.html")
+    }
+
+    private static func emojiURL(_ number: String) -> URL? {
+        guard number.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        let name = "comment_emoji_\(number)"
+        if let main = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "emoji") {
+            return main
+        }
+        if let module = Bundle.module.url(forResource: name, withExtension: "webp", subdirectory: "emoji") {
+            return module
+        }
+        return nil
     }
 
     private static func iconURL() -> URL {

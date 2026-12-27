@@ -9,41 +9,61 @@ public enum RemoteContentAPI {
         do {
             switch path {
             case "/api/home", "/api/browse":
-                let board = query["board"] ?? "recommend"
-                let offset = Int(query["offset"] ?? "") ?? 0
-                let home = try catalog.home()
-                let page = try catalog.forYou(cell: home.cell ?? "", session: query["session"] ?? home.session ?? "")
-                let items = Array((page.items + home.forYou.items).dropFirst(min(offset, page.items.count)))
-                return (200, ["items": seriesJSON(items), "offset": offset + items.count,
-                              "more": page.more ?? false, "session": page.session ?? home.session ?? "",
+                let board = query["board"] ?? "ranklist_hot_sc"
+                let filter = query["filter"] ?? ""
+                let offset = max(0, Int(query["offset"] ?? "") ?? 0)
+                let session = query["session"] ?? ""
+                if !filter.isEmpty {
+                    guard filter.range(of: "^(cate_[0-9]{1,8}|gender_female|gender_male)$",
+                                      options: .regularExpression) != nil else {
+                        throw remoteError("分类条件无效")
+                    }
+                }
+                let page: ItemPage
+                if filter.isEmpty {
+                    page = try catalog.rank(board: board, offset: offset, session: session)
+                } else {
+                    page = try catalog.categoryList(type: "all", board: board,
+                                                    selected: ["精选": filter],
+                                                    offset: offset, session: session)
+                }
+                return (200, ["items": seriesJSON(page.items, bridge: bridge),
+                              "offset": page.next ?? offset + page.items.count,
+                              "more": page.more ?? false,
+                              "session": page.session ?? session,
                               "board": board])
 
             case "/api/hot":
-                let rank = try catalog.rank()
-                return (200, ["items": seriesJSON(rank.items)])
+                let rank = try catalog.rank(board: "ranklist_hot_search_sc")
+                return (200, ["items": seriesJSON(Array(rank.items.prefix(20)), bridge: bridge)])
 
             case "/api/suggest":
                 let q = (query["q"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 let sg = try catalog.suggest(q: q)
-                return (200, ["words": sg.items ?? []])
+                var out: [String: Any] = ["words": sg.items ?? []]
+                if let series = sg.series { out["series"] = seriesJSON(series, bridge: bridge) }
+                return (200, out)
 
             case "/api/search":
                 let q = (query["q"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !q.isEmpty && q.count <= 100 else { throw remoteError("请输入剧名，最多100字") }
                 let page = Int(query["page"] ?? "") ?? 1
                 let res = try catalog.searchWithFallback(q: q, page: page)
-                return (200, ["items": seriesJSON(res.items), "total": res.total ?? res.items.count,
+                return (200, ["items": seriesJSON(res.items, bridge: bridge), "total": res.total ?? res.items.count,
                               "offset": (res.page ?? page) + 1, "more": res.more ?? false, "source": "official"])
 
             case "/api/detail":
                 guard let id = validID(query["id"]) else { throw remoteError("剧集编号无效") }
                 let d = try catalog.detail(id: id)
                 let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index] }
-                return (200, ["id": d.id, "title": d.title, "intro": d.intro ?? "",
+                let actorList = Array((d.actors ?? []).prefix(3)).filter { !$0.isEmpty }
+                let base: [String: Any] = ["id": d.id, "title": d.title, "intro": d.intro ?? "",
                               "cover": d.cover ?? "", "episodes": eps,
                               "multiSeason": d.multiSeason ?? false, "season": d.seasonIndex ?? 1,
                               "rating": d.rating ?? "", "heat": d.heat ?? "",
-                              "category": d.tag ?? "", "free": true])
+                              "category": d.tag ?? "", "free": true,
+                              "actors": actorList]
+                return (200, bridge.remoteLibraryOverlay(id: d.id, item: base))
 
             case "/api/seasons":
                 guard let id = validID(query["id"]) else { throw remoteError("剧集编号无效") }
@@ -65,28 +85,34 @@ public enum RemoteContentAPI {
                     }
                     vid = match.vid
                 } else { vid = "" }
-                let cursor = query["offset"] ?? ""
+                var cursor = query["offset"] ?? ""
+                if cursor == "0" { cursor = "" }
                 let res = try catalog.comments(id: id, vid: vid, cursor: cursor)
                 let items = res.items.map { c in
                     ["id": c.id, "name": c.user ?? "观众", "avatar": "", "text": c.text ?? "",
-                     "likes": c.likes ?? 0]
+                     "likes": c.likes ?? c.diggCount ?? 0]
                 }
                 return (200, ["items": items, "total": res.total ?? items.count,
-                              "offset": res.cursor ?? "", "more": res.hasMore ?? false])
+                              "offset": res.cursor ?? query["offset"] ?? "0", "more": res.hasMore ?? false])
 
             case "/api/category/options":
                 let t = query["type"] ?? "all"
-                let opts = try catalog.categoryList(type: t)
-                return (200, ["type": t, "groups": opts.items.count,
-                              "items": seriesJSON(Array(opts.items.prefix(20)))])
+                let opts = try catalog.raw("category.options", params: ["type": t])
+                return (200, opts)
 
             case "/api/category/page":
                 let t = query["type"] ?? "all"
-                let board = query["board"] ?? "recommend"
-                let offset = Int(query["offset"] ?? "") ?? 0
-                let page = try catalog.categoryList(type: t, board: board, offset: offset,
-                                                    session: query["session"] ?? "")
-                return (200, ["items": seriesJSON(page.items), "offset": page.next ?? offset + page.items.count,
+                let board = query["board"] ?? ""
+                let offset = max(0, Int(query["offset"] ?? "") ?? 0)
+                var sel: [String: String] = [:]
+                if let raw = query["selected"], let data = raw.data(using: .utf8),
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    for (k, v) in obj { if let s = v as? String, !s.isEmpty { sel[k] = s } }
+                }
+                let page = try catalog.categoryList(type: t, board: board, selected: sel,
+                                                    offset: offset, session: query["session"] ?? "")
+                return (200, ["items": seriesJSON(page.items, bridge: bridge),
+                              "offset": page.next ?? offset + page.items.count,
                               "more": page.more ?? false, "session": page.session ?? ""])
 
             case "/api/filters":
@@ -118,18 +144,19 @@ public enum RemoteContentAPI {
                 return (200, ["ok": true, "favorite": enabled])
 
             case "/api/profile":
-                let me = try catalog.me()
-                return (200, ["loggedIn": me.loggedIn ?? false, "name": me.accountId ?? "",
-                              "avatar": "", "history": 0, "favorites": 0])
+                return (200, bridge.remoteProfile())
 
             case "/api/library":
-                return (200, ["items": [], "offset": 0, "more": false, "total": 0])
+                let kind = query["kind"] ?? "history"
+                guard kind == "history" || kind == "favorites" else { throw remoteError("书架分类不存在") }
+                let offset = max(0, Int(query["offset"] ?? "") ?? 0)
+                return (200, bridge.remoteLibrary(kind: kind, offset: offset))
 
             case "/api/reservations":
-                return (200, ["items": [], "total": 0, "onlineTotal": 0, "offlineTotal": 0])
+                return (200, bridge.remoteReservations())
 
             case "/api/history/clear" where method == "POST":
-                return (200, ["operation": 1])
+                return (200, ["operation": bridge.remoteClearHistory()])
 
             case "/api/history/clear/status":
                 return (200, ["status": "done"])
@@ -152,10 +179,12 @@ public enum RemoteContentAPI {
         NSError(domain: "RemoteContentAPI", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
-    private static func seriesJSON(_ items: [Series]) -> [[String: Any]] {
+    @MainActor
+    private static func seriesJSON(_ items: [Series], bridge: RemoteControlDelegate) -> [[String: Any]] {
         items.map { s in
-            ["id": s.id, "title": s.title, "cover": s.cover ?? "",
-             "count": s.episodes ?? 0, "heat": s.heat ?? s.playText]
+            let base: [String: Any] = ["id": s.id, "title": s.title, "cover": s.cover ?? "",
+                                       "count": s.episodes ?? 0, "heat": s.heat ?? s.playText]
+            return bridge.remoteLibraryOverlay(id: s.id, item: base)
         }
     }
 }

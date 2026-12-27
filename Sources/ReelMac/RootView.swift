@@ -437,18 +437,33 @@ public struct RootView: View {
     // MARK: - 遥控/键盘
 
     private func handleRemoteKey(_ key: String, phase: String) {
-        if key == "ok" { return }
+        let inPlayer = state.path.last?.isPlayer == true || state.isPlayerDetached
         switch key {
-        case "back", "menu":
-            if state.path.last?.isPlayer == true {
-                NotificationCenter.default.post(name: .guoduoRevealGlassMenu, object: nil)
-            } else {
+        case "back":
+            if inPlayer {
+                state.engine.pause()
                 state.goBack()
-            }
+            } else { state.goBack() }
+        case "menu":
+            if inPlayer {
+                NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),
+                                                object: nil, userInfo: ["panel": "more"])
+            } else { state.goBack() }
         case "home":
+            state.engine.pause()
             state.selectTab(.home)
         case "playpause":
-            if state.path.last?.isPlayer == true { state.engine.togglePlayPause() }
+            if inPlayer { state.engine.togglePlayPause() }
+        case "ok":
+            if phase == "tap", inPlayer { state.engine.togglePlayPause() }
+        case "left":
+            if inPlayer { state.engine.skip(by: -10) } else { state.goBack() }
+        case "right":
+            if inPlayer { state.engine.skip(by: 10) }
+        case "up":
+            if inPlayer { state.playEpisode(state.engine.meta.episodeIndex - 1) }
+        case "down":
+            if inPlayer { state.playEpisode(state.engine.meta.episodeIndex + 1) }
         default:
             break
         }

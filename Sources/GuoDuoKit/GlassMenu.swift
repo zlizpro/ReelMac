@@ -144,6 +144,12 @@ public struct GlassMenu: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.guoduo.open.glass.panel"))) { note in
+            guard let raw = note.userInfo?["panel"] as? String,
+                  let target = Sheet(rawValue: raw) else { return }
+            poke()
+            withAnimation { isShowing = true; sheet = target }
+        }
         .onChange(of: isShowing) { showing in
             if showing { lastPoke = Date() }
             else { sheet = nil }
