@@ -177,7 +177,7 @@ public struct PlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
             AmbientLightView(coverURL: coverURL, level: ambientLevel)
-                .ignoresSafeArea()
+                .clipped()
 
             AVPlayerLayerView(player: engine.avPlayer, engine: engine)
                 .ignoresSafeArea()
@@ -285,6 +285,7 @@ public struct PlayerView: View {
                 controls
             }
         }
+        .clipped()
         .onReceive(NotificationCenter.default.publisher(for: .guoduoRevealGlassMenu)) { _ in
             onRevealMenu?()
         }

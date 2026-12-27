@@ -26,6 +26,7 @@ public struct AmbientLightView: View {
                             .blur(radius: 48)
                             .saturation(1.15)
                             .opacity(gain)
+                            .clipped()
                     }
                 }
             }
