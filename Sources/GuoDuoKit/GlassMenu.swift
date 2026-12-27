@@ -45,7 +45,6 @@ public struct GlassMenu: View {
     @Binding public var isShowing: Bool
     @Binding public var config: Configuration
     @State private var sheet: Sheet?
-    @State private var selectedIndex = 0
     @State private var commentDraft = ""
     @State private var lastPoke = Date()
 
@@ -110,11 +109,12 @@ public struct GlassMenu: View {
         let speedText = String(format: "%g", config.speed) + "x" + (config.speedLocked ? " 锁" : "")
         let qualityText = (config.currentGear?.definition ?? "").isEmpty
             ? config.qualityLabel : config.currentGear!.definition.uppercased()
+        let qualityIcon = qualityText.uppercased().contains("4K") ? "4k.tv" : "tv"
         return [
             ("list.bullet.rectangle", "选集", .episodes),
             ("play.circle", speedText, .speed),
-            ("4k.tv", qualityText, .quality),
-            ("bubble.left.and.bubble.right", config.danmakuEnabled ? "弹幕" : "关", .danmaku),
+            (qualityIcon, qualityText, .quality),
+            ("bubble.left.and.bubble.right", config.danmakuEnabled ? "弹幕" : "弹幕关", .danmaku),
             (config.favorite ? "heart.fill" : "heart", config.favorite ? "已追" : "收藏", nil),
             ("ellipsis", "更多", .more),
         ]
@@ -131,6 +131,8 @@ public struct GlassMenu: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .environment(\.colorScheme, .dark)
         .task(id: isShowing) {
             guard isShowing else { return }
             while !Task.isCancelled {
@@ -138,7 +140,6 @@ public struct GlassMenu: View {
                 if Task.isCancelled || !isShowing { return }
                 if sheet == nil, Date().timeIntervalSince(lastPoke) >= Self.autoHideSeconds {
                     isShowing = false
-                    selectedIndex = 0
                     return
                 }
             }
@@ -151,8 +152,7 @@ public struct GlassMenu: View {
 
     private func poke() { lastPoke = Date() }
 
-    private func isHighlighted(_ idx: Int, _ target: Sheet?) -> Bool {
-        if selectedIndex == idx { return true }
+    private func isHighlighted(_ target: Sheet?) -> Bool {
         guard let target, let current = sheet else { return false }
         return target == current
     }
@@ -173,17 +173,19 @@ public struct GlassMenu: View {
 
     private var capsule: some View {
         VStack(spacing: 4) {
-            ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 Button {
-                    selectedIndex = idx
                     poke()
                     if let target = item.sheet {
-                        withAnimation(.easeOut(duration: 0.16)) { sheet = target }
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            sheet = (sheet == target) ? nil : target
+                        }
                     } else {
                         onToggleFavorite?()
                     }
                 } label: {
-                    capsuleItem(icon: item.icon, label: item.label, highlighted: isHighlighted(idx, item.sheet))
+                    capsuleItem(icon: item.icon, label: item.label,
+                                highlighted: isHighlighted(item.sheet))
                 }
                 .buttonStyle(.plain)
             }
@@ -193,13 +195,6 @@ public struct GlassMenu: View {
         .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 16, y: 4)
         .padding(.trailing, 18)
-        .onMoveCommand { dir in
-            poke()
-            let step = dir == .up ? -1 : dir == .down ? 1 : 0
-            if step != 0 {
-                selectedIndex = max(0, min(items.count - 1, selectedIndex + step))
-            }
-        }
         .help("菜单 5 秒后自动收起")
     }
 
@@ -389,6 +384,16 @@ public struct GlassMenu: View {
 
     private var morePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(.easeOut(duration: 0.16)) { sheet = .comments } } label: {
+                HStack {
+                    Label("评论", systemImage: "bubble.left.and.bubble.right")
+                    Spacer()
+                    if !config.comments.isEmpty {
+                        Text("\(config.comments.count)").foregroundStyle(.secondary)
+                    }
+                }
+            }.buttonStyle(.plain)
+            Divider()
             Toggle("自动连播下一集", isOn: Binding(
                 get: { config.autoplayNext },
                 set: { onToggleAutoplay?($0); poke() }
@@ -408,10 +413,16 @@ public struct GlassMenu: View {
                 }
             }
             Divider()
-            Button { onShowRemoteQR?(); withAnimation { sheet = nil } } label: {
+            Button {
+                onShowRemoteQR?()
+                withAnimation { sheet = nil; isShowing = false }
+            } label: {
                 Label("手机遥控", systemImage: "qrcode")
             }.buttonStyle(.plain)
-            Button { onShowDetail?(); withAnimation { sheet = nil } } label: {
+            Button {
+                onShowDetail?()
+                withAnimation { sheet = nil; isShowing = false }
+            } label: {
                 Label("查看剧集详情", systemImage: "info.circle")
             }.buttonStyle(.plain)
         }

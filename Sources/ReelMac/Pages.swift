@@ -1868,7 +1868,14 @@ public struct PlayerContainerView: View {
                 onNext: state.engine.meta.episodeIndex + 1 < (state.detail?.episodes.count ?? 0)
                     ? { state.playEpisode(state.engine.meta.episodeIndex + 1) } : nil,
                 onBack: { state.goBack() },
-                onRevealMenu: { glassShowing = true; state.syncMenuConfig() },
+                onRevealMenu: {
+                    if glassShowing {
+                        glassShowing = false
+                    } else {
+                        glassShowing = true
+                        state.syncMenuConfig()
+                    }
+                },
                 onShowDiagnostics: { showDiagnostics = true },
                 onRetry: { state.retryCurrentPlayback() }
             )
@@ -1892,6 +1899,7 @@ public struct PlayerContainerView: View {
                     state.engine.pause()
                     state.path = [.detail(state.detail?.id ?? "")]
                 }
+                .padding(.top, 46)
 
             VStack(spacing: 8) {
                 if let msg = state.careMessage {

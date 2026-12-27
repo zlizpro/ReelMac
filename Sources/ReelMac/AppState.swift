@@ -128,6 +128,8 @@ public final class AppState: ObservableObject {
 
     private var started = false
     private var okPressTask: Task<Void, Never>?
+    private var rateBeforeBoost: Float?
+    private var effectivePlaybackSpeed: Float { prefs.speedLocked ? prefs.playbackSpeed : 1.0 }
     private var careTimer: Timer?
     private var noticeTask: Task<Void, Never>?
     private var lastCareTick = Date()
@@ -1114,7 +1116,7 @@ public final class AppState: ObservableObject {
                             self.errorMessage = "这一集暂无可播放地址"
                             return
                         }
-                        self.engine.setRate(self.prefs.playbackSpeed)
+                        self.engine.setRate(self.effectivePlaybackSpeed)
                         self.engine.load(gear: picked, startAt: Double(resume) / 1000.0, autoPlay: true,
                                          meta: PlaybackMeta(seriesId: seriesID, title: seriesTitle,
                                                             cover: seriesCover,
@@ -1143,7 +1145,7 @@ public final class AppState: ObservableObject {
                     self.danmaku = dm?.items ?? []
                     self.comments = cm?.items ?? []
                     if let picked {
-                        self.engine.setRate(self.prefs.playbackSpeed)
+                        self.engine.setRate(self.effectivePlaybackSpeed)
                         self.engine.load(gear: picked, startAt: Double(resume) / 1000.0, autoPlay: true,
                                          meta: PlaybackMeta(seriesId: seriesID, title: seriesTitle,
                                                             cover: seriesCover,
@@ -1222,6 +1224,9 @@ public final class AppState: ObservableObject {
     private func handleGaplessAdvance(meta: PlaybackMeta, gears: [Gear]) {
         guard let d = detail, d.id == meta.seriesId else { return }
         self.gears = gears
+        if abs(engine.rate - effectivePlaybackSpeed) > 0.001 {
+            engine.setRate(effectivePlaybackSpeed)
+        }
         syncMenuConfig()
         if OtherSources.isOther(d.id) {
             danmaku = []
@@ -1631,6 +1636,7 @@ public final class AppState: ObservableObject {
         menuConfig.currentGear = engine.currentGear
         menuConfig.danmakuSettings = danmakuSettings
         menuConfig.comments = comments
+        menuConfig.commentTotal = comments.count
         menuConfig.isLoggedIn = isLoggedIn
     }
 
@@ -1708,22 +1714,27 @@ extension AppState: RemoteControlDelegate {
         case "up", "down", "left", "right":
             NotificationCenter.default.post(name: .guoduoRemoteKey, object: nil,
                                             userInfo: ["key": key, "phase": phase])
-        case "ok":
+            case "ok":
             // 按住 OK 2 秒 2 倍速，松开恢复；短按由 RootView 处理选择
             if phase == "down" {
                 okPressTask?.cancel()
+                if rateBeforeBoost == nil { rateBeforeBoost = engine.rate }
                 okPressTask = Task { @MainActor in
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
                     guard !Task.isCancelled else { return }
                     self.engine.setRate(2.0)
                 }
             } else if phase == "up" {
-                let wasHeld = okPressTask != nil && !okPressTask!.isCancelled
+                let wasHeld = okPressTask != nil && !okPressTask!.isCancelled && engine.rate > 1.5
                 okPressTask?.cancel()
                 okPressTask = nil
-                if wasHeld && engine.rate > 1.5 {
-                    engine.setRate(prefs.playbackSpeed)
+                if wasHeld {
+                    let restore = rateBeforeBoost ?? effectivePlaybackSpeed
+                    rateBeforeBoost = nil
+                    engine.setRate(restore)
+                    syncMenuConfig()
                 } else {
+                    rateBeforeBoost = nil
                     NotificationCenter.default.post(name: .guoduoRemoteKey, object: nil,
                                                    userInfo: ["key": "ok", "phase": "tap"])
                 }
