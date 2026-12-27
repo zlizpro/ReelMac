@@ -3,21 +3,29 @@ import Foundation
 import GuoDuoKit
 
 public enum MainTab: String, CaseIterable, Identifiable {
-    case feed = "推荐"
     case home = "首页"
-    case discover = "发现"
     case rank = "榜单"
-    case mine = "我的"
+    case category = "分类"
+    case search = "搜索"
+    case favorites = "收藏"
+    case history = "历史"
+    case appointments = "预约"
+    case downloads = "下载"
+    case settings = "设置"
 
     public var id: String { rawValue }
 
     public var symbol: String {
         switch self {
-        case .feed: return "play.rectangle"
-        case .home: return "square.grid.2x2"
-        case .discover: return "magnifyingglass"
+        case .home: return "house"
         case .rank: return "chart.bar"
-        case .mine: return "person"
+        case .category: return "square.grid.2x2"
+        case .search: return "magnifyingglass"
+        case .favorites: return "heart"
+        case .history: return "clock.arrow.circlepath"
+        case .appointments: return "calendar"
+        case .downloads: return "arrow.down.circle"
+        case .settings: return "gearshape"
         }
     }
 }
@@ -105,7 +113,7 @@ public final class AppState: ObservableObject {
         }
         media = MediaService(catalog: catalog)
         prefs = store.prefs
-        themeMode = ThemeMode(rawValue: prefs.themeMode) ?? .dark
+        themeMode = ThemeMode(rawValue: prefs.themeMode) ?? .light
         danmakuSettings = DanmakuSettings(
             enabled: prefs.danmakuEnabled, speedIndex: prefs.danmakuSpeedIndex,
             sizeIndex: prefs.danmakuSizeIndex, alphaIndex: prefs.danmakuAlphaIndex,
@@ -576,7 +584,7 @@ extension AppState: RemoteControlDelegate {
     public func remoteInput(text: String, submit: Bool) -> Bool {
         searchQuery = text
         // 只在发现页搜索态同步；在详情/播放/其它页时不强行跳转
-        if activeTab == .discover && path.isEmpty {
+        if activeTab == .search && path.isEmpty {
             if submit { runSearch(text) }
         }
         return true

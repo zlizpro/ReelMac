@@ -1,0 +1,168 @@
+import AppKit
+import SwiftUI
+
+/// 桌面草图对应的语义色：浅色为 macOS 资料库质感，深色沿用原 ReelMac 深色观感。
+extension Color {
+    private static func dynamic(light: NSColor, dark: NSColor) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        })
+    }
+
+    static let rmCanvas = dynamic(
+        light: NSColor(calibratedRed: 0.980, green: 0.976, blue: 0.969, alpha: 1),
+        dark: NSColor(calibratedRed: 0.063, green: 0.063, blue: 0.067, alpha: 1))
+    static let rmSidebar = dynamic(
+        light: NSColor(calibratedRed: 0.941, green: 0.933, blue: 0.922, alpha: 1),
+        dark: NSColor(calibratedRed: 0.082, green: 0.082, blue: 0.090, alpha: 1))
+    static let rmSurface = dynamic(
+        light: NSColor(calibratedWhite: 1, alpha: 1),
+        dark: NSColor(calibratedRed: 0.110, green: 0.110, blue: 0.122, alpha: 1))
+    static let rmSurface2 = dynamic(
+        light: NSColor(calibratedRed: 0.965, green: 0.957, blue: 0.945, alpha: 1),
+        dark: NSColor(calibratedRed: 0.137, green: 0.137, blue: 0.149, alpha: 1))
+    static let rmText = dynamic(
+        light: NSColor(calibratedRed: 0.145, green: 0.145, blue: 0.137, alpha: 1),
+        dark: NSColor(calibratedRed: 0.961, green: 0.961, blue: 0.957, alpha: 1))
+    static let rmSecondary = dynamic(
+        light: NSColor(calibratedRed: 0.408, green: 0.400, blue: 0.380, alpha: 1),
+        dark: NSColor(calibratedRed: 0.682, green: 0.667, blue: 0.639, alpha: 1))
+    static let rmMuted = dynamic(
+        light: NSColor(calibratedRed: 0.569, green: 0.553, blue: 0.525, alpha: 1),
+        dark: NSColor(calibratedRed: 0.490, green: 0.478, blue: 0.455, alpha: 1))
+    static let rmBorder = dynamic(
+        light: NSColor(calibratedRed: 0.894, green: 0.882, blue: 0.863, alpha: 1),
+        dark: NSColor(calibratedRed: 0.180, green: 0.180, blue: 0.196, alpha: 1))
+    static let rmAccent = dynamic(
+        light: NSColor(calibratedRed: 0.0, green: 0.627, blue: 0.200, alpha: 1),
+        dark: NSColor(calibratedRed: 0.212, green: 0.816, blue: 0.416, alpha: 1))
+    static let rmAccentStrong = dynamic(
+        light: NSColor(calibratedRed: 0.0, green: 0.478, blue: 0.153, alpha: 1),
+        dark: NSColor(calibratedRed: 0.212, green: 0.816, blue: 0.416, alpha: 1))
+    static let rmAccentSoft = dynamic(
+        light: NSColor(calibratedRed: 0.906, green: 0.957, blue: 0.918, alpha: 1),
+        dark: NSColor(calibratedRed: 0.212, green: 0.816, blue: 0.416, alpha: 0.14))
+}
+
+/// 自动换行的流式标签布局（分类页筛选项 / 通用 chips）。
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widest: CGFloat = 0
+        for sub in subviews {
+            let size = sub.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            widest = max(widest, x + size.width)
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+        return CGSize(width: maxWidth.isFinite ? maxWidth : widest, height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for sub in subviews {
+            let size = sub.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > bounds.width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            sub.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y),
+                      proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// 没有封面时的稳定渐变占位（按标题取色，避免随机闪烁）。
+struct RMPlaceholderPoster: View {
+    let title: String
+    private static let palettes: [[Color]] = [
+        [Color(red: 0.21, green: 0.31, blue: 0.41), Color(red: 0.11, green: 0.15, blue: 0.22), Color(red: 0.55, green: 0.36, blue: 0.26)],
+        [Color(red: 0.36, green: 0.24, blue: 0.32), Color(red: 0.17, green: 0.11, blue: 0.21), Color(red: 0.76, green: 0.49, blue: 0.40)],
+        [Color(red: 0.18, green: 0.34, blue: 0.38), Color(red: 0.09, green: 0.18, blue: 0.22), Color(red: 0.44, green: 0.60, blue: 0.52)],
+        [Color(red: 0.45, green: 0.31, blue: 0.19), Color(red: 0.18, green: 0.12, blue: 0.11), Color(red: 0.79, green: 0.60, blue: 0.34)],
+        [Color(red: 0.22, green: 0.32, blue: 0.43), Color(red: 0.11, green: 0.16, blue: 0.23), Color(red: 0.57, green: 0.66, blue: 0.72)],
+        [Color(red: 0.40, green: 0.26, blue: 0.29), Color(red: 0.20, green: 0.13, blue: 0.16), Color(red: 0.74, green: 0.55, blue: 0.47)],
+        [Color(red: 0.27, green: 0.36, blue: 0.24), Color(red: 0.12, green: 0.18, blue: 0.13), Color(red: 0.69, green: 0.65, blue: 0.46)],
+        [Color(red: 0.31, green: 0.25, blue: 0.42), Color(red: 0.14, green: 0.11, blue: 0.24), Color(red: 0.61, green: 0.53, blue: 0.78)]
+    ]
+
+    private var palette: [Color] {
+        let sum = title.unicodeScalars.reduce(0) { $0 &+ Int($1.value) }
+        return Self.palettes[abs(sum) % Self.palettes.count]
+    }
+
+    var body: some View {
+        ZStack {
+            LinearGradient(colors: palette, startPoint: .topLeading, endPoint: .bottomTrailing)
+            LinearGradient(colors: [.clear, .black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+        }
+    }
+}
+
+/// 封面图 + 渐变占位，统一 10px 圆角与裁切。
+struct RMCover: View {
+    let urlString: String?
+    let title: String
+    var cornerRadius: CGFloat = 10
+
+    var body: some View {
+        ZStack {
+            RMPlaceholderPoster(title: title)
+            if let urlString, let url = URL(string: urlString) {
+                AsyncImage(url: url) { phase in
+                    if case .success(let image) = phase {
+                        image.resizable().scaledToFill()
+                    }
+                }
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+/// 主按钮 / 次按钮 / 胶囊风格，供各页统一使用。
+struct RMPrimaryButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .background(Color.rmAccent.opacity(configuration.isPressed ? 0.8 : 1),
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+struct RMGhostButtonStyle: ButtonStyle {
+    var onDark: Bool = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(onDark ? .white : Color.rmText)
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(onDark ? Color.white.opacity(configuration.isPressed ? 0.2 : 0.1) : Color.rmSurface,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(onDark ? Color.white.opacity(0.3) : Color.rmBorder, lineWidth: 1))
+    }
+}
+
+struct RMPlainButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}

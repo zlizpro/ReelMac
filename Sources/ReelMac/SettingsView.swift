@@ -1,0 +1,422 @@
+import AppKit
+import GuoDuoKit
+import SwiftUI
+
+// MARK: - 小型控件
+
+private struct RMSegmented: View {
+    let labels: [String]
+    @Binding var index: Int
+    var disabled: Bool = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
+                Button {
+                    index = i
+                } label: {
+                    Text(label)
+                        .font(.system(size: 11, weight: i == index ? .semibold : .regular))
+                        .foregroundStyle(i == index ? Color.rmText : Color.rmSecondary)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(i == index ? Color.rmSurface : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .shadow(color: i == index ? Color.black.opacity(0.10) : .clear, radius: 2, y: 1)
+                }
+                .buttonStyle(.plain)
+                .disabled(disabled)
+            }
+        }
+        .padding(2)
+        .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .opacity(disabled ? 0.55 : 1)
+    }
+}
+
+private struct RMIndexSlider: View {
+    let labels: [String]
+    @Binding var index: Int
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Slider(value: Binding(
+                get: { Double(max(0, min(index, max(0, labels.count - 1)))) },
+                set: { index = Int(round($0)) }
+            ), in: 0...Double(max(1, labels.count - 1)), step: 1)
+            .frame(width: 110)
+            .tint(Color.rmAccent)
+            Text(labels[max(0, min(index, labels.count - 1))])
+                .font(.system(size: 11))
+                .foregroundStyle(Color.rmSecondary)
+                .frame(width: 38, alignment: .trailing)
+        }
+    }
+}
+
+// MARK: - 设置页
+
+public struct SettingsView: View {
+    @ObservedObject public var state: AppState
+    @ObservedObject public var updater = UpdateManager.shared
+    @State private var passwordInput = ""
+    @State private var restStartMinute: Int = 23 * 60 + 30
+    @State private var restEndMinute: Int = 7 * 60
+    @State private var singleLoop = false
+    @State private var updateChannel = 0
+
+    private let qualityLabels = ["360P", "540P", "720P", "1080P"]
+    private let qualityValues = ["360p", "540p", "720p", "1080p"]
+    private let columns = [GridItem(.flexible(minimum: 300), spacing: 16, alignment: .top),
+                           GridItem(.flexible(minimum: 300), spacing: 16, alignment: .top)]
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("设置").font(.system(size: 26, weight: .bold)).foregroundStyle(Color.rmText)
+                    Text("播放偏好、弹幕外观、关怀提醒、更新与下载")
+                        .font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+                }
+
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+                    playbackCard
+                    danmakuCard
+                    careCard
+                    remoteCard
+                    updateCard
+                    downloadCard
+                }
+            }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
+        }
+        .background(Color.rmCanvas)
+        .onAppear {
+            restStartMinute = state.prefs.restStart
+            restEndMinute = state.prefs.restEnd
+        }
+    }
+
+    // MARK: cards
+
+    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                RoundedRectangle(cornerRadius: 2).fill(Color.rmAccent).frame(width: 3, height: 13)
+                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.rmText)
+            }
+            .padding(.bottom, 10)
+            content()
+        }
+        .padding(.horizontal, 16).padding(.top, 15).padding(.bottom, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.rmBorder, lineWidth: 1))
+    }
+
+    private func row<Content: View>(_ label: String, subtitle: String? = nil,
+                                   @ViewBuilder trailing: () -> Content) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label).font(.system(size: 12)).foregroundStyle(Color.rmText)
+                if let subtitle {
+                    Text(subtitle).font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                }
+            }
+            Spacer(minLength: 8)
+            trailing()
+        }
+        .frame(minHeight: 34)
+        .padding(.vertical, 3)
+    }
+
+    private func divider() -> some View {
+        Rectangle().fill(Color.rmBorder.opacity(0.55)).frame(height: 1)
+    }
+
+    private var playbackCard: some View {
+        card("播放") {
+            row("主题") {
+                Picker("", selection: Binding(
+                    get: { state.themeMode },
+                    set: { m in state.themeMode = m; state.updatePrefs { $0.themeMode = m.rawValue } }
+                )) {
+                    ForEach(ThemeMode.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 128)
+            }
+            divider()
+            let qIdx = qualityValues.firstIndex(of: state.prefs.quality.lowercased()) ?? 2
+            row("默认清晰度") {
+                RMSegmented(labels: qualityLabels, index: Binding(
+                    get: { qIdx },
+                    set: { i in state.updatePrefs { $0.quality = qualityValues[max(0, min(i, qualityValues.count - 1))] } }
+                ))
+            }
+            divider()
+            row("自动连播") {
+                Toggle("", isOn: Binding(
+                    get: { state.prefs.autoplayNext },
+                    set: { v in state.updatePrefs { $0.autoplayNext = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("单集循环") {
+                Toggle("", isOn: $singleLoop)
+                    .labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("换集保持倍速") {
+                Toggle("", isOn: Binding(
+                    get: { state.prefs.speedLocked },
+                    set: { v in state.updatePrefs { $0.speedLocked = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("环境光", subtitle: "窗外氛围灯效 · 桌面端默认关闭") {
+                RMSegmented(labels: ["关", "弱", "中", "强"], index: Binding(
+                    get: { state.prefs.ambientLevel },
+                    set: { v in state.updatePrefs { $0.ambientLevel = v } }
+                ))
+            }
+        }
+    }
+
+    private var danmakuCard: some View {
+        card("弹幕") {
+            row("显示弹幕") {
+                Toggle("", isOn: Binding(
+                    get: { state.danmakuSettings.enabled },
+                    set: { state.updateDanmakuSettings(now($0, for: \.enabled)) }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("显示行数") {
+                RMSegmented(labels: DanmakuSettings.lineLabels, index: Binding(
+                    get: { state.danmakuSettings.lineIndex },
+                    set: { state.updateDanmakuSettings(now($0, for: \.lineIndex)) }
+                ))
+            }
+            divider()
+            row("不透明度") {
+                RMIndexSlider(labels: DanmakuSettings.alphaLabels, index: Binding(
+                    get: { state.danmakuSettings.alphaIndex },
+                    set: { state.updateDanmakuSettings(now($0, for: \.alphaIndex)) }
+                ))
+            }
+            divider()
+            row("速度") {
+                RMIndexSlider(labels: DanmakuSettings.speedLabels, index: Binding(
+                    get: { state.danmakuSettings.speedIndex },
+                    set: { state.updateDanmakuSettings(now($0, for: \.speedIndex)) }
+                ))
+            }
+        }
+    }
+
+    private var careCard: some View {
+        card("关怀与健康") {
+            row("久看提醒", subtitle: "每 60 分钟提醒休息") {
+                Toggle("", isOn: Binding(
+                    get: { state.prefs.careRemindOn },
+                    set: { v in state.updatePrefs { $0.careRemindOn = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("整点报时") {
+                Picker("", selection: Binding(
+                    get: { state.prefs.clockMode },
+                    set: { v in state.updatePrefs { $0.clockMode = v } }
+                )) {
+                    ForEach(Array(WatchCare.clockModeLabels.enumerated()), id: \.offset) { i, label in
+                        Text(label).tag(i)
+                    }
+                }
+                .labelsHidden().pickerStyle(.menu).frame(width: 128)
+            }
+            divider()
+            row("休息时段", subtitle: WatchCare.rangeLabel(start: state.prefs.restStart, end: state.prefs.restEnd)) {
+                HStack(spacing: 4) {
+                    Picker("", selection: Binding(
+                        get: { restStartMinute },
+                        set: { v in restStartMinute = v; state.updatePrefs { $0.restStart = v } }
+                    )) {
+                        ForEach(Array(stride(from: 0, to: 1440, by: 30)), id: \.self) { m in
+                            Text(WatchCare.label(minute: m)).tag(m)
+                        }
+                    }
+                    .labelsHidden().pickerStyle(.menu).frame(width: 72)
+                    Text("—").font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                    Picker("", selection: Binding(
+                        get: { restEndMinute },
+                        set: { v in restEndMinute = v; state.updatePrefs { $0.restEnd = v } }
+                    )) {
+                        ForEach(Array(stride(from: 0, to: 1440, by: 30)), id: \.self) { m in
+                            Text(WatchCare.label(minute: m)).tag(m)
+                        }
+                    }
+                    .labelsHidden().pickerStyle(.menu).frame(width: 72)
+                }
+                .disabled(!state.prefs.restOn)
+                .opacity(state.prefs.restOn ? 1 : 0.55)
+            }
+            divider()
+            row("强制休息", subtitle: "桌面端默认关闭") {
+                Toggle("", isOn: Binding(
+                    get: { state.prefs.restOn },
+                    set: { v in state.updatePrefs { $0.restOn = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+        }
+    }
+
+    private var remoteCard: some View {
+        card("手机遥控") {
+            row("允许手机遥控", subtitle: "局域网 · 端口 8765") {
+                Toggle("", isOn: Binding(
+                    get: { state.auth.remoteOn },
+                    set: { state.auth.remoteOn = $0 }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("设备名称") {
+                TextField("幕客", text: Binding(
+                    get: { state.auth.tvName },
+                    set: { state.auth.tvName = $0; state.remote.refreshServiceName() }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 11))
+                .frame(width: 140)
+            }
+            divider()
+            row("遥控密码", subtitle: "4~6 位数字，留空关闭") {
+                HStack(spacing: 6) {
+                    TextField("未设置", text: $passwordInput)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 11))
+                        .frame(width: 90)
+                    Button("保存") {
+                        if passwordInput.isEmpty { state.auth.clearPassword() }
+                        else { try? state.auth.setPassword(passwordInput) }
+                        passwordInput = ""
+                        state.showNotice("遥控密码已更新")
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                }
+            }
+            divider()
+            row("遥控地址", subtitle: state.remoteAddressText) {
+                Button("显示二维码") { state.path.append(.remoteQR) }
+                    .buttonStyle(RMGhostButtonStyle())
+            }
+        }
+    }
+
+    private var updateCard: some View {
+        card("更新") {
+            row("更新渠道") {
+                RMSegmented(labels: ["官方默认", "自建渠道", "关闭更新"], index: Binding(
+                    get: { updateChannel },
+                    set: { v in
+                        updateChannel = v
+                        if v != 0 { state.showNotice("自建渠道 / 关闭更新将在 Core 热更阶段启用") }
+                    }
+                ))
+            }
+            divider()
+            row("自动检查更新") {
+                Toggle("", isOn: $updater.autoCheckEnabled)
+                    .labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("自动下载更新包") {
+                Toggle("", isOn: $updater.autoDownloadEnabled)
+                    .labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+                    .disabled(!updater.autoCheckEnabled)
+            }
+            divider()
+            row("更新源") {
+                TextField("https://…/appcast.xml", text: Binding(
+                    get: { updater.feedURLText },
+                    set: { updater.setFeedURL($0) }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 10))
+                .frame(maxWidth: 190)
+            }
+            divider()
+            row("软件更新", subtitle: "当前版本 \(appVersion)") {
+                Button("检查更新") { updater.checkForUpdates() }
+                    .buttonStyle(RMGhostButtonStyle())
+                    .disabled(updater.updateInProgress)
+            }
+            if !updater.statusText.isEmpty {
+                Text(updater.statusText)
+                    .font(.system(size: 10))
+                    .foregroundStyle(updater.lastError == nil ? Color.rmSecondary : Color.red)
+                    .padding(.top, 2)
+            }
+            divider()
+            row("Core 更新", subtitle: "lvguo-core v\(state.catalog.coreVersion) · 静态链接") {
+                Button("检查更新") { state.showNotice("Core 热更将在 Phase 3 接入") }
+                    .buttonStyle(RMGhostButtonStyle())
+            }
+        }
+    }
+
+    private var downloadCard: some View {
+        card("下载") {
+            row("保存目录") {
+                Text("~/Downloads/幕客")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.rmSecondary)
+                    .padding(.horizontal, 8).frame(height: 26)
+                    .frame(maxWidth: 150, alignment: .leading)
+                    .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.rmBorder, lineWidth: 1))
+                Button("打开") { state.showNotice("下载目录将在 Phase 3 接入") }
+                    .buttonStyle(RMGhostButtonStyle())
+            }
+            divider()
+            row("按剧集自动分目录") {
+                Toggle("", isOn: .constant(true))
+                    .labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+                    .disabled(true)
+            }
+            divider()
+            row("同时下载数 / 单任务线程数") {
+                HStack(spacing: 6) {
+                    Text("2").fieldChip()
+                    Text("4").fieldChip()
+                }
+            }
+            divider()
+            row("画质统一", subtitle: "Phase 3 接入 download.* 后启用") {
+                RMSegmented(labels: ["原始", "H.264", "HEVC"], index: .constant(0), disabled: true)
+            }
+        }
+    }
+
+    private var appVersion: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(v)（build \(b)）"
+    }
+
+    // 避免与 SwiftUI `$0` 闭包参数重名造成歧义的小工具
+    private func now<T>(_ value: T, for keyPath: WritableKeyPath<DanmakuSettings, T>) -> DanmakuSettings {
+        var s = state.danmakuSettings
+        s[keyPath: keyPath] = value
+        return s
+    }
+}
+
+private extension Text {
+    func fieldChip() -> some View {
+        self.font(.system(size: 11)).foregroundStyle(Color.rmSecondary)
+            .frame(width: 34, height: 26)
+            .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.rmBorder, lineWidth: 1))
+    }
+}

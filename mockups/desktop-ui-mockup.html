@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>幕客 ReelMac · 桌面 UI 草图</title>
+<style>
+  :root {
+    --canvas: #faf9f7;
+    --sidebar: #f0eeeb;
+    --surface: #ffffff;
+    --surface-2: #f6f4f1;
+    --text: #252523;
+    --secondary: #686661;
+    --muted: #918d86;
+    --border: #e4e1dc;
+    --accent: #00a033;
+    --accent-hover: #00882b;
+    --accent-soft: #e7f4ea;
+    --danger: #c43d3d;
+    --shadow: 0 18px 50px rgba(40, 36, 30, .16);
+    --radius: 8px;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  [data-theme="dark"] {
+    --canvas: #101011;
+    --sidebar: #151517;
+    --surface: #1c1c1f;
+    --surface-2: #232326;
+    --text: #f5f5f4;
+    --secondary: #aeaaa3;
+    --muted: #7d7a74;
+    --border: #2e2e32;
+    --accent: #36d06a;
+    --accent-hover: #52dd80;
+    --accent-soft: rgba(54, 208, 106, .14);
+    --shadow: 0 22px 60px rgba(0, 0, 0, .5);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--font);
+    background: #dedbd5;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    transition: background .2s;
+  }
+  [data-theme="dark"] body { background: #2a2a2d; }
+  .window {
+    width: min(1440px, 100%);
+    height: min(900px, calc(100vh - 40px));
+    min-height: 720px;
+    background: var(--canvas);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    display: flex;
+    border: 1px solid rgba(0,0,0,.08);
+  }
+  /* ---------- sidebar ---------- */
+  .sidebar {
+    width: 214px;
+    flex: 0 0 214px;
+    background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 14px 10px 12px;
+    overflow-y: auto;
+  }
+  .traffic { display: flex; gap: 7px; padding: 2px 4px 14px; align-items: center; }
+  .traffic i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .traffic .r { background: #ff5f57; }
+  .traffic .y { background: #febc2e; }
+  .traffic .g { background: #28c840; }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 0 6px 16px; }
+  .brand-logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), #1f6b3a);
+    color: #fff; font-weight: 800; font-size: 16px;
+    display: flex; align-items: center; justify-content: center;
+    letter-spacing: -1px;
+  }
+  .brand-name { font-size: 16px; font-weight: 700; letter-spacing: .5px; }
+  .brand-sub { font-size: 10px; color: var(--muted); letter-spacing: 1.2px; margin-top: 1px; }
+  .nav-label { font-size: 10px; color: var(--muted); padding: 10px 10px 5px; letter-spacing: .6px; }
+  .nav-item {
+    appearance: none; border: 0; background: transparent; color: var(--text);
+    width: 100%; display: flex; align-items: center; gap: 9px;
+    padding: 8px 10px; border-radius: 7px; font-size: 13px; cursor: pointer;
+    text-align: left; font-family: inherit; margin-bottom: 1px;
+  }
+  .nav-item:hover { background: rgba(0,0,0,.055); }
+  [data-theme="dark"] .nav-item:hover { background: rgba(255,255,255,.07); }
+  .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  [data-theme="light"] .nav-item.active { color: #007a27; }
+  .nav-ico { width: 17px; text-align: center; font-size: 14px; opacity: .8; }
+  .sidebar-spacer { flex: 1; min-height: 16px; }
+  .account { border-top: 1px solid var(--border); padding: 12px 6px 2px; font-size: 12px; color: var(--secondary); }
+  .account-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); }
+  .account small { display: block; color: var(--muted); font-size: 10px; margin-top: 1px; }
+  .login-btn { width: 100%; border: 0; border-radius: 7px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; padding: 7px 8px; cursor: pointer; font-family: inherit; }
+  .login-btn:hover { background: var(--accent-hover); }
+  /* ---------- main ---------- */
+  .main { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--canvas); }
+  .topbar {
+    height: 48px; flex: 0 0 48px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 16px; padding: 0 24px; background: var(--canvas);
+  }
+  .topbar-title { font-size: 14px; font-weight: 600; min-width: 60px; }
+  .topbar-search {
+    flex: 1; max-width: 520px; height: 30px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 7px; padding: 0 10px;
+  }
+  .topbar-search kbd { margin-left: auto; font-size: 10px; border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; background: var(--surface-2); color: var(--muted); font-family: inherit; }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .icon-btn { border: 1px solid var(--border); background: var(--surface); color: var(--secondary); border-radius: 7px; height: 30px; padding: 0 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+  .icon-btn:hover { background: var(--surface-2); color: var(--text); }
+  .content { flex: 1; overflow-y: auto; padding: 22px 24px 34px; }
+  .content.player-on { padding: 0; overflow: hidden; display: flex; }
+  .page { display: none; animation: fade .16s ease; }
+  .page.active { display: block; }
+  .page.player-page.active { display: flex; width: 100%; }
+  @keyframes fade { from { opacity: .4; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -.4px; }
+  h2 { font-size: 15px; margin: 0; }
+  .page-head { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
+  .page-sub { font-size: 12px; color: var(--secondary); margin-bottom: 2px; }
+  .muted { color: var(--secondary); }
+  /* buttons */
+  .btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 7px; padding: 7px 12px; font-size: 12px; font-weight: 500; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; gap: 6px; }
+  .btn:hover { background: var(--surface-2); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-lg { padding: 9px 16px; font-size: 13px; border-radius: 8px; }
+  .btn-ghost { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.35); color: #fff; backdrop-filter: blur(8px); }
+  .link-btn { border: 0; background: transparent; color: var(--secondary); font-size: 12px; cursor: pointer; padding: 2px 0; font-family: inherit; }
+  .link-btn:hover { color: var(--accent); }
+  /* ---------- posters / cards ---------- */
+  .poster-card { width: 168px; flex: 0 0 168px; cursor: pointer; }
+  .poster {
+    position: relative; height: 224px; border-radius: 10px; overflow: hidden; background: #444;
+    box-shadow: 0 4px 14px rgba(0,0,0,.10); transition: transform .16s ease, box-shadow .16s ease;
+  }
+  .poster-card:hover .poster { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(0,0,0,.18); }
+  .poster::before { content: ""; position: absolute; inset: 0; background: radial-gradient(120% 80% at 70% 10%, rgba(255,255,255,.16), transparent 55%), linear-gradient(180deg, transparent 55%, rgba(0,0,0,.5) 100%); }
+  .poster .mark { position: absolute; left: 14px; top: 42%; color: rgba(255,255,255,.92); font-size: 17px; font-weight: 700; line-height: 1.25; letter-spacing: 1px; text-shadow: 0 2px 8px rgba(0,0,0,.4); padding-right: 10px; }
+  .badge-ep { position: absolute; right: 7px; bottom: 7px; background: rgba(0,0,0,.58); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 4px; }
+  .badge-rank { position: absolute; left: 7px; top: 7px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 6px; background: rgba(0,0,0,.68); color: #fff; font-weight: 700; font-size: 12px; display: flex; align-items: center; justify-content: center; }
+  .poster-card .card-title { margin-top: 7px; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .poster-card .card-sub { font-size: 10px; color: var(--secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hover-preview { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 5px; background: rgba(0,0,0,.35); opacity: 0; transition: opacity .15s; color: #fff; font-size: 11px; text-align: center; }
+  .poster-card:hover .hover-preview { opacity: 1; }
+  .hover-preview .play-dot { width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.22); border: 1px solid rgba(255,255,255,.65); display: flex; align-items: center; justify-content: center; font-size: 13px; }
+  .g1 { background: linear-gradient(150deg, #364e68 0%, #1d2637 55%, #8d5b42 100%); }
+  .g2 { background: linear-gradient(150deg, #5d3d52 0%, #2b1d35 60%, #c27c65 100%); }
+  .g3 { background: linear-gradient(150deg, #2f5660 0%, #172d38 60%, #6f9a85 100%); }
+  .g4 { background: linear-gradient(150deg, #735031 0%, #2d1e1c 58%, #c99a56 100%); }
+  .g5 { background: linear-gradient(150deg, #39526d 0%, #1d293a 55%, #91a9b8 100%); }
+  .g6 { background: linear-gradient(150deg, #67424b 0%, #33202a 58%, #bd8d77 100%); }
+  .g7 { background: linear-gradient(150deg, #445d3c 0%, #1f2f21 58%, #b0a576 100%); }
+  .g8 { background: linear-gradient(150deg, #4e3f6c 0%, #241c3e 58%, #9b87c7 100%); }
+  .g9 { background: linear-gradient(150deg, #4e5a73 0%, #202b36 58%, #a7b4c5 100%); }
+  .g10 { background: linear-gradient(150deg, #6c4d35 0%, #2e2118 58%, #d0ab78 100%); }
+  .card-row { display: flex; gap: 16px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; }
+  .card-row::-webkit-scrollbar { display: none; }
+  .row-block { margin-bottom: 22px; }
+  .row-head { display: flex; align-items: center; margin-bottom: 10px; }
+  .row-head h2 { margin-right: auto; }
+  /* ---------- home hero ---------- */
+  .hero { position: relative; height: 318px; border-radius: 14px; overflow: hidden; margin-bottom: 24px; background: #1d2637; color: #fff; box-shadow: 0 12px 28px rgba(0,0,0,.14); }
+  .hero .hero-bg { position: absolute; inset: 0; background: linear-gradient(100deg, #101824 0%, #21364e 46%, #7a4d3d 100%); }
+  .hero .hero-bg::after { content: ""; position: absolute; inset: 0; background: radial-gradient(55% 100% at 82% 45%, rgba(255,190,130,.32), transparent 70%), linear-gradient(90deg, rgba(7,11,17,.86) 0%, rgba(7,11,17,.42) 50%, rgba(7,11,17,.12) 100%); }
+  .hero-copy { position: relative; z-index: 1; height: 100%; padding: 32px 40px; display: flex; flex-direction: column; justify-content: center; max-width: 640px; }
+  .hero-tag { align-self: flex-start; font-size: 11px; background: rgba(0,160,51,.88); padding: 3px 8px; border-radius: 4px; margin-bottom: 12px; font-weight: 600; }
+  .hero h2 { font-size: 34px; line-height: 1.18; margin: 0 0 10px; letter-spacing: .5px; }
+  .hero-meta { font-size: 12px; opacity: .86; margin-bottom: 12px; }
+  .hero-desc { font-size: 12px; line-height: 1.7; opacity: .78; max-width: 520px; margin: 0 0 20px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .hero-actions { display: flex; gap: 10px; }
+  .hero-poster { position: absolute; right: 110px; top: 26px; width: 170px; height: 266px; border-radius: 10px; box-shadow: 0 14px 36px rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.18); z-index: 1; }
+  .hero-poster::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(180deg, rgba(255,255,255,.08), transparent 40%), linear-gradient(180deg, transparent 50%, rgba(0,0,0,.35)); }
+  .hero-arrow { position: absolute; z-index: 2; top: 50%; transform: translateY(-50%); width: 30px; height: 44px; border-radius: 8px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.22); color: #fff; font-size: 24px; line-height: 1; cursor: pointer; }
+  .hero-arrow.left { left: 10px; }
+  .hero-arrow.right { right: 10px; }
+  .hero-dots { position: absolute; z-index: 2; left: 40px; bottom: 16px; display: flex; gap: 6px; align-items: center; }
+  .hero-dots i { width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.4); display: block; }
+  .hero-dots i.on { width: 18px; border-radius: 4px; background: #fff; }
+  /* continue row */
+  .continue-card { width: 218px; flex: 0 0 218px; cursor: pointer; }
+  .continue-thumb { height: 124px; border-radius: 8px; position: relative; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+  .continue-thumb::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,.48)); }
+  .continue-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.25); z-index: 1; }
+  .continue-progress i { display: block; height: 100%; background: var(--accent); }
+  .continue-title { margin-top: 7px; font-size: 12px; font-weight: 500; }
+  .continue-meta { font-size: 10px; color: var(--secondary); margin-top: 2px; }
+  /* ---------- ranking ---------- */
+  .bar-row { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tab { border: 0; background: transparent; color: var(--secondary); font-size: 13px; padding: 6px 10px 8px; border-bottom: 2px solid transparent; cursor: pointer; font-family: inherit; }
+  .tab:hover { color: var(--text); }
+  .tab.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  [data-theme="light"] .tab.on { color: #007a27; }
+  .caps { margin-left: auto; display: flex; gap: 7px; }
+  .cap { border: 1px solid var(--border); background: var(--surface); color: var(--secondary); font-size: 11px; padding: 5px 11px; border-radius: 999px; cursor: pointer; font-family: inherit; }
+  .cap.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .grid-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 16px; }
+  .grid-cards .poster-card { width: auto; flex: none; }
+  .grid-cards .poster { height: auto; aspect-ratio: 3 / 4; }
+  /* ---------- category ---------- */
+  .filter-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; margin-bottom: 20px; }
+  .filter-group { display: flex; align-items: flex-start; gap: 12px; padding: 6px 0; }
+  .filter-group + .filter-group { border-top: 1px dashed var(--border); }
+  .filter-label { flex: 0 0 48px; font-size: 12px; color: var(--secondary); padding-top: 4px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { border: 1px solid var(--border); background: var(--surface-2); color: var(--secondary); font-size: 11px; padding: 4px 10px; border-radius: 5px; cursor: pointer; font-family: inherit; }
+  .chip:hover { color: var(--text); border-color: var(--muted); }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  /* ---------- detail ---------- */
+  .detail-top { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .detail-main { display: flex; gap: 24px; margin-bottom: 22px; }
+  .detail-poster { width: 196px; height: 268px; flex: 0 0 196px; border-radius: 12px; box-shadow: 0 10px 26px rgba(0,0,0,.17); }
+  .detail-info { flex: 1; min-width: 0; padding-top: 4px; }
+  .detail-info h1 { margin-bottom: 8px; }
+  .detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 12px; color: var(--secondary); }
+  .pill { display: inline-flex; align-items: center; border-radius: 4px; padding: 2px 7px; font-size: 10px; font-weight: 600; }
+  .pill-new { background: var(--accent-soft); color: var(--accent); }
+  .pill-free { background: var(--surface-2); color: var(--secondary); border: 1px solid var(--border); }
+  .detail-intro { font-size: 12px; line-height: 1.7; color: var(--secondary); margin: 0 0 8px; max-width: 700px; }
+  .detail-cast { font-size: 12px; color: var(--secondary); margin-bottom: 16px; }
+  .detail-actions { display: flex; gap: 9px; flex-wrap: wrap; }
+  .section-title { font-size: 14px; font-weight: 600; margin: 0 0 10px; }
+  .season-tabs { display: flex; gap: 7px; margin-bottom: 12px; flex-wrap: wrap; }
+  .season-tab { border: 1px solid var(--border); background: var(--surface); color: var(--secondary); font-size: 11px; padding: 5px 11px; border-radius: 6px; cursor: pointer; font-family: inherit; }
+  .season-tab.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .episode-grid { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 7px; margin-bottom: 22px; }
+  .ep { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 6px; height: 32px; font-size: 11px; cursor: pointer; font-family: inherit; }
+  .ep:hover { border-color: var(--accent); color: var(--accent); }
+  .ep.watched { color: var(--muted); background: var(--surface-2); }
+  .ep.current { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .comment-box { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; max-width: 760px; }
+  .comment { display: flex; gap: 10px; padding: 8px 0; }
+  .comment + .comment { border-top: 1px solid var(--border); }
+  .comment-avatar { width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); flex: 0 0 24px; display: flex; align-items: center; justify-content: center; font-size: 10px; color: var(--muted); }
+  .comment b { font-size: 11px; font-weight: 600; display: block; margin-bottom: 2px; }
+  .comment p { margin: 0; font-size: 12px; color: var(--secondary); line-height: 1.5; }
+  .comment-input { margin-top: 10px; display: flex; gap: 8px; }
+  .comment-input input { flex: 1; border: 1px solid var(--border); background: var(--surface-2); border-radius: 7px; height: 32px; padding: 0 10px; font-size: 12px; color: var(--text); font-family: inherit; }
+  /* ---------- settings ---------- */
+  .settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 15px 16px 13px; }
+  .card h3 { margin: 0 0 12px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+  .card h3::before { content: ""; width: 3px; height: 13px; border-radius: 2px; background: var(--accent); display: inline-block; }
+  .set-row { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 3px 0; }
+  .set-row + .set-row { border-top: 1px solid rgba(0,0,0,.035); }
+  [data-theme="dark"] .set-row + .set-row { border-top-color: rgba(255,255,255,.05); }
+  .set-label { font-size: 12px; flex: 1; }
+  .set-label small { display: block; font-size: 10px; color: var(--muted); margin-top: 1px; }
+  .seg { display: inline-flex; background: var(--surface-2); border-radius: 7px; padding: 2px; gap: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--secondary); font-size: 11px; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-family: inherit; }
+  .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
+  .toggle { width: 34px; height: 20px; border-radius: 999px; background: #c9c6c0; position: relative; border: 0; cursor: pointer; flex: 0 0 34px; }
+  .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .15s; }
+  .toggle.on { background: var(--accent); }
+  .toggle.on::after { left: 16px; }
+  input[type=range] { width: 110px; accent-color: var(--accent); }
+  .range-val { font-size: 11px; color: var(--secondary); width: 34px; text-align: right; }
+  .field { border: 1px solid var(--border); background: var(--surface-2); border-radius: 6px; height: 28px; padding: 0 8px; font-size: 11px; color: var(--secondary); display: flex; align-items: center; min-width: 0; }
+  .field.grow { flex: 1; }
+  .version-hint { font-size: 10px; color: var(--muted); margin-top: 1px; }
+  /* ---------- player ---------- */
+  .player-page { width: 100%; height: 100%; }
+  .player-stage { flex: 1; background: #0b0c0d; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+  .video-frame { width: min(86%, 980px); aspect-ratio: 16 / 9; border-radius: 8px; background: linear-gradient(140deg, #252d3a 0%, #151d29 45%, #4a3329 100%); position: relative; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.07), 0 24px 70px rgba(0,0,0,.55), 0 0 90px rgba(0,160,51,.12); }
+  .video-frame::before { content: "▶"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.14); font-size: 82px; }
+  .video-top { position: absolute; left: 0; right: 0; top: 0; padding: 14px 18px; background: linear-gradient(180deg, rgba(0,0,0,.55), transparent); color: #fff; display: flex; align-items: center; gap: 10px; font-size: 12px; }
+  .video-top .title { font-weight: 600; }
+  .video-top .meta { opacity: .65; font-size: 11px; }
+  .video-top .right { margin-left: auto; display: flex; gap: 7px; }
+  .vbtn { border: 1px solid rgba(255,255,255,.22); background: rgba(0,0,0,.28); color: #fff; border-radius: 6px; padding: 4px 8px; font-size: 11px; cursor: pointer; font-family: inherit; backdrop-filter: blur(8px); }
+  .video-controls { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 18px 14px; background: linear-gradient(0deg, rgba(0,0,0,.78), rgba(0,0,0,.35) 60%, transparent); color: #fff; }
+  .progress { height: 4px; border-radius: 3px; background: rgba(255,255,255,.25); margin-bottom: 9px; position: relative; }
+  .progress i { display: block; width: 38%; height: 100%; border-radius: 3px; background: var(--accent); }
+  .progress b { position: absolute; left: 38%; top: 50%; width: 10px; height: 10px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); box-shadow: 0 1px 5px rgba(0,0,0,.4); }
+  .controls-row { display: flex; align-items: center; gap: 12px; font-size: 11px; }
+  .controls-row .time { opacity: .75; font-variant-numeric: tabular-nums; }
+  .controls-row .spacer { flex: 1; }
+  .play-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35); background: rgba(255,255,255,.12); color: #fff; font-size: 13px; cursor: pointer; }
+  .player-hint { position: absolute; right: 24px; top: 24px; background: rgba(0,0,0,.55); color: rgba(255,255,255,.85); font-size: 10px; border-radius: 6px; padding: 6px 9px; line-height: 1.5; backdrop-filter: blur(8px); max-width: 210px; }
+  .player-hint b { color: #fff; }
+  /* misc */
+  .toast { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%) translateY(8px); background: rgba(24, 24, 26, .92); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 12px; opacity: 0; pointer-events: none; transition: all .18s; z-index: 50; }
+  .toast.show { opacity: 1; transform: translateX(-50%); }
+  @media (max-width: 1120px) {
+    .sidebar { width: 180px; flex-basis: 180px; }
+    .settings-grid { grid-template-columns: 1fr; }
+    .hero-poster { display: none; }
+    .episode-grid { grid-template-columns: repeat(10, minmax(0,1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="window">
+  <aside class="sidebar">
+    <div class="traffic"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+    <div class="brand">
+      <div class="brand-logo">幕</div>
+      <div><div class="brand-name">幕客</div><div class="brand-sub">REELMAC</div></div>
+    </div>
+    <div class="nav-label">浏览</div>
+    <button class="nav-item active" data-page="page-home"><span class="nav-ico">⌂</span>首页</button>
+    <button class="nav-item" data-page="page-rank"><span class="nav-ico">▤</span>榜单</button>
+    <button class="nav-item" data-page="page-category"><span class="nav-ico">◫</span>分类</button>
+    <button class="nav-item" data-page="page-category"><span class="nav-ico">⌕</span>搜索</button>
+    <div class="nav-label">我的</div>
+    <button class="nav-item toast-link" data-toast="收藏页（Phase 2 内容补齐后）"><span class="nav-ico">♡</span>收藏</button>
+    <button class="nav-item toast-link" data-toast="历史页（Phase 2 内容补齐后）"><span class="nav-ico">◷</span>历史</button>
+    <button class="nav-item toast-link" data-toast="预约页（Phase 2 reservation.set 接入后）"><span class="nav-ico">◷</span>预约</button>
+    <button class="nav-item toast-link" data-toast="下载页（Phase 3 download.* 接入后）"><span class="nav-ico">↓</span>下载</button>
+    <div class="nav-label">其他</div>
+    <button class="nav-item" data-page="page-settings"><span class="nav-ico">⚙</span>设置</button>
+    <div class="sidebar-spacer"></div>
+    <div class="account">
+      <div class="account-row">
+        <div class="avatar">未</div>
+        <div>未登录<small>登录以同步追剧</small></div>
+      </div>
+      <button class="login-btn" data-toast="扫码登录 / 手机验证码（现有登录流程）">登录</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar" id="topbar">
+      <div class="topbar-title" id="topbarTitle">首页</div>
+      <div class="topbar-search"><span>⌕</span> 搜索剧名、演员或关键词...<kbd>⌘F</kbd></div>
+      <div class="topbar-right">
+        <button class="icon-btn" id="themeToggle">◐ 深色预览</button>
+      </div>
+    </header>
+
+    <section class="content" id="content">
+      <!-- ============ 首页 ============ -->
+      <div class="page active" id="page-home">
+        <div class="hero">
+          <div class="hero-bg"></div>
+          <div class="hero-copy">
+            <span class="hero-tag">推荐榜 TOP 1</span>
+            <h2>归途有光</h2>
+            <div class="hero-meta">全 86 集 · 1286.5万次播放 · 都市 · 逆袭 · 豪门</div>
+            <p class="hero-desc">被家族逐出的她带着一身本事归来。面对昔日冷眼与新的算计，她不再退让，一步步把失去的东西全部拿回……</p>
+            <div class="hero-actions">
+              <button class="btn btn-primary btn-lg" data-page="page-player">▶ 播放</button>
+              <button class="btn btn-ghost btn-lg" data-page="page-detail">详情</button>
+            </div>
+          </div>
+          <div class="hero-poster g1"><div class="mark" style="position:absolute;left:14px;top:36%;color:rgba(255,255,255,.92);font-size:18px;font-weight:700;">归途<br>有光</div></div>
+          <button class="hero-arrow left" aria-label="上一张">‹</button>
+          <button class="hero-arrow right" aria-label="下一张">›</button>
+          <div class="hero-dots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+        </div>
+
+        <div class="row-block">
+          <div class="row-head"><h2>继续观看</h2><button class="link-btn" data-toast="继续观看全部">查看全部 ›</button></div>
+          <div class="card-row">
+            <div class="continue-card" data-page="page-player">
+              <div class="continue-thumb g2"><div class="continue-progress"><i style="width:64%"></i></div><div class="badge-ep">第 12 集</div></div>
+              <div class="continue-title">长风渡月</div>
+              <div class="continue-meta">已看 64% · 剩余 35 集</div>
+            </div>
+            <div class="continue-card" data-page="page-player">
+              <div class="continue-thumb g3"><div class="continue-progress"><i style="width:22%"></i></div><div class="badge-ep">第 8 集</div></div>
+              <div class="continue-title">她的第二人生</div>
+              <div class="continue-meta">已看 22% · 剩余 72 集</div>
+            </div>
+            <div class="continue-card" data-page="page-player">
+              <div class="continue-thumb g4"><div class="continue-progress"><i style="width:88%"></i></div><div class="badge-ep">第 2 集</div></div>
+              <div class="continue-title">逆风翻盘</div>
+              <div class="continue-meta">已看 88% · 剩余 1 集</div>
+            </div>
+            <div class="continue-card" data-page="page-player">
+              <div class="continue-thumb g5"><div class="continue-progress"><i style="width:41%"></i></div><div class="badge-ep">第 15 集</div></div>
+              <div class="continue-title">暗夜行者</div>
+              <div class="continue-meta">已看 41% · 剩余 20 集</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="row-block">
+          <div class="row-head"><h2>为你推荐</h2><button class="link-btn" data-toast="推荐列表全部">查看全部 ›</button></div>
+          <div class="card-row">
+            <div class="poster-card" data-page="page-detail"><div class="poster g1"><div class="mark">归途<br>有光</div><div class="badge-ep">86集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">归途有光</div><div class="card-sub">都市 · 逆袭</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g2"><div class="mark">长风<br>渡月</div><div class="badge-ep">47集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">长风渡月</div><div class="card-sub">古装 · 言情</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g3"><div class="mark">她的<br>第二人生</div><div class="badge-ep">80集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">她的第二人生</div><div class="card-sub">都市 · 重生</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g4"><div class="mark">逆风<br>翻盘</div><div class="badge-ep">63集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">逆风翻盘</div><div class="card-sub">职场 · 逆袭</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g5"><div class="mark">暗夜<br>行者</div><div class="badge-ep">35集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">暗夜行者</div><div class="card-sub">悬疑 · 动作</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g6"><div class="mark">千金<br>归来</div><div class="badge-ep">72集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">千金归来</div><div class="card-sub">都市 · 豪门</div></div>
+          </div>
+        </div>
+
+        <div class="row-block">
+          <div class="row-head"><h2>今日热播</h2><button class="link-btn" data-page="page-rank">查看全部 ›</button></div>
+          <div class="card-row">
+            <div class="poster-card" data-page="page-detail"><div class="poster g7"><div class="mark">山海<br>之间</div><div class="badge-ep">58集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">山海之间</div><div class="card-sub">乡村 · 亲情</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g8"><div class="mark">星光<br>万里</div><div class="badge-ep">66集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">星光万里</div><div class="card-sub">年代 · 成长</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g9"><div class="mark">雾海<br>来信</div><div class="badge-ep">44集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">雾海来信</div><div class="card-sub">悬疑 · 推理</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g10"><div class="mark">小城<br>大事</div><div class="badge-ep">52集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">小城大事</div><div class="card-sub">家庭 · 喜剧</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g2"><div class="mark">情深<br>不寿</div><div class="badge-ep">90集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">情深不寿</div><div class="card-sub">古装 · 虐恋</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g3"><div class="mark">破局<br>者</div><div class="badge-ep">40集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">破局者</div><div class="card-sub">职场 · 商战</div></div>
+          </div>
+        </div>
+
+        <div class="row-block">
+          <div class="row-head"><h2>新剧上线</h2><button class="link-btn" data-toast="新剧列表全部">查看全部 ›</button></div>
+          <div class="card-row">
+            <div class="poster-card" data-page="page-detail"><div class="poster g6"><div class="mark">新婚<br>进行时</div><div class="pill pill-new" style="position:absolute;left:7px;top:7px;">新剧</div><div class="badge-ep">更新 12 集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">新婚进行时</div><div class="card-sub">都市 · 甜宠</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g5"><div class="mark">无声<br>证词</div><div class="pill pill-new" style="position:absolute;left:7px;top:7px;">新剧</div><div class="badge-ep">更新 8 集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">无声证词</div><div class="card-sub">刑侦 · 悬疑</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g9"><div class="mark">南风<br>知意</div><div class="pill pill-new" style="position:absolute;left:7px;top:7px;">新剧</div><div class="badge-ep">更新 20 集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">南风知意</div><div class="card-sub">古风 · 爱情</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g10"><div class="mark">我的<br>全能老板</div><div class="pill pill-new" style="position:absolute;left:7px;top:7px;">新剧</div><div class="badge-ep">更新 5 集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">我的全能老板</div><div class="card-sub">科幻 · 脑洞</div></div>
+            <div class="poster-card" data-page="page-detail"><div class="poster g7"><div class="mark">云端<br>图书馆</div><div class="pill pill-new" style="position:absolute;left:7px;top:7px;">新剧</div><div class="badge-ep">更新 3 集</div><div class="hover-preview"><div class="play-dot">▶</div>1.2s 静音预览</div></div><div class="card-title">云端图书馆</div><div class="card-sub">奇幻 · 治愈</div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 榜单 ============ -->
+      <div class="page" id="page-rank">
+        <div class="page-head"><h1>榜单</h1><span class="page-sub">多维度榜单 · 频道筛选</span></div>
+        <div class="bar-row">
+          <div class="tabs">
+            <button class="tab on">推荐榜</button>
+            <button class="tab">热播榜</button>
+            <button class="tab">臻果榜</button>
+            <button class="tab">新剧榜</button>
+            <button class="tab">热搜榜</button>
+            <button class="tab">追更榜</button>
+            <button class="tab">必看榜</button>
+            <button class="tab">收藏榜</button>
+          </div>
+          <div class="caps">
+            <button class="cap on">全部</button>
+            <button class="cap">漫剧</button>
+            <button class="cap">真人剧</button>
+            <button class="cap">AI剧</button>
+          </div>
+        </div>
+        <div class="grid-cards">
+          <div class="poster-card" data-page="page-detail"><div class="poster g1"><span class="badge-rank">1</span><div class="mark">归途<br>有光</div><div class="badge-ep">86集</div></div><div class="card-title">归途有光</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g2"><span class="badge-rank">2</span><div class="mark">长风<br>渡月</div><div class="badge-ep">47集</div></div><div class="card-title">长风渡月</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g3"><span class="badge-rank">3</span><div class="mark">她的<br>第二人生</div><div class="badge-ep">80集</div></div><div class="card-title">她的第二人生</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g4"><span class="badge-rank">4</span><div class="mark">逆风<br>翻盘</div><div class="badge-ep">63集</div></div><div class="card-title">逆风翻盘</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g5"><span class="badge-rank">5</span><div class="mark">暗夜<br>行者</div><div class="badge-ep">35集</div></div><div class="card-title">暗夜行者</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g6"><span class="badge-rank">6</span><div class="mark">千金<br>归来</div><div class="badge-ep">72集</div></div><div class="card-title">千金归来</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g7"><span class="badge-rank">7</span><div class="mark">山海<br>之间</div><div class="badge-ep">58集</div></div><div class="card-title">山海之间</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g8"><span class="badge-rank">8</span><div class="mark">星光<br>万里</div><div class="badge-ep">66集</div></div><div class="card-title">星光万里</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g9"><span class="badge-rank">9</span><div class="mark">雾海<br>来信</div><div class="badge-ep">44集</div></div><div class="card-title">雾海来信</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g10"><span class="badge-rank">10</span><div class="mark">小城<br>大事</div><div class="badge-ep">52集</div></div><div class="card-title">小城大事</div></div>
+        </div>
+      </div>
+
+      <!-- ============ 分类 ============ -->
+      <div class="page" id="page-category">
+        <div class="page-head"><h1>分类</h1><span class="page-sub">多标签组合筛选 · 全部即重置</span></div>
+        <div class="filter-panel">
+          <div class="filter-group"><div class="filter-label">受众</div><div class="chips"><button class="chip on">全部</button><button class="chip">女频</button><button class="chip">男频</button></div></div>
+          <div class="filter-group"><div class="filter-label">背景</div><div class="chips"><button class="chip on">全部</button><button class="chip">乡村</button><button class="chip">职场</button><button class="chip">民国</button><button class="chip">校园</button><button class="chip">历史古代</button><button class="chip">古装</button></div></div>
+          <div class="filter-group"><div class="filter-label">题材</div><div class="chips"><button class="chip on">全部</button><button class="chip">打脸虐渣</button><button class="chip">逆袭</button><button class="chip">都市日常</button><button class="chip">马甲</button><button class="chip">重生</button><button class="chip">穿越</button><button class="chip">系统</button><button class="chip">家庭伦理</button><button class="chip">甜宠</button><button class="chip">悬疑推理</button><button class="chip">玄幻仙侠</button><button class="chip">豪门恩怨</button><button class="chip">战神归来</button><button class="chip">追妻</button><button class="chip">古风权谋</button></div></div>
+          <div class="filter-group"><div class="filter-label">人设</div><div class="chips"><button class="chip on">全部</button><button class="chip">大女主</button><button class="chip">萌宝</button><button class="chip">小人物</button><button class="chip">神豪</button><button class="chip">真假千金</button><button class="chip">欢喜冤家</button><button class="chip">强强联合</button><button class="chip">龙王</button><button class="chip">替身</button><button class="chip">高手下山</button></div></div>
+        </div>
+        <div class="page-sub" style="margin-bottom:10px;">共 2,418 部 · 已选条件：全部（点击各组「全部」即重置）</div>
+        <div class="grid-cards">
+          <div class="poster-card" data-page="page-detail"><div class="poster g1"><div class="mark">归途<br>有光</div><div class="badge-ep">86集</div></div><div class="card-title">归途有光</div><div class="card-sub">都市 · 逆袭</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g2"><div class="mark">长风<br>渡月</div><div class="badge-ep">47集</div></div><div class="card-title">长风渡月</div><div class="card-sub">古装 · 言情</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g3"><div class="mark">她的<br>第二人生</div><div class="badge-ep">80集</div></div><div class="card-title">她的第二人生</div><div class="card-sub">都市 · 重生</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g4"><div class="mark">逆风<br>翻盘</div><div class="badge-ep">63集</div></div><div class="card-title">逆风翻盘</div><div class="card-sub">职场 · 逆袭</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g5"><div class="mark">暗夜<br>行者</div><div class="badge-ep">35集</div></div><div class="card-title">暗夜行者</div><div class="card-sub">悬疑 · 动作</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g6"><div class="mark">千金<br>归来</div><div class="badge-ep">72集</div></div><div class="card-title">千金归来</div><div class="card-sub">都市 · 豪门</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g7"><div class="mark">山海<br>之间</div><div class="badge-ep">58集</div></div><div class="card-title">山海之间</div><div class="card-sub">乡村 · 亲情</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g8"><div class="mark">星光<br>万里</div><div class="badge-ep">66集</div></div><div class="card-title">星光万里</div><div class="card-sub">年代 · 成长</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g9"><div class="mark">雾海<br>来信</div><div class="badge-ep">44集</div></div><div class="card-title">雾海来信</div><div class="card-sub">悬疑 · 推理</div></div>
+          <div class="poster-card" data-page="page-detail"><div class="poster g10"><div class="mark">小城<br>大事</div><div class="badge-ep">52集</div></div><div class="card-title">小城大事</div><div class="card-sub">家庭 · 喜剧</div></div>
+        </div>
+      </div>
+
+      <!-- ============ 详情 ============ -->
+      <div class="page" id="page-detail">
+        <div class="detail-top"><button class="btn" data-page="page-home">‹ 返回</button></div>
+        <div class="detail-main">
+          <div class="detail-poster g1"><div class="mark" style="position:absolute;left:16px;top:38%;color:rgba(255,255,255,.94);font-size:24px;font-weight:700;">归途<br>有光</div></div>
+          <div class="detail-info">
+            <h1>归途有光</h1>
+            <div class="detail-meta">
+              <span class="pill pill-new">新剧</span>
+              <span>全 86 集</span><span>·</span><span>1286.5万次播放</span><span>·</span><span>评分 9.2</span><span>·</span><span>都市 · 逆袭 · 豪门</span>
+            </div>
+            <p class="detail-intro">被家族逐出的她带着一身本事归来。面对昔日冷眼与新的算计，她不再退让，一步步把失去的东西全部拿回…… <span style="color:var(--accent);cursor:pointer;">展开</span></p>
+            <div class="detail-cast">主演：林晚 / 沈知远 / 周予安 / 许嘉禾</div>
+            <div class="detail-actions">
+              <button class="btn btn-primary btn-lg" data-page="page-player">▶ 播放第 1 集</button>
+              <button class="btn btn-lg" data-toast="已加入我的追剧（收藏）">♡ 收藏</button>
+              <button class="btn btn-lg" data-toast="离线下载（Phase 3 download.* 接入后）">↓ 下载剧集</button>
+            </div>
+          </div>
+        </div>
+        <div class="section-title">选集 <span class="muted" style="font-weight:400;font-size:12px;">共 86 集</span></div>
+        <div class="season-tabs"><button class="season-tab on">第 1 季</button><button class="season-tab">第 2 季</button></div>
+        <div class="episode-grid" id="episodeGrid"></div>
+        <div class="section-title">热门评论 <span class="muted" style="font-weight:400;font-size:12px;">12053 条</span></div>
+        <div class="comment-box">
+          <div class="comment"><div class="comment-avatar">观</div><div><b>追剧的小林</b><p>节奏很稳，女主搞事业的部分看得太爽了，追到第 12 集停不下来。</p></div></div>
+          <div class="comment"><div class="comment-avatar">阿</div><div><b>阿树</b><p>反转在第 8 集，前面铺的线都收回来了，编剧有心。</p></div></div>
+          <div class="comment-input"><input placeholder="写评论…" disabled><button class="btn btn-primary" data-toast="登录后可发表评论">发送</button></div>
+        </div>
+      </div>
+
+      <!-- ============ 设置 ============ -->
+      <div class="page" id="page-settings">
+        <div class="page-head"><h1>设置</h1><span class="page-sub">播放偏好、弹幕外观、关怀提醒、更新与下载</span></div>
+        <div class="settings-grid">
+          <div class="card">
+            <h3>播放</h3>
+            <div class="set-row"><div class="set-label">默认清晰度</div><div class="seg"><button>360P</button><button>540P</button><button>720P</button><button class="on">1080P</button></div></div>
+            <div class="set-row"><div class="set-label">自动连播</div><button class="toggle on"></button></div>
+            <div class="set-row"><div class="set-label">单集循环</div><button class="toggle"></button></div>
+            <div class="set-row"><div class="set-label">换集保持倍速</div><button class="toggle on"></button></div>
+            <div class="set-row"><div class="set-label">环境光<small>窗外氛围灯效</small></div><button class="toggle"></button></div>
+          </div>
+          <div class="card">
+            <h3>弹幕</h3>
+            <div class="set-row"><div class="set-label">显示弹幕</div><button class="toggle on"></button></div>
+            <div class="set-row"><div class="set-label">显示区域</div><div class="seg"><button>1/4 屏</button><button class="on">半屏</button><button>3/4 屏</button><button>全屏</button></div></div>
+            <div class="set-row"><div class="set-label">不透明度</div><input type="range" min="0" max="100" value="85"><span class="range-val">85%</span></div>
+            <div class="set-row"><div class="set-label">速度</div><input type="range" min="50" max="200" value="100"><span class="range-val">1.0x</span></div>
+          </div>
+          <div class="card">
+            <h3>关怀与健康</h3>
+            <div class="set-row"><div class="set-label">久看提醒<small>每 60 分钟提醒休息</small></div><button class="toggle on"></button></div>
+            <div class="set-row"><div class="set-label">整点报时</div><div class="seg"><button class="on">关闭</button><button>整点</button><button>半点</button></div></div>
+            <div class="set-row"><div class="set-label">休息时段</div><div class="field">23:30 — 07:00</div></div>
+            <div class="set-row"><div class="set-label">强制休息<small>桌面端默认关闭</small></div><button class="toggle"></button></div>
+          </div>
+          <div class="card">
+            <h3>手机遥控</h3>
+            <div class="set-row"><div class="set-label">允许手机遥控<small>局域网 · 端口 8765</small></div><button class="toggle on"></button></div>
+            <div class="set-row"><div class="set-label">遥控密码</div><button class="btn">设置密码</button></div>
+            <div class="set-row"><div class="set-label">遥控地址<small>手机浏览器扫码连接</small></div><div class="field">http://192.168.0.102:8765</div></div>
+          </div>
+          <div class="card">
+            <h3>更新</h3>
+            <div class="set-row"><div class="set-label">更新渠道</div><div class="seg"><button class="on">官方默认</button><button>自建渠道</button><button>关闭更新</button></div></div>
+            <div class="set-row"><div class="set-label">自动检查更新</div><button class="toggle on"></button></div>
+            <div class="set-row"><div class="set-label">软件更新<small>当前版本 0.1.0（build 1）</small></div><button class="btn">检查更新</button></div>
+            <div class="set-row"><div class="set-label">Core 更新<small>lvguo-core v1.5.2 · ABI 1</small></div><button class="btn btn-primary">检查更新</button></div>
+          </div>
+          <div class="card">
+            <h3>下载</h3>
+            <div class="set-row"><div class="set-label">保存目录</div><div class="field grow">~/Downloads/幕客</div><button class="btn">打开</button></div>
+            <div class="set-row"><div class="set-label">按剧集自动分目录</div><button class="toggle on"></button></div>
+            <div class="set-row"><div class="set-label">同时下载数</div><div class="field">2</div><div class="set-label" style="flex:0 0 auto;">单任务线程数</div><div class="field">4</div></div>
+            <div class="set-row"><div class="set-label">画质统一<small>Phase 3 接入 download.* 后启用</small></div><div class="seg"><button class="on">原始</button><button>H.264</button><button>HEVC</button></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 播放器 ============ -->
+      <div class="page player-page" id="page-player">
+        <div class="player-stage">
+          <div class="video-frame">
+            <div class="video-top">
+              <span class="title">归途有光</span><span class="meta">第 12 集 · 1080P</span>
+              <span class="right"><button class="vbtn">← 返回详情</button></span>
+            </div>
+            <div class="video-controls">
+              <div class="progress"><i></i><b></b></div>
+              <div class="controls-row">
+                <button class="play-btn">⏸</button>
+                <span class="time">12:48 / 33:20</span>
+                <span class="spacer"></span>
+                <button class="vbtn">清晰度 1080P</button>
+                <button class="vbtn">倍速 1.0x</button>
+                <button class="vbtn">弹幕 开</button>
+                <button class="vbtn">环境光 关</button>
+                <button class="vbtn">选集</button>
+              </div>
+            </div>
+            <div class="player-hint"><b>桌面控制</b><br>点按 Space 播放/暂停 · 长按 Space 2×<br>← → ±5 秒 · ↑ ↓ 上一集/下一集<br>F 全屏 · 鼠标移动显示控制栏</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  const pages = Array.from(document.querySelectorAll('.page'));
+  const navItems = Array.from(document.querySelectorAll('.nav-item[data-page]'));
+  const topbar = document.getElementById('topbar');
+  const content = document.getElementById('content');
+  const topbarTitle = document.getElementById('topbarTitle');
+  const titles = { 'page-home': '首页', 'page-rank': '榜单', 'page-category': '分类', 'page-detail': '详情', 'page-settings': '设置', 'page-player': '播放' };
+
+  function showPage(id) {
+    const target = document.getElementById(id);
+    if (!target) return;
+    pages.forEach(p => p.classList.toggle('active', p === target));
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+    const nav = document.querySelector('.nav-item[data-page="' + id + '"]');
+    if (nav) nav.classList.add('active');
+    topbarTitle.textContent = titles[id] || '';
+    const player = id === 'page-player';
+    topbar.style.display = player ? 'none' : '';
+    content.classList.toggle('player-on', player);
+    content.scrollTop = 0;
+  }
+
+  navItems.forEach(item => {
+    item.addEventListener('click', () => showPage(item.dataset.page));
+  });
+  document.querySelectorAll('[data-page]:not(.nav-item)').forEach(el => {
+    el.addEventListener('click', (e) => {
+      if (el.querySelector('button, a')) return;
+      showPage(el.dataset.page);
+    });
+  });
+  document.querySelectorAll('.toast-link, [data-toast]').forEach(el => {
+    el.addEventListener('click', (e) => {
+      if (el.dataset.toast) {
+        e.stopPropagation();
+        showToast(el.dataset.toast);
+      }
+    });
+  });
+
+  const toastEl = document.getElementById('toast');
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+  }
+
+  // 交互状态（mockup 演示）
+  document.querySelectorAll('.toggle').forEach(t => t.addEventListener('click', () => t.classList.toggle('on')));
+  document.querySelectorAll('.seg').forEach(seg => {
+    seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      seg.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    }));
+  });
+  document.querySelectorAll('.tabs').forEach(tabs => {
+    tabs.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => {
+      tabs.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    }));
+  });
+  document.querySelectorAll('.caps, .chips').forEach(group => {
+    group.querySelectorAll('.cap, .chip').forEach(b => b.addEventListener('click', () => {
+      group.querySelectorAll('.cap, .chip').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    }));
+  });
+  document.querySelectorAll('.season-tabs').forEach(group => {
+    group.querySelectorAll('.season-tab').forEach(b => b.addEventListener('click', () => {
+      group.querySelectorAll('.season-tab').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+    }));
+  });
+
+  // 集数网格
+  const grid = document.getElementById('episodeGrid');
+  for (let i = 1; i <= 56; i++) {
+    const b = document.createElement('button');
+    b.className = 'ep' + (i < 12 ? ' watched' : i === 12 ? ' current' : '');
+    b.textContent = i;
+    b.addEventListener('click', () => {
+      grid.querySelectorAll('.ep').forEach(x => x.classList.remove('current'));
+      b.classList.add('current');
+      showPage('page-player');
+    });
+    grid.appendChild(b);
+  }
+
+  // 主题切换
+  const themeToggle = document.getElementById('themeToggle');
+  themeToggle.addEventListener('click', () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme === 'dark';
+    root.dataset.theme = dark ? 'light' : 'dark';
+    themeToggle.textContent = dark ? '◐ 深色预览' : '☀ 浅色预览';
+  });
+  // 让 hero 背景随主题稍作变化
+  const style = document.createElement('style');
+  style.textContent = '[data-theme="dark"] .hero .hero-bg { filter: brightness(.82); } [data-theme="dark"] .poster { filter: brightness(.9); }';
+  document.head.appendChild(style);
+</script>
+</body>
+</html>

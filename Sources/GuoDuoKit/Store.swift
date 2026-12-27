@@ -94,9 +94,9 @@ public struct LibraryEntry: Codable, Identifiable, Sendable {
 public struct AppPreferences: Codable, Sendable {
     public var quality: String = "720p"
     public var autoplayNext: Bool = true
-    public var themeMode: Int = 2                  // 0 跟随系统 / 1 浅色 / 2 深色 / 3 按时间段
+    public var themeMode: Int = 1                  // 0 跟随系统 / 1 浅色 / 2 深色 / 3 按时间段
     public var homePreview: Bool = true            // 专辑架静音预告
-    public var ambientLevel: Int = 2               // 0 关闭 / 1 弱 / 2 中 / 3 强
+    public var ambientLevel: Int = 0               // 0 关闭 / 1 弱 / 2 中 / 3 强（桌面端默认关）
     public var danmakuEnabled: Bool = true
     public var danmakuSpeedIndex: Int = 1
     public var danmakuSizeIndex: Int = 1
@@ -104,7 +104,7 @@ public struct AppPreferences: Codable, Sendable {
     public var danmakuLineIndex: Int = 0
     public var danmakuPositionIndex: Int = 0
     public var careRemindOn: Bool = true           // 累计观看每 60 分钟提醒
-    public var clockMode: Int = 1                  // 0 关闭 / 1 一直显示 / 2 每30分 / 3 每60分
+    public var clockMode: Int = 0                  // 0 关闭 / 1 一直显示 / 2 每30分 / 3 每60分
     public var restOn: Bool = false
     public var restStart: Int = 23 * 60 + 30       // 默认 23:30
     public var restEnd: Int = 7 * 60               // 次日 07:00

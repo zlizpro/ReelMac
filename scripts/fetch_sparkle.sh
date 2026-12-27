@@ -6,7 +6,7 @@ VERSION="${SPARKLE_VERSION:-2.11.1}"
 DEST="$ROOT/Vendor/SparkleDist"
 ARCHIVE="$DEST/Sparkle-$VERSION.tar.xz"
 mkdir -p "$DEST"
-if [ ! -x "$DEST/bin/generate_appcast" ]; then
+if [ ! -x "$DEST/bin/generate_appcast" ] || [ ! -d "$DEST/Sparkle.framework" ]; then
     curl -fSL --max-time 300 -o "$ARCHIVE" \
         "https://github.com/sparkle-project/Sparkle/releases/download/$VERSION/Sparkle-$VERSION.tar.xz"
     tar -xJf "$ARCHIVE" -C "$DEST"

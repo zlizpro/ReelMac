@@ -1,273 +1,413 @@
 import AppKit
+import Combine
 import GuoDuoKit
 import SwiftUI
 
 // MARK: - 通用卡片
 
-private struct PosterCard: View {
+struct PosterCard: View {
+    @ObservedObject var state: AppState
     let series: Series
-    let isFocused: Bool
-    let rank: Int?
-    var preview: ShelfPreviewPlayer? = nil
+    var rank: Int? = nil
+    var width: CGFloat? = nil
+    @State private var hovering = false
+
+    private var subtitle: String {
+        if let c = series.category, !c.isEmpty { return c }
+        if !series.playText.isEmpty { return series.playText }
+        return series.epText
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .bottomLeading) {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.secondary.opacity(0.14))
-                    .aspectRatio(3 / 4, contentMode: .fit)
-                if let cover = series.cover, let url = URL(string: cover) {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
+        Button {
+            Task { await state.openSeries(id: series.id) }
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                ZStack(alignment: .bottomTrailing) {
+                    RMCover(urlString: series.cover, title: series.title, cornerRadius: 10)
+                        .aspectRatio(3 / 4, contentMode: .fit)
+
+                    if let previewPlayer = state.preview.player,
+                       state.preview.activeSeriesId == series.id {
+                        ShelfPreviewLayerView(player: previewPlayer)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    } else if hovering {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.black.opacity(0.28))
+                            VStack(spacing: 5) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 13))
+                                    .frame(width: 34, height: 34)
+                                    .background(Color.white.opacity(0.2), in: Circle())
+                                    .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 1))
+                                Text("1.2s 静音预览").font(.system(size: 10))
+                            }
+                            .foregroundStyle(.white)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+
+                    if !series.epText.isEmpty {
+                        Text(series.epText)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.black.opacity(0.58), in: RoundedRectangle(cornerRadius: 4))
+                            .padding(7)
+                    }
                 }
-                if let preview, preview.activeSeriesId == series.id, let p = preview.player {
-                    ShelfPreviewLayerView(player: p)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .transition(.opacity)
+                .overlay(alignment: .topLeading) {
+                    if let rank {
+                        Text("\(rank)")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 22, minHeight: 22)
+                            .padding(.horizontal, 4)
+                            .background(Color.black.opacity(0.68), in: RoundedRectangle(cornerRadius: 6))
+                            .padding(7)
+                    }
                 }
-                if let rank {
-                    Text("\(rank)")
-                        .font(.title2.bold())
-                        .foregroundStyle(.white)
-                        .shadow(radius: 4)
-                        .padding(8)
-                }
-                if !series.epText.isEmpty {
-                    Text(series.epText)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.black.opacity(0.6), in: Capsule())
-                        .padding(6)
+                .shadow(color: Color.black.opacity(hovering ? 0.18 : 0.10),
+                        radius: hovering ? 12 : 5, x: 0, y: hovering ? 7 : 3)
+                .scaleEffect(hovering ? 1.012 : 1)
+                .animation(.easeOut(duration: 0.14), value: hovering)
+
+                Text(series.title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.rmText)
+                    .lineLimit(1)
+                if !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.rmSecondary)
+                        .lineLimit(1)
                 }
             }
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(isFocused ? Color.accentColor : .clear, lineWidth: isFocused ? 3 : 0)
-            )
-            .shadow(color: isFocused ? Color.accentColor.opacity(0.35) : .clear, radius: isFocused ? 12 : 0)
-
-            Text(series.title)
-                .font(.subheadline.weight(.medium))
-                .lineLimit(2)
-                .foregroundStyle(.primary)
-            if !series.playText.isEmpty {
-                Text(series.playText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            .frame(width: width, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+        .onHover { on in
+            hovering = on
+            if on {
+                state.schedulePreview(for: series)
+            } else if state.preview.activeSeriesId == series.id {
+                state.preview.cancel()
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .onDisappear {
+            if state.preview.activeSeriesId == series.id { state.preview.cancel() }
+        }
     }
 }
 
-private struct ChannelChip: View {
-    let label: String
-    let selected: Bool
-    let action: () -> Void
+private struct RMVGRID {
+    static let cards = Array(repeating: GridItem(.flexible(minimum: 120), spacing: 16), count: 5)
+    static let adaptive = [GridItem(.adaptive(minimum: 148), spacing: 16)]
+    static let episodes = Array(repeating: GridItem(.flexible(), spacing: 7), count: 14)
+}
+
+private struct ContinueCard: View {
+    @ObservedObject var state: AppState
+    let item: ContinueItem
+
+    private var progress: Double {
+        let idx = Double(item.episodeIndex ?? 0)
+        let total = Double(item.episodeCount ?? 0)
+        guard total > 0 else { return 0 }
+        return max(0.04, min(1, idx / total))
+    }
 
     var body: some View {
-        Button(action: action) {
-            Text(label).font(.subheadline)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .background(selected ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.1),
-                            in: Capsule())
+        Button { play() } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                ZStack(alignment: .bottomLeading) {
+                    RMCover(urlString: item.cover, title: item.title ?? "继续观看", cornerRadius: 8)
+                        .frame(width: 218, height: 124)
+                    LinearGradient(colors: [.clear, .black.opacity(0.45)], startPoint: .center, endPoint: .bottom)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .frame(width: 218, height: 124)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(Color.white.opacity(0.25))
+                            Rectangle().fill(Color.rmAccent).frame(width: geo.size.width * progress)
+                        }
+                    }
+                    .frame(width: 218, height: 3)
+                    .offset(y: 0)
+                    if let idx = item.episodeIndex, idx > 0 {
+                        Text("第 \(idx) 集")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(Color.black.opacity(0.58), in: RoundedRectangle(cornerRadius: 4))
+                            .padding(7)
+                    }
+                }
+                .frame(width: 218, height: 124)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .shadow(color: Color.black.opacity(0.10), radius: 5, y: 3)
+
+                Text(item.title ?? "继续观看")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Color.rmText).lineLimit(1)
+                Text("已看第 \(item.episodeIndex ?? 1) 集 · 共 \(item.episodeCount ?? 0) 集")
+                    .font(.system(size: 10)).foregroundStyle(Color.rmSecondary)
+            }
+            .frame(width: 218, alignment: .leading)
         }
         .buttonStyle(.plain)
     }
-}
 
-private func gridColumns(_ count: Int) -> [GridItem] {
-    Array(repeating: GridItem(.flexible(), spacing: 16), count: max(2, count))
-}
-
-private struct ContinueEpisodeLabel: View {
-    let index: Int?
-    var body: some View {
-        if let index {
-            Text("第 \(index) 集").font(.caption2).foregroundStyle(.secondary)
-        } else {
-            Text("上次观看").font(.caption2).foregroundStyle(.secondary)
+    private func play() {
+        let id = item.seriesId
+        let resumeAt = Int64(item.positionMs ?? 0)
+        Task {
+            await state.openSeries(id: id, resumeAtMs: resumeAt)
+            guard state.detail?.id == id else { return }
+            if let resume = state.store.resumePosition(id), resume.episodeIndex > 0 {
+                state.playEpisode(resume.episodeIndex - 1, startAtMs: Int64(resume.positionMs))
+            } else {
+                state.playEpisode(0)
+            }
         }
     }
 }
 
-// MARK: - 首页专辑架
+private func pageHeader(_ title: String, subtitle: String? = nil) -> some View {
+    HStack(alignment: .lastTextBaseline, spacing: 12) {
+        Text(title).font(.system(size: 26, weight: .bold)).foregroundStyle(Color.rmText)
+        if let subtitle {
+            Text(subtitle).font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+        }
+        Spacer()
+    }
+}
+
+private func rowHeader(_ title: String, actionTitle: String = "查看全部 ›", action: @escaping () -> Void) -> some View {
+    HStack {
+        Text(title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.rmText)
+        Spacer()
+        Button(actionTitle) { action() }
+            .buttonStyle(.plain)
+            .font(.system(size: 12))
+            .foregroundStyle(Color.rmSecondary)
+    }
+}
+
+// MARK: - 首页
 
 public struct HomeShelfView: View {
     @ObservedObject public var state: AppState
-    public var focusedCard: FocusState<String?>.Binding
-    public let columns: Int
-    @State private var selectedChannel: String = "全部"
-    @State private var channelItems: [Series] = []
+    @State private var heroIndex = 0
+    @State private var hotItems: [Series] = []
+    @State private var newItems: [Series] = []
+    @State private var continueItems: [ContinueItem] = []
+    private let timer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
+
+    private var recommendItems: [Series] {
+        let items = state.home?.forYou.items ?? []
+        return items.isEmpty ? state.rankItems : items
+    }
+
+    private var heroItems: [Series] {
+        Array(recommendItems.prefix(5))
+    }
+
+    private var currentHero: Series? {
+        guard !heroItems.isEmpty else { return nil }
+        return heroItems[min(heroIndex, heroItems.count - 1)]
+    }
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Text("首页 · 专辑架").font(.title2.bold())
-                    Spacer()
-                    if let channels = state.home?.channels {
-                        ForEach(channels, id: \.id) { ch in
-                            ChannelChip(label: ch.label, selected: selectedChannel == ch.label) {
-                                selectedChannel = ch.label
-                                Task { await loadChannel(ch.id) }
-                            }
-                        }
-                    }
-                }
+            VStack(alignment: .leading, spacing: 24) {
+                heroSection
 
-                if let cont = state.home?.continueItems, !cont.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("继续观看").font(.headline)
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 12) {
-                                ForEach(cont) { item in
-                                    Button {
-                                        Task { await state.openSeries(id: item.seriesId,
-                                                                      resumeAtMs: item.positionMs) }
-                                    } label: {
-                                        HStack(spacing: 10) {
-                                            AsyncImage(url: item.cover.flatMap { URL(string: $0) }) { p in
-                                                if case .success(let img) = p { img.resizable().scaledToFill() }
-                                            }
-                                            .frame(width: 46, height: 62).clipShape(RoundedRectangle(cornerRadius: 6))
-                                            VStack(alignment: .leading) {
-                                                Text(item.title ?? "继续观看").font(.subheadline).lineLimit(1)
-                                                ContinueEpisodeLabel(index: item.episodeIndex)
-                                            }
-                                        }
-                                        .padding(8)
-                                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                                    }
-                                    .buttonStyle(.plain)
+                if !continueItems.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        rowHeader("继续观看") { state.selectTab(.history) }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 16) {
+                                ForEach(continueItems) { item in
+                                    ContinueCard(state: state, item: item)
                                 }
                             }
+                            .padding(.horizontal, 2).padding(.vertical, 2)
                         }
                     }
                 }
 
-                LazyVGrid(columns: gridColumns(columns), spacing: 18) {
-                    ForEach(channelItems.isEmpty ? (state.home?.forYou.items ?? []) : channelItems) { s in
-                        let id = "series:\(s.id)"
-                        Button {
-                            Task { await state.openSeries(id: s.id) }
-                        } label: {
-                            PosterCard(series: s, isFocused: focusedCard.wrappedValue == id,
-                                       rank: nil, preview: state.preview)
-                        }
-                        .buttonStyle(.plain)
-                        .focused(focusedCard, equals: id)
-                        .onChange(of: focusedCard.wrappedValue == id) { focused in
-                            if focused { state.schedulePreview(for: s) }
-                            else if state.preview.activeSeriesId == s.id { state.preview.cancel() }
-                        }
-                    }
-                }
+                cardRow("为你推荐", items: recommendItems, showAll: { state.selectTab(.rank) })
+                cardRow("今日热播", items: hotItems.isEmpty ? state.rankItems : hotItems, showAll: { state.selectTab(.rank) })
+                cardRow("新剧上线", items: newItems, showAll: { state.selectTab(.rank) })
             }
-            .padding(24)
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
-        .onDisappear { state.preview.cancel() }
-    }
-
-    private func loadChannel(_ channel: String) async {
-        guard channel != "全部" && !channel.isEmpty else { channelItems = []; return }
-        do {
-            let c = state.catalog
-            let page = try await Task.detached { try c.forYou(channel: channel) }.value
-            channelItems = page.items
-        } catch { channelItems = [] }
-    }
-}
-
-// MARK: - 推荐
-
-public struct FeedView: View {
-    @ObservedObject public var state: AppState
-    public var focusedCard: FocusState<String?>.Binding
-
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("推荐 · 为你精选").font(.title2.bold())
-                LazyVGrid(columns: gridColumns(5), spacing: 18) {
-                    ForEach(state.feedItems) { s in
-                        let id = "series:\(s.id)"
-                        Button { Task { await state.openSeries(id: s.id) } } label: {
-                            PosterCard(series: s, isFocused: focusedCard.wrappedValue == id,
-                                       rank: nil, preview: state.preview)
-                        }
-                        .buttonStyle(.plain)
-                        .focused(focusedCard, equals: id)
-                        .onChange(of: focusedCard.wrappedValue == id) { focused in
-                            if focused { state.schedulePreview(for: s) }
-                            else if state.preview.activeSeriesId == s.id { state.preview.cancel() }
-                        }
-                    }
-                }
-            }
-            .padding(24)
-        }
-        .onDisappear { state.preview.cancel() }
-    }
-}
-
-// MARK: - 发现 / 搜索
-
-public struct DiscoverView: View {
-    @ObservedObject public var state: AppState
-    public var focusedCard: FocusState<String?>.Binding
-    public let columns: Int
-    @State private var suggestions: [String] = []
-
-    public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                Text("发现").font(.title2.bold())
-                HStack(spacing: 10) {
-                    TextField("搜索剧名或拼音首字母…", text: $state.searchQuery)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { state.runSearch(state.searchQuery) }
-                    Button("搜索") { state.runSearch(state.searchQuery) }
-                        .buttonStyle(.borderedProminent)
-                }
-                if !suggestions.isEmpty {
-                    HStack(spacing: 8) {
-                        ForEach(suggestions, id: \.self) { w in
-                            Button(w) { state.runSearch(w) }
-                                .buttonStyle(.plain)
-                                .font(.caption)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(Color.secondary.opacity(0.12), in: Capsule())
-                        }
-                    }
-                }
-                if state.searchResults.isEmpty {
-                    Text("输入关键词开始搜索，或直接从首页选剧。")
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 40)
-                } else {
-                    LazyVGrid(columns: gridColumns(columns), spacing: 18) {
-                        ForEach(state.searchResults) { s in
-                            let id = "series:\(s.id)"
-                            Button { Task { await state.openSeries(id: s.id) } } label: {
-                                PosterCard(series: s, isFocused: focusedCard.wrappedValue == id, rank: nil)
-                            }
-                            .buttonStyle(.plain)
-                            .focused(focusedCard, equals: id)
-                        }
-                    }
-                }
-            }
-            .padding(24)
-        }
+        .background(Color.rmCanvas)
         .task {
-            if let sg = try? state.catalog.suggest(q: "") { suggestions = Array((sg.items ?? []).prefix(10)) }
+            continueItems = state.home?.continueItems ?? []
+            await loadBoards()
         }
+        .onChange(of: state.home?.continueItems.count) { _ in
+            continueItems = state.home?.continueItems ?? []
+        }
+        .onReceive(timer) { _ in
+            guard heroItems.count > 1 else { return }
+            heroIndex = (heroIndex + 1) % heroItems.count
+        }
+        .onDisappear { state.preview.cancel() }
+    }
+
+    @ViewBuilder
+    private var heroSection: some View {
+        if let s = currentHero {
+            ZStack {
+                RMPlaceholderPoster(title: s.title)
+                if let cover = s.cover, let url = URL(string: cover) {
+                    AsyncImage(url: url) { phase in
+                        if case .success(let img) = phase {
+                            img.resizable().scaledToFill()
+                        }
+                    }
+                }
+                Color.black.opacity(0.28)
+                LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.46), Color.black.opacity(0.12)],
+                               startPoint: .leading, endPoint: .trailing)
+
+                HStack(alignment: .center, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("推荐榜 TOP \(min(heroIndex + 1, 5))")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Color.rmAccent.opacity(0.92), in: RoundedRectangle(cornerRadius: 4))
+                        Text(s.title)
+                            .font(.system(size: 34, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        Text(heroMeta(s))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.86))
+                        Text(s.intro ?? "")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.78))
+                            .lineLimit(3)
+                            .frame(maxWidth: 520, alignment: .leading)
+                        HStack(spacing: 10) {
+                            Button {
+                                Task {
+                                    await state.openSeries(id: s.id)
+                                    if state.detail?.id == s.id { state.playEpisode(0) }
+                                }
+                            } label: {
+                                Label("播放", systemImage: "play.fill")
+                            }
+                            .buttonStyle(RMPrimaryButtonStyle())
+
+                            Button("详情") {
+                                Task { await state.openSeries(id: s.id) }
+                            }
+                            .buttonStyle(RMGhostButtonStyle(onDark: true))
+                        }
+                    }
+                    .frame(maxWidth: 560, alignment: .leading)
+
+                    Spacer(minLength: 0)
+
+                    RMCover(urlString: s.cover, title: s.title, cornerRadius: 10)
+                        .frame(width: 170, height: 266)
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.18), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.45), radius: 18, y: 10)
+                        .padding(.trailing, 74)
+                }
+                .padding(.horizontal, 40)
+
+                HStack {
+                    Button { stepHero(-1) } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 44)
+                            .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                    }.buttonStyle(.plain).padding(.leading, 10)
+                    Spacer()
+                    Button { stepHero(1) } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 18, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 44)
+                            .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.25), lineWidth: 1))
+                    }.buttonStyle(.plain).padding(.trailing, 10)
+                }
+
+                VStack {
+                    Spacer()
+                    HStack(spacing: 6) {
+                        ForEach(heroItems.indices, id: \.self) { i in
+                            Capsule()
+                                .fill(i == min(heroIndex, max(0, heroItems.count - 1)) ? Color.white : Color.white.opacity(0.4))
+                                .frame(width: i == min(heroIndex, max(0, heroItems.count - 1)) ? 18 : 6, height: 6)
+                                .onTapGesture { heroIndex = i }
+                        }
+                    }
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 40)
+                }
+            }
+            .frame(height: 318)
+            .frame(maxWidth: .infinity)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(0.14), radius: 14, y: 8)
+        } else {
+            RoundedRectangle(cornerRadius: 14).fill(Color.rmSurface)
+                .frame(height: 318)
+                .overlay(ProgressView("加载首页推荐…"))
+        }
+    }
+
+    private func heroMeta(_ s: Series) -> String {
+        var parts: [String] = []
+        if !s.epText.isEmpty { parts.append(s.epText) }
+        if !s.playText.isEmpty { parts.append(s.playText) }
+        if let c = s.category, !c.isEmpty { parts.append(c) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func stepHero(_ delta: Int) {
+        guard heroItems.count > 1 else { return }
+        heroIndex = (heroIndex + delta + heroItems.count) % heroItems.count
+    }
+
+    private func cardRow(_ title: String, items: [Series], showAll: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            rowHeader(title, action: showAll)
+            if items.isEmpty {
+                RoundedRectangle(cornerRadius: 10).fill(Color.rmSurface)
+                    .frame(height: 120)
+                    .overlay(Text("暂无内容").font(.system(size: 12)).foregroundStyle(Color.rmSecondary))
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(items) { s in
+                            PosterCard(state: state, series: s, width: 168)
+                        }
+                    }
+                    .padding(.horizontal, 2).padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    private func loadBoards() async {
+        let c = state.catalog
+        let hot = await Task.detached { (try? c.rank(board: "ranklist_hot_play_sc").items) ?? [] }.value
+        let fresh = await Task.detached { (try? c.rank(board: "ranklist_new_rank_sc").items) ?? [] }.value
+        hotItems = hot
+        newItems = fresh
     }
 }
 
@@ -275,126 +415,405 @@ public struct DiscoverView: View {
 
 public struct RankView: View {
     @ObservedObject public var state: AppState
-    public var focusedCard: FocusState<String?>.Binding
+    @State private var selectedBoard = "ranklist_hot_sc"
+    @State private var selectedType = "all"
+    @State private var items: [Series] = []
+    @State private var loading = false
+
+    private let boards: [(id: String, label: String)] = [
+        ("ranklist_hot_sc", "推荐榜"),
+        ("ranklist_hot_play_sc", "热播榜"),
+        ("ranklist_prestige", "臻果榜"),
+        ("ranklist_new_rank_sc", "新剧榜"),
+        ("ranklist_hot_search_sc", "热搜榜"),
+        ("ranklist_chase_update", "追更榜"),
+        ("ranklist_must_watch", "必看榜"),
+        ("ranklist_followed", "收藏榜")
+    ]
+
+    private let channels: [(id: String, label: String)] = [
+        ("all", "全部"),
+        ("comic_series_rank", "漫剧"),
+        ("human", "真人剧"),
+        ("ai_playlet", "AI剧")
+    ]
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                pageHeader("榜单", subtitle: "多维度榜单 · 频道筛选")
+
+                HStack(spacing: 12) {
+                    HStack(spacing: 2) {
+                        ForEach(boards, id: \.id) { b in
+                            Button {
+                                selectedBoard = b.id
+                            } label: {
+                                Text(b.label)
+                                    .font(.system(size: 13, weight: selectedBoard == b.id ? .semibold : .regular))
+                                    .foregroundStyle(selectedBoard == b.id ? Color.rmAccentStrong : Color.rmSecondary)
+                                    .padding(.horizontal, 9).padding(.vertical, 6)
+                                    .overlay(alignment: .bottom) {
+                                        Rectangle().fill(selectedBoard == b.id ? Color.rmAccent : Color.clear).frame(height: 2)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    HStack(spacing: 7) {
+                        ForEach(channels, id: \.id) { c in
+                            Button {
+                                selectedType = c.id
+                            } label: {
+                                Text(c.label)
+                                    .font(.system(size: 11, weight: selectedType == c.id ? .semibold : .regular))
+                                    .foregroundStyle(selectedType == c.id ? .white : Color.rmSecondary)
+                                    .padding(.horizontal, 11).padding(.vertical, 5)
+                                    .background(selectedType == c.id ? Color.rmAccent : Color.rmSurface, in: Capsule())
+                                    .overlay(Capsule().stroke(Color.rmBorder, lineWidth: selectedType == c.id ? 0 : 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if loading && items.isEmpty {
+                    ProgressView("加载榜单…").frame(maxWidth: .infinity).padding(.vertical, 60)
+                } else if items.isEmpty {
+                    Text("暂无榜单内容").font(.system(size: 12)).foregroundStyle(Color.rmSecondary).padding(.vertical, 40)
+                } else {
+                    LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                        ForEach(Array(items.enumerated()), id: \.element.id) { idx, s in
+                            PosterCard(state: state, series: s, rank: idx + 1)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
+        }
+        .background(Color.rmCanvas)
+        .task(id: "\(selectedBoard)|\(selectedType)") { await load() }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        let c = state.catalog
+        let board = selectedBoard
+        let type = selectedType
+        let page = await Task.detached { () -> ItemPage? in
+            if type == "all" {
+                return try? c.rank(board: board, offset: 0)
+            }
+            return try? c.categoryList(type: type, board: board, offset: 0)
+        }.value
+        items = page?.items ?? []
+    }
+}
+
+// MARK: - 分类
+
+struct CategoryOptionModel: Identifiable {
+    let id: String
+    let label: String
+}
+
+struct CategoryGroupModel: Identifiable {
+    let id: String
+    let name: String
+    let items: [CategoryOptionModel]
+}
+
+public struct CategoryView: View {
+    @ObservedObject public var state: AppState
+    @State private var groups: [CategoryGroupModel] = []
+    @State private var boardID = ""
+    @State private var selected: [String: String] = [:]
+    @State private var items: [Series] = []
+    @State private var loadingOptions = true
+    @State private var loadingItems = false
+    @State private var loadError: String?
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                pageHeader("分类", subtitle: "多标签组合筛选 · 全部即重置")
+
+                if loadingOptions {
+                    ProgressView("加载筛选项…").frame(maxWidth: .infinity).padding(.vertical, 50)
+                } else if groups.isEmpty {
+                    Text(loadError ?? "分类筛选项暂不可用").font(.system(size: 12))
+                        .foregroundStyle(Color.rmSecondary).padding(.vertical, 40)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(groups) { group in
+                            HStack(alignment: .top, spacing: 12) {
+                                Text(group.name)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Color.rmSecondary)
+                                    .frame(width: 48, alignment: .leading)
+                                    .padding(.top, 4)
+                                FlowLayout(spacing: 6) {
+                                    chip("全部", selected: (selected[group.name] ?? "").isEmpty) {
+                                        selected.removeValue(forKey: group.name)
+                                        Task { await loadItems() }
+                                    }
+                                    ForEach(group.items.filter { $0.label != "全部" }) { opt in
+                                        chip(opt.label, selected: selected[group.name] == opt.id) {
+                                            selected[group.name] = opt.id
+                                            Task { await loadItems() }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 6)
+                            if group.id != groups.last?.id {
+                                Rectangle().fill(Color.rmBorder.opacity(0.7)).frame(height: 1)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rmBorder, lineWidth: 1))
+
+                    HStack(spacing: 6) {
+                        Text("共 \(items.count) 部 · 已选条件：")
+                        Text(selectedSummary).foregroundStyle(Color.rmText)
+                        Spacer()
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.rmSecondary)
+                    .padding(.top, 2)
+
+                    if loadingItems && items.isEmpty {
+                        ProgressView().frame(maxWidth: .infinity).padding(.vertical, 40)
+                    } else if items.isEmpty {
+                        Text("没有符合条件的内容").font(.system(size: 12))
+                            .foregroundStyle(Color.rmSecondary).padding(.vertical, 30)
+                    } else {
+                        LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                            ForEach(items) { s in
+                                PosterCard(state: state, series: s)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
+        }
+        .background(Color.rmCanvas)
+        .task { await loadOptions() }
+    }
+
+    private var selectedSummary: String {
+        let vals = groups.compactMap { g -> String? in
+            guard let id = selected[g.name], !id.isEmpty,
+                  let opt = g.items.first(where: { $0.id == id }) else { return nil }
+            return opt.label
+        }
+        return vals.isEmpty ? "全部" : vals.joined(separator: " / ")
+    }
+
+    private func chip(_ label: String, selected isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                .foregroundStyle(isOn ? .white : Color.rmSecondary)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(isOn ? Color.rmAccent : Color.rmSurface2, in: RoundedRectangle(cornerRadius: 5))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(isOn ? Color.clear : Color.rmBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func loadOptions() async {
+        loadingOptions = true
+        defer { loadingOptions = false }
+        let c = state.catalog
+        do {
+            let res = try await Task.detached { try c.raw("category.options", params: ["type": "all"]) }.value
+            let boards = (res["boards"] as? [[String: Any]]) ?? []
+            let first = boards.first
+            boardID = (first?["id"] as? String) ?? (first?["board"] as? String) ?? ""
+            let rawGroups = (first?["groups"] as? [[String: Any]]) ?? []
+            groups = rawGroups.compactMap { g in
+                let name = (g["name"] as? String) ?? (g["label"] as? String) ?? ""
+                guard !name.isEmpty else { return nil }
+                let opts = (g["items"] as? [[String: Any]] ?? []).compactMap { o -> CategoryOptionModel? in
+                    let id = (o["id"] as? String) ?? ""
+                    let label = (o["label"] as? String) ?? (o["name"] as? String) ?? ""
+                    guard !id.isEmpty, !label.isEmpty else { return nil }
+                    return CategoryOptionModel(id: id, label: label)
+                }
+                return CategoryGroupModel(id: name, name: name, items: opts)
+            }
+            await loadItems()
+        } catch {
+            loadError = "分类筛选项加载失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func loadItems() async {
+        loadingItems = true
+        defer { loadingItems = false }
+        let c = state.catalog
+        let board = boardID
+        let sel = selected
+        let page = await Task.detached { () -> ItemPage? in
+            try? c.categoryList(type: "all", board: board, selected: sel, offset: 0)
+        }.value
+        items = page?.items ?? []
+    }
+}
+
+// MARK: - 搜索
+
+public struct SearchPageView: View {
+    @ObservedObject public var state: AppState
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("榜单").font(.title2.bold())
-                LazyVGrid(columns: gridColumns(5), spacing: 18) {
-                    ForEach(Array(state.rankItems.enumerated()), id: \.element.id) { idx, s in
-                        let id = "series:\(s.id)"
-                        Button { Task { await state.openSeries(id: s.id) } } label: {
-                            PosterCard(series: s, isFocused: focusedCard.wrappedValue == id, rank: idx + 1)
+                pageHeader("搜索")
+                HStack(spacing: 10) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color.rmMuted)
+                        TextField("搜索剧名或拼音首字母…", text: $state.searchQuery)
+                            .textFieldStyle(.plain)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.rmText)
+                            .onSubmit { state.runSearch(state.searchQuery) }
+                    }
+                    .padding(.horizontal, 12).frame(height: 34)
+                    .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rmBorder, lineWidth: 1))
+
+                    Button("搜索") { state.runSearch(state.searchQuery) }
+                        .buttonStyle(RMPrimaryButtonStyle())
+                }
+
+                if state.searchResults.isEmpty {
+                    Text("输入关键词开始搜索，或直接从首页选剧。")
+                        .font(.system(size: 12)).foregroundStyle(Color.rmSecondary).padding(.vertical, 36)
+                } else {
+                    LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                        ForEach(state.searchResults) { s in
+                            PosterCard(state: state, series: s)
                         }
-                        .buttonStyle(.plain)
-                        .focused(focusedCard, equals: id)
                     }
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
+        .background(Color.rmCanvas)
     }
 }
 
-// MARK: - 我的（登录 / 收藏 / 历史）
+// MARK: - 收藏 / 历史
 
-public struct MineView: View {
+public enum LibraryKind {
+    case favorites, history
+}
+
+public struct LibraryPageView: View {
     @ObservedObject public var state: AppState
-    @State private var section = 0
+    public let kind: LibraryKind
+
+    private var items: [LibraryEntry] {
+        kind == .favorites ? state.favorites : state.historyItems
+    }
+
+    private var title: String { kind == .favorites ? "收藏" : "历史" }
+    private var subtitle: String {
+        kind == .favorites ? "我的收藏 · 追剧列表" : "观看历史 · 继续上次进度"
+    }
+    private var emptyText: String {
+        kind == .favorites ? "还没有收藏，在详情页点「收藏」即可加入" : "还没有观看记录"
+    }
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                Text("我的").font(.title2.bold())
-                HStack(spacing: 16) {
-                    Image(systemName: state.isLoggedIn ? "person.circle.fill" : "person.crop.circle")
-                        .font(.system(size: 52)).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(state.isLoggedIn ? "已登录" : "未登录").font(.title3.weight(.semibold))
-                        Text(state.isLoggedIn
-                             ? "账号 \(state.meInfo?.accountId ?? "") · 收藏与进度可与手机同步"
-                             : "扫码或手机号登录后可同步收藏与观看进度")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(state.isLoggedIn ? "退出登录" : "登录") {
-                        if state.isLoggedIn { state.logout() }
-                        else { state.path = [.login] }
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-
-                HStack(spacing: 12) {
-                    Button { state.path = [.remoteQR] } label: { Label("手机遥控二维码", systemImage: "qrcode") }
-                    Button { state.path = [.settings] } label: { Label("设置", systemImage: "gearshape") }
-                    Button { Task { await state.refresh() } } label: { Label("刷新数据", systemImage: "arrow.clockwise") }
-                }
-                .buttonStyle(.bordered)
-
-                Picker("内容", selection: $section) {
-                    Text("我的收藏 \(state.favorites.count)").tag(0)
-                    Text("观看历史 \(state.historyItems.count)").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .frame(maxWidth: 420)
-
-                if section == 0 {
-                    libraryGrid(state.favorites, empty: "还没有收藏，在详情页点「追剧」即可加入")
+            VStack(alignment: .leading, spacing: 18) {
+                pageHeader(title, subtitle: subtitle)
+                if items.isEmpty {
+                    Text(emptyText).font(.system(size: 13)).foregroundStyle(Color.rmSecondary)
+                        .padding(.vertical, 50).frame(maxWidth: .infinity)
                 } else {
-                    libraryGrid(state.historyItems, empty: "还没有观看记录", showDelete: true)
-                }
-            }
-            .padding(24)
-        }
-    }
-
-    @ViewBuilder
-    private func libraryGrid(_ items: [LibraryEntry], empty: String, showDelete: Bool = false) -> some View {
-        if items.isEmpty {
-            Text(empty).foregroundStyle(.secondary).padding(.vertical, 24)
-        } else {
-            LazyVGrid(columns: gridColumns(6), spacing: 14) {
-                ForEach(items) { e in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Button {
-                            Task { await state.openSeries(id: e.seriesId,
-                                                          resumeAtMs: Int64(e.positionMs)) }
-                        } label: {
-                            ZStack(alignment: .bottomLeading) {
-                                RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.14))
-                                    .aspectRatio(3 / 4, contentMode: .fit)
-                                if !e.cover.isEmpty, let url = URL(string: e.cover) {
-                                    AsyncImage(url: url) { p in
-                                        if case .success(let img) = p { img.resizable().scaledToFill() }
+                    LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                        ForEach(items) { e in
+                            VStack(alignment: .leading, spacing: 7) {
+                                ZStack(alignment: .topTrailing) {
+                                    Button {
+                                        Task {
+                                            await state.openSeries(id: e.seriesId,
+                                                                   resumeAtMs: Int64(e.positionMs))
+                                        }
+                                    } label: {
+                                        ZStack(alignment: .bottomTrailing) {
+                                            RMCover(urlString: e.cover.isEmpty ? nil : e.cover,
+                                                    title: e.title.isEmpty ? "未命名" : e.title)
+                                                .aspectRatio(3 / 4, contentMode: .fit)
+                                            if e.episodeIndex > 0 {
+                                                Text("看到第 \(e.episodeIndex) 集")
+                                                    .font(.system(size: 10, weight: .medium))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Color.black.opacity(0.58), in: RoundedRectangle(cornerRadius: 4))
+                                                    .padding(7)
+                                            }
+                                        }
                                     }
-                                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .buttonStyle(.plain)
+
+                                    if kind == .history {
+                                        Button {
+                                            state.deleteHistory(e.seriesId)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.system(size: 16))
+                                                .foregroundStyle(Color.white, Color.black.opacity(0.55))
+                                        }
+                                        .buttonStyle(.plain)
+                                        .padding(6)
+                                        .help("移除观看记录")
+                                    }
                                 }
-                                if e.episodeIndex > 0 {
-                                    Text("看到第 \(e.episodeIndex) 集")
-                                        .font(.caption2).foregroundStyle(.white)
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(.black.opacity(0.65), in: Capsule())
-                                        .padding(5)
-                                }
-                            }
-                        }.buttonStyle(.plain)
-                        HStack {
-                            Text(e.title).font(.caption).lineLimit(1)
-                            Spacer()
-                            if showDelete {
-                                Button { state.deleteHistory(e.seriesId) } label: {
-                                    Image(systemName: "xmark.circle.fill").font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }.buttonStyle(.plain).help("移除观看记录")
+                                Text(e.title.isEmpty ? "未命名" : e.title)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(Color.rmText).lineLimit(1)
                             }
                         }
                     }
                 }
             }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
+        .background(Color.rmCanvas)
+    }
+}
+
+// MARK: - 占位页（预约 / 下载）
+
+public struct PlaceholderPageView: View {
+    @ObservedObject public var state: AppState
+    public let title: String
+    public let subtitle: String
+    public let detail: String
+    public let symbol: String
+
+    public var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 42, weight: .light))
+                .foregroundStyle(Color.rmMuted)
+            Text(subtitle).font(.system(size: 18, weight: .semibold)).foregroundStyle(Color.rmText)
+            Text(detail).font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+                .multilineTextAlignment(.center).frame(maxWidth: 420)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(40)
+        .background(Color.rmCanvas)
     }
 }
 
@@ -403,121 +822,230 @@ public struct MineView: View {
 public struct SeriesDetailView: View {
     @ObservedObject public var state: AppState
     public let seriesID: String
-    public var focusedCard: FocusState<String?>.Binding
-    public let columns: Int
-    @State private var showComments = false
     @State private var commentDraft = ""
+
+    private var loading: Bool { state.detail?.id != seriesID }
+
+    private var episodeColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 7), count: 14)
+    }
+
+    private var resume: (episodeIndex: Int, positionMs: Int)? {
+        state.store.resumePosition(seriesID)
+    }
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                HStack {
-                    Button { state.goBack() } label: { Label("返回", systemImage: "chevron.left") }
-                        .buttonStyle(.plain)
-                    Spacer()
-                    if let id = state.detail?.id {
-                        let fav = state.store.isFavorite(id)
-                        Button { state.toggleFavorite(id) } label: {
-                            Label(fav ? "已追剧" : "追剧", systemImage: fav ? "heart.fill" : "heart")
-                        }.buttonStyle(.bordered)
-                    }
+            VStack(alignment: .leading, spacing: 18) {
+                Button { state.goBack() } label: {
+                    Label("返回", systemImage: "chevron.left")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.rmText)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.rmBorder, lineWidth: 1))
                 }
+                .buttonStyle(.plain)
 
-                if let d = state.detail {
-                    HStack(alignment: .top, spacing: 20) {
-                        AsyncImage(url: d.cover.flatMap { URL(string: $0) }) { phase in
-                            if case .success(let img) = phase { img.resizable().scaledToFit() }
-                        }
-                        .frame(width: 180, height: 240)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(d.title).font(.title.bold())
-                            HStack(spacing: 12) {
-                                if let r = d.rating, !r.isEmpty { Text("评分 \(r)") }
-                                if let h = d.heat, !h.isEmpty { Text(h) }
-                                Text("全 \(d.episodeCount) 集")
-                            }
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            Text(d.intro ?? "")
-                                .font(.body).foregroundStyle(.secondary)
-                                .lineLimit(4)
-                            HStack(spacing: 10) {
-                                Button { state.playEpisode(0) } label: {
-                                    Label("立即播放", systemImage: "play.fill").font(.headline)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                if let resume = state.store.resumePosition(d.id), resume.episodeIndex > 0 {
-                                    Button { state.playEpisode(resume.episodeIndex - 1, startAtMs: Int64(resume.positionMs)) } label: {
-                                        Label("续播第 \(resume.episodeIndex) 集", systemImage: "clock.arrow.circlepath")
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                                if state.seasons.count > 1 {
-                                    Menu {
-                                        ForEach(state.seasons) { s in
-                                            Button("\(s.number ?? 0). \(s.title ?? "")") {
-                                                Task { await state.openSeries(id: s.id) }
-                                            }
-                                        }
-                                    } label: {
-                                        Label("选季", systemImage: "square.stack.3d.up")
-                                    }
-                                    .buttonStyle(.bordered)
-                                }
-                                Button { showComments.toggle() } label: {
-                                    Label("评论 \(state.comments.count)", systemImage: "bubble.left")
-                                }.buttonStyle(.bordered)
-                            }
-                        }
-                    }
-
-                    if showComments {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("热门评论").font(.headline)
-                            ForEach(state.comments.prefix(20)) { c in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(c.user ?? "观众").font(.caption).foregroundStyle(.secondary)
-                                    Text(c.text ?? "").font(.subheadline)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(8)
-                                .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
-                            }
-                            HStack {
-                                TextField(state.isLoggedIn ? "写评论…" : "登录后可发表评论", text: $commentDraft)
-                                    .textFieldStyle(.roundedBorder).disabled(!state.isLoggedIn)
-                                Button("发送") { state.sendComment(commentDraft); commentDraft = "" }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(!state.isLoggedIn)
-                            }
-                        }
-                    }
-
-                    Text("选集").font(.headline)
-                    LazyVGrid(columns: gridColumns(min(10, columns + 4)), spacing: 10) {
-                        ForEach(d.episodes) { ep in
-                            let id = "ep:\(ep.index)"
-                            Button {
-                                state.playEpisode(ep.index - 1)
-                            } label: {
-                                Text("\(ep.index)")
-                                    .frame(maxWidth: .infinity, minHeight: 38)
-                                    .background(focusedCard.wrappedValue == id ? Color.accentColor.opacity(0.3)
-                                                : Color.secondary.opacity(0.1),
-                                                in: RoundedRectangle(cornerRadius: 8))
-                            }
-                            .buttonStyle(.plain)
-                            .focused(focusedCard, equals: id)
-                        }
-                    }
+                if let d = state.detail, d.id == seriesID {
+                    detailContent(d)
+                } else if loading {
+                    ProgressView("正在加载详情…").frame(maxWidth: .infinity).padding(.vertical, 80)
                 } else {
-                    ProgressView("正在加载详情…")
+                    Text("没有找到详情").foregroundStyle(Color.rmSecondary).padding(.vertical, 40)
                 }
             }
-            .padding(24)
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
-        .task { if state.detail?.id != seriesID { await state.openSeries(id: seriesID) } }
+        .background(Color.rmCanvas)
+        .task(id: seriesID) {
+            if state.detail?.id != seriesID {
+                await state.openSeries(id: seriesID)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func detailContent(_ d: Detail) -> some View {
+        HStack(alignment: .top, spacing: 24) {
+            RMCover(urlString: d.cover, title: d.title, cornerRadius: 12)
+                .frame(width: 196, height: 268)
+                .shadow(color: .black.opacity(0.17), radius: 13, y: 8)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(d.title)
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(Color.rmText)
+
+                HStack(spacing: 8) {
+                    Text("新剧")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.rmAccent)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Color.rmAccentSoft, in: RoundedRectangle(cornerRadius: 4))
+                    Text("全 \(d.episodeCount) 集")
+                    if let plays = d.plays, plays > 0 { Text("· \(formatPlays(plays))") }
+                    if let r = d.rating, !r.isEmpty { Text("· 评分 \(r)") }
+                    if let tag = d.tag, !tag.isEmpty { Text("· \(tag)") }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(Color.rmSecondary)
+
+                Text(d.intro ?? "")
+                    .font(.system(size: 12))
+                    .lineSpacing(4)
+                    .foregroundStyle(Color.rmSecondary)
+                    .lineLimit(4)
+                    .frame(maxWidth: 700, alignment: .leading)
+
+                if let actors = d.actors, !actors.isEmpty {
+                    Text("主演：\(actors.prefix(4).joined(separator: " / "))")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.rmSecondary)
+                } else if let cast = d.cast, !cast.isEmpty {
+                    Text("主演：\(cast.prefix(4).compactMap { $0.name }.joined(separator: " / "))")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.rmSecondary)
+                }
+
+                HStack(spacing: 9) {
+                    Button {
+                        state.playEpisode(0)
+                    } label: {
+                        Label("播放第 1 集", systemImage: "play.fill")
+                    }
+                    .buttonStyle(RMPrimaryButtonStyle())
+
+                    if let resume, resume.episodeIndex > 0 {
+                        Button {
+                            state.playEpisode(resume.episodeIndex - 1, startAtMs: Int64(resume.positionMs))
+                        } label: {
+                            Label("续播第 \(resume.episodeIndex) 集", systemImage: "clock.arrow.circlepath")
+                        }
+                        .buttonStyle(RMGhostButtonStyle())
+                    }
+
+                    Button {
+                        state.toggleFavorite(d.id)
+                    } label: {
+                        Label(state.store.isFavorite(d.id) ? "已收藏" : "收藏",
+                              systemImage: state.store.isFavorite(d.id) ? "heart.fill" : "heart")
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+
+                    Button {
+                        state.showNotice("下载剧集将在 Phase 3 接入")
+                    } label: {
+                        Label("下载剧集", systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                }
+                .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+
+        if !state.seasons.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("选集")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
+                HStack(spacing: 7) {
+                    ForEach(state.seasons) { s in
+                        let isOn = s.id == d.id || (s.current == true && d.id == state.detail?.id && state.seasons.count == 1)
+                        Button {
+                            Task { await state.openSeries(id: s.id) }
+                        } label: {
+                            Text("第 \(s.number ?? 1) 季\(s.title.map { " · \($0)" } ?? "")")
+                                .font(.system(size: 11, weight: isOn ? .semibold : .regular))
+                                .foregroundStyle(isOn ? Color.rmAccentStrong : Color.rmSecondary)
+                                .padding(.horizontal, 11).padding(.vertical, 5)
+                                .background(isOn ? Color.rmAccentSoft : Color.rmSurface, in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6)
+                                    .stroke(isOn ? Color.rmAccent : Color.rmBorder, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("选集 \(d.episodeCount) 集")
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
+            LazyVGrid(columns: episodeColumns, spacing: 7) {
+                ForEach(d.episodes) { ep in
+                    let current = state.detail?.id == d.id && state.engine.meta.episodeIndex == ep.index - 1
+                    let watched = (state.store.watched(d.id)?.episodeIndex ?? 0) >= ep.index
+                    Button {
+                        state.playEpisode(ep.index - 1)
+                    } label: {
+                        Text("\(ep.index)")
+                            .font(.system(size: 11, weight: current ? .semibold : .regular))
+                            .foregroundStyle(current ? .white : (watched ? Color.rmMuted : Color.rmText))
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .background(current ? Color.rmAccent : (watched ? Color.rmSurface2 : Color.rmSurface),
+                                        in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6)
+                                .stroke(current ? Color.clear : Color.rmBorder, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+
+        VStack(alignment: .leading, spacing: 10) {
+            Text("热门评论 \(state.comments.count) 条")
+                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(state.comments.prefix(3))) { c in
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(String((c.user ?? "观").prefix(1)))
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.rmMuted)
+                            .frame(width: 24, height: 24)
+                            .background(Color.rmSurface2, in: Circle())
+                            .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.user ?? "观众").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.rmText)
+                            Text(c.text ?? "").font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 8)
+                    if c.id != state.comments.prefix(3).last?.id {
+                        Rectangle().fill(Color.rmBorder).frame(height: 1)
+                    }
+                }
+                HStack(spacing: 8) {
+                    TextField(state.isLoggedIn ? "写评论…" : "登录后可发表评论", text: $commentDraft)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.rmText)
+                        .padding(.horizontal, 10).frame(height: 32)
+                        .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.rmBorder, lineWidth: 1))
+                        .disabled(!state.isLoggedIn)
+                    Button("发送") {
+                        let text = commentDraft
+                        commentDraft = ""
+                        state.sendComment(text)
+                    }
+                    .buttonStyle(RMPrimaryButtonStyle())
+                    .disabled(!state.isLoggedIn)
+                }
+                .padding(.top, 10)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .frame(maxWidth: 760, alignment: .leading)
+            .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rmBorder, lineWidth: 1))
+        }
+    }
+
+    private func formatPlays(_ p: Int64) -> String {
+        if p >= 100_000_000 { return String(format: "%.1f亿次播放", Double(p) / 100_000_000) }
+        if p >= 10_000 { return String(format: "%.1f万次播放", Double(p) / 10_000) }
+        return "\(p)次播放"
     }
 }
 
@@ -529,6 +1057,7 @@ public struct PlayerContainerView: View {
 
     public var body: some View {
         ZStack(alignment: .top) {
+            Color.black.ignoresSafeArea()
             PlayerView(
                 engine: state.engine,
                 title: "\(state.detail?.title ?? "") · 第 \(state.currentEpisodeLabel)",
@@ -558,7 +1087,7 @@ public struct PlayerContainerView: View {
                 .onAmbientLevel { v in state.updatePrefs { $0.ambientLevel = v } }
                 .onClockMode { v in state.updatePrefs { $0.clockMode = v } }
                 .onSendComment { state.sendComment($0) }
-                .onShowRemoteQR { state.path = [.remoteQR] }
+                .onShowRemoteQR { state.path.append(.remoteQR) }
                 .onShowDetail { state.path = [.detail(state.detail?.id ?? "")] }
 
             VStack(spacing: 8) {
@@ -593,10 +1122,6 @@ public struct PlayerContainerView: View {
         }
         .onAppear { state.syncMenuConfig() }
     }
-
-    private var glassCallbacks: some View {
-        EmptyView()
-    }
 }
 
 private extension AppState {
@@ -615,11 +1140,17 @@ public struct RemoteQRView: View {
     public var body: some View {
         VStack(spacing: 20) {
             HStack {
-                Button { state.goBack() } label: { Label("返回", systemImage: "chevron.left") }
-                    .buttonStyle(.plain)
+                Button { state.goBack() } label: {
+                    Label("返回", systemImage: "chevron.left")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.rmText)
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.rmBorder, lineWidth: 1))
+                }.buttonStyle(.plain)
                 Spacer()
             }
-            Text("手机遥控").font(.title2.bold())
+            Text("手机遥控").font(.system(size: 22, weight: .bold)).foregroundStyle(Color.rmText)
             if let url = state.remoteURL {
                 if let qr = Self.qrImage(for: url.appendingPathComponent("#remote").absoluteString) {
                     Image(nsImage: qr)
@@ -630,17 +1161,18 @@ public struct RemoteQRView: View {
                         .background(.white, in: RoundedRectangle(cornerRadius: 16))
                 }
                 Text("手机与 Mac 在同一 Wi‑Fi 下，扫码即可遥控播放、选剧与打字。")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
                 HStack {
-                    Text(url.absoluteString).font(.caption).textSelection(.enabled)
+                    Text(url.absoluteString).font(.system(size: 11)).textSelection(.enabled)
+                        .foregroundStyle(Color.rmText)
                     Button(copied ? "已复制" : "复制") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(url.absoluteString, forType: .string)
                         copied = true
-                    }.buttonStyle(.bordered)
+                    }.buttonStyle(RMGhostButtonStyle())
                 }
             } else {
-                Text("局域网地址不可用，请检查网络连接。").foregroundStyle(.secondary)
+                Text("局域网地址不可用，请检查网络连接。").foregroundStyle(Color.rmSecondary)
             }
             Spacer()
         }

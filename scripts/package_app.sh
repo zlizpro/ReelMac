@@ -16,6 +16,10 @@ cp "$ROOT/Resources/app-icon.png" "$APP/Contents/Resources/app-icon.png"
 if [ -d "$ROOT/.build/release/ReelMac_GuoDuoKit.bundle" ]; then
     cp -R "$ROOT/.build/release/ReelMac_GuoDuoKit.bundle" "$APP/Contents/Resources/"
 fi
+if [ -d "$ROOT/Vendor/SparkleDist/Sparkle.framework" ]; then
+    mkdir -p "$APP/Contents/Frameworks"
+    cp -R "$ROOT/Vendor/SparkleDist/Sparkle.framework" "$APP/Contents/Frameworks/"
+fi
 chmod +x "$APP/Contents/MacOS/ReelMac"
 codesign --force --deep --sign - "$APP"
 echo "PACKED: $APP"

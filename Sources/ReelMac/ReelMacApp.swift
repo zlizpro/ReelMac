@@ -49,7 +49,7 @@ struct ReelMacApp: App {
                 .frame(minWidth: 980, minHeight: 640)
         }
         .windowStyle(.titleBar)
-        .defaultSize(width: 1280, height: 820)
+        .defaultSize(width: 1360, height: 860)
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandMenu("幕客") {
