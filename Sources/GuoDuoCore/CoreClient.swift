@@ -151,7 +151,7 @@ fileprivate enum CoreLoader {
         let file = dir.appendingPathComponent("core_channel.json")
         guard !fm.fileExists(atPath: file.path) else { return }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        try? "{\"mode\":\"disabled\",\"customUrl\":\"\"}".write(to: file, atomically: true, encoding: .utf8)
+        try? "{\"mode\":\"default\",\"customUrl\":\"\"}".write(to: file, atomically: true, encoding: .utf8)
     }
 
     static func openAndInit(dataDir: String) throws -> (library: CoreLibrary, isHot: Bool, info: [String: Any]) {
