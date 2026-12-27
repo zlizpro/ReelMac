@@ -1,0 +1,196 @@
+import Foundation
+import GuoDuoCore
+
+///内容服务层：把核心的 JSON action 封装成强类型模型，串行化 C-ABI 调用。
+public final class CatalogService {
+    private let client: CoreClient
+    private let lock = NSLock()
+
+    public let mediaBaseURL: String
+    public let target: String
+    public let coreVersion: String
+
+    public init(dataDir: String) throws {
+        let client = try CoreClient(dataDir: dataDir)
+        self.client = client
+        self.mediaBaseURL = client.initInfo["mediaBaseUrl"] as? String ?? ""
+        self.target = client.initInfo["target"] as? String ?? ""
+        self.coreVersion = client.initInfo["version"] as? String ?? CoreClient.coreVersion
+    }
+
+    /// 通用 action 调用，返回原始字典（供未建模的扩展 action 使用）。
+    public func raw(_ action: String, params: [String: Any] = [:]) throws -> [String: Any] {
+        lock.lock(); defer { lock.unlock() }
+        return try client.call(action, params: params)
+    }
+
+    public func call<T: Decodable>(_ action: String, params: [String: Any] = [:], as type: T.Type) throws -> T {
+        lock.lock(); defer { lock.unlock() }
+        return try client.call(action, params: params, as: type)
+    }
+
+    // MARK: - 浏览
+
+    public func home() throws -> HomeResponse {
+        try call("home", as: HomeResponse.self)
+    }
+
+    public func forYou(channel: String = "16", offset: Int = 0, cell: String = "",
+                       session: String = "", filterIds: String = "") throws -> ItemPage {
+        let page: ForYouResponse = try call("foryou", params: [
+            "channel": channel, "offset": offset, "cell": cell,
+            "session": session, "filterIds": filterIds,
+        ], as: ForYouResponse.self)
+        return page.page
+    }
+
+    public func rank(board: String = "", offset: Int = 0, session: String = "") throws -> ItemPage {
+        try call("rank", params: ["board": board, "offset": offset, "session": session], as: ItemPage.self)
+    }
+
+    public func categoryList(type: String = "all", board: String = "",
+                             selected: [String: String] = [:], offset: Int = 0,
+                             session: String = "") throws -> ItemPage {
+        try call("category.list", params: [
+            "type": type, "board": board, "selected": selected,
+            "offset": offset, "session": session,
+        ], as: ItemPage.self)
+    }
+
+    public func search(q: String, page: Int = 1) throws -> SearchResponse {
+        try call("search", params: ["q": q, "page": page], as: SearchResponse.self)
+    }
+
+    /// 搜索并对泛词无命中做兜底：核心 app/web 搜索对「短剧」等泛词可能返回
+    /// 「搜索服务暂不可用」，此时与核心拼音分支一样，用 suggest 的直达剧集补齐首屏。
+    public func searchWithFallback(q: String, page: Int = 1) throws -> SearchResponse {
+        do {
+            return try search(q: q, page: page)
+        } catch {
+            guard page == 1, let sg = try? suggest(q: q), let series = sg.series, !series.isEmpty else {
+                throw error
+            }
+            return SearchResponse(items: series, page: 1, total: series.count, more: false)
+        }
+    }
+
+    public func suggest(q: String) throws -> SuggestResponse {
+        try call("suggest", params: ["q": q], as: SuggestResponse.self)
+    }
+
+    public func detail(id: String, lite: Bool = true) throws -> Detail {
+        let resp: DetailResponse = try call("detail", params: ["id": id, "lite": lite], as: DetailResponse.self)
+        return resp.detail
+    }
+
+    public func seasons(id: String, quick: Bool = false) throws -> [Season] {
+        let resp: SeasonsResponse = try call("seasons", params: ["id": id, "quick": quick], as: SeasonsResponse.self)
+        return resp.items
+    }
+
+    // MARK: - 播放与互动
+
+    public func play(vid: String, fresh: Bool = false) throws -> PlayResponse {
+        var params: [String: Any] = ["vid": vid]
+        if fresh { params["fresh"] = true }
+        return try call("play", params: params, as: PlayResponse.self)
+    }
+
+    public func danmaku(id: String, vid: String, durationSec: Int = 0) throws -> DanmakuResponse {
+        try call("danmaku", params: [
+            "id": id, "vid": vid,
+            "durationMs": max(0, durationSec) * 1000, "all": true,
+        ], as: DanmakuResponse.self)
+    }
+
+    public func comments(id: String, vid: String, cursor: String = "") throws -> CommentResponse {
+        try call("comments", params: ["id": id, "vid": vid, "cursor": cursor], as: CommentResponse.self)
+    }
+
+    public func reportProgress(seriesId: String, vid: String, index: Int,
+                               positionMs: Int64, title: String = "", cover: String = "",
+                               episodeCount: Int = 0) throws {
+        _ = try raw("progress.report", params: [
+            "seriesId": seriesId, "vid": vid, "index": index,
+            "positionMs": positionMs, "title": title, "cover": cover,
+            "episodeCount": episodeCount,
+        ])
+    }
+
+    public func me() throws -> MeInfo {
+        try call("me", as: MeInfo.self)
+    }
+
+    // MARK: - 登录与账号
+
+    public func qrStart() throws -> QRLoginStart {
+        try call("login.qr.start", as: QRLoginStart.self)
+    }
+
+    public func qrPoll(token: String) throws -> QRLoginPoll {
+        try call("login.qr.poll", params: ["token": token], as: QRLoginPoll.self)
+    }
+
+    public func phoneSendCode(phone: String, sessionId: String = "") throws -> PhoneSession {
+        var p: [String: Any] = ["phone": phone]
+        if !sessionId.isEmpty { p["sessionId"] = sessionId }
+        return try call("login.phone.send", params: p, as: PhoneSession.self)
+    }
+
+    public func phoneLogin(phone: String, code: String, sessionId: String) throws -> [String: Any] {
+        try raw("login.phone.login", params: [
+            "sessionId": sessionId, "phone": phone, "code": code,
+        ])
+    }
+
+    public func phoneVerifyMFA(sessionId: String) throws -> [String: Any] {
+        try raw("login.phone.verify", params: ["sessionId": sessionId])
+    }
+
+    public func logout() {
+        _ = try? raw("logout")
+    }
+
+    // MARK: - 收藏 / 历史 / 互动
+
+    public func favoritesList() throws -> [LibraryEntry] {
+        let obj = try raw("favorites.list")
+        return (obj["items"] as? [[String: Any]])?.compactMap { LibraryEntry(dict: $0) } ?? []
+    }
+
+    public func favoriteSet(seriesId: String, add: Bool) throws {
+        _ = try raw("favorite.set", params: ["seriesId": seriesId, "add": add])
+    }
+
+    public func historyList(limit: Int = 200) throws -> [LibraryEntry] {
+        let obj = try raw("history.list", params: ["limit": limit])
+        return (obj["items"] as? [[String: Any]])?.compactMap { LibraryEntry(dict: $0) } ?? []
+    }
+
+    public func historyDelete(seriesId: String) throws {
+        _ = try raw("history.delete", params: ["seriesId": seriesId])
+    }
+
+    public func commentSend(id: String, vid: String, text: String) throws -> [String: Any] {
+        try raw("comments.send", params: ["id": id, "vid": vid, "text": text])
+    }
+
+    public func danmakuSend(id: String, vid: String, text: String, offsetMs: Int64,
+                            color: String = "", mode: String = "") throws -> [String: Any] {
+        try raw("danmaku.send", params: [
+            "id": id, "vid": vid, "text": text,
+            "offsetMs": offsetMs, "color": color, "mode": mode,
+        ])
+    }
+
+    public func shutdown() {
+        lock.lock(); defer { lock.unlock() }
+        client.shutdown()
+    }
+}
+
+private struct ForYouResponse: Codable {
+    var page: ItemPage
+    var cell: String?
+    var session: String?
+}

@@ -1,0 +1,244 @@
+import AVFoundation
+import CoreAudio
+import Foundation
+
+/// 遥控服务与 App 主框架之间的桥接。
+/// Step 5 的主框架可替换默认实现，接管方向键焦点导航、弹窗与页面跳转。
+@MainActor
+public protocol RemoteControlDelegate: AnyObject {
+    func remoteStatus() -> [String: Any]
+    func remoteKey(_ key: String, phase: String) -> [String: Any]
+    func remoteControl(_ action: String, body: [String: Any]) -> [String: Any]
+    func remoteInput(text: String, submit: Bool) -> Bool
+    func remotePlay(id: String, index: Int, resume: Bool, cover: String) throws
+    func remoteFavorite(id: String, enabled: Bool, cover: String) throws
+    func remoteQualities() -> [[String: Any]]
+    func remoteQualityKey() -> String
+    func remoteSpeedLocked() -> Bool
+    func remoteSettingsAll() -> [String: Any]
+    func remoteSettingsSet(key: String, value: Any) -> [String: Any]
+    func remoteResting() -> Bool
+    func remoteRestUntilText() -> String?
+    func remoteVolumeState() -> [String: Any]
+    func remoteAdjustVolume(_ key: String) -> [String: Any]
+}
+
+/// 默认桥接：直接操作 PlaybackEngine，并用 CoreAudio 读写系统输出音量。
+/// 主窗口存在时由 AppState 接管以补齐导航与设置。
+@MainActor
+open class PlaybackRemoteBridge: RemoteControlDelegate {
+    public weak var engine: PlaybackEngine?
+    public var catalog: CatalogService?
+    public var autoplayNext = true
+    public var preferredQuality = "720p"
+    public var speedLocked = false
+    public var danmakuEnabled = true
+
+    public init(engine: PlaybackEngine? = nil, catalog: CatalogService? = nil) {
+        self.engine = engine
+        self.catalog = catalog
+    }
+
+    open func remoteStatus() -> [String: Any] {
+        let e = engine
+        let playing = e != nil && (e?.state == .playing || e?.state == .buffering || e?.state == .paused)
+        let current = e?.currentGear
+        return [
+            "error": e?.errorMessage ?? "",
+            "errorMessage": e?.errorMessage ?? "",
+            "id": e?.meta.seriesId ?? "",
+            "title": e?.meta.title ?? "未在播放",
+            "cover": e?.meta.cover ?? "",
+            "episode": e?.meta.episodeIndex ?? 0,
+            "position": Int((e?.currentTime ?? 0) * 1000),
+            "duration": Int((e?.duration ?? 0) * 1000),
+            "buffered": e?.duration ?? 0 > 0 ? Int((e?.buffered ?? 0) / (e?.duration ?? 1) * 100) : 0,
+            "speed": e?.rate ?? 1.0,
+            "quality": current?.definition ?? "720P",
+            "qualityKey": remoteQualityKey(),
+            "qualities": remoteQualities(),
+            "speedLocked": speedLocked,
+            "autoplay": autoplayNext,
+            "version": e?.statusVersion ?? 1,
+            "ended": e?.state == .ended,
+            "paused": e == nil || e?.state == .paused || e?.state == .idle,
+            "loading": e?.state == .buffering,
+            "loadingElapsed": 0,
+            "playing": playing,
+        ]
+    }
+
+    open func remoteKey(_ key: String, phase: String) -> [String: Any] {
+        guard let e = engine else { return ["ok": true] }
+        Task { @MainActor in
+            switch key {
+            case "playpause": e.togglePlayPause()
+            case "ok":
+                if phase == "down" {
+                    e.setRate(2.0)
+                } else if phase == "up" {
+                    e.setRate(1.0)
+                } else {
+                    e.togglePlayPause()
+                }
+            case "left": e.skip(by: -10)
+            case "right": e.skip(by: 10)
+            case "up": e.setVolume(min(1, e.volume + 0.1))
+            case "down": e.setVolume(max(0, e.volume - 0.1))
+            case "back", "menu", "home": e.pause()
+            default: break
+            }
+        }
+        return ["ok": true]
+    }
+
+    open func remoteControl(_ action: String, body: [String: Any]) -> [String: Any] {
+        guard let e = engine else { return ["ok": true] }
+        Task { @MainActor in
+            switch action {
+            case "toggle": e.togglePlayPause()
+            case "play": e.play()
+            case "pause": e.pause()
+            case "seek":
+                if let ms = body["position"] as? Int {
+                    e.seek(to: Double(ms) / 1000.0)
+                } else if let sec = body["seconds"] as? Double {
+                    e.seek(to: sec)
+                }
+            case "forward": e.skip(by: 10)
+            case "rewind": e.skip(by: -10)
+            case "speed":
+                if let rate = (body["speed"] as? NSNumber)?.floatValue { e.setRate(rate) }
+            case "boost":
+                let on = body["enabled"] as? Bool ?? (e.rate < 1.9)
+                e.setRate(on ? 2.0 : 1.0)
+            case "home": e.pause()
+            default: break
+            }
+        }
+        return remoteStatus()
+    }
+
+    open func remoteInput(text: String, submit: Bool) -> Bool { false }
+    open func remotePlay(id: String, index: Int, resume: Bool, cover: String) throws {}
+    open func remoteFavorite(id: String, enabled: Bool, cover: String) throws {}
+
+    open func remoteQualities() -> [[String: Any]] {
+        (engine?.availableGears ?? []).map {
+            ["key": $0.definition ?? "", "label": $0.label, "width": $0.shortSide]
+        }
+    }
+
+    open func remoteQualityKey() -> String { preferredQuality }
+    open func remoteSpeedLocked() -> Bool { speedLocked }
+
+    open func remoteSettingsAll() -> [String: Any] {
+        ["remoteOn": RemoteAuth.shared.remoteOn,
+         "needPassword": RemoteAuth.shared.hasPassword,
+         "autoplay_next": autoplayNext,
+         "quality": preferredQuality,
+         "danmaku": danmakuEnabled]
+    }
+
+    open func remoteSettingsSet(key: String, value: Any) -> [String: Any] {
+        switch key {
+        case "remoteOn":
+            if let v = value as? Bool { RemoteAuth.shared.remoteOn = v }
+        case "remote_password":
+            if let v = value as? String {
+                if v.isEmpty { RemoteAuth.shared.clearPassword() }
+                else { try? RemoteAuth.shared.setPassword(v) }
+            }
+        case "autoplay_next":
+            if let v = value as? Bool { autoplayNext = v }
+        case "quality":
+            if let v = value as? String { preferredQuality = v }
+        case "danmaku":
+            if let v = value as? Bool { danmakuEnabled = v }
+        default: break
+        }
+        return ["ok": true, "settings": remoteSettingsAll()]
+    }
+
+    open func remoteResting() -> Bool { false }
+    open func remoteRestUntilText() -> String? { nil }
+
+    // MARK: - CoreAudio 系统音量（对应 Android AudioManager.adjustStreamVolume）
+
+    open func remoteVolumeState() -> [String: Any] {
+        var result: [String: Any] = ["ok": true, "volume": 50, "max": 100, "muted": false]
+        let dev = Self.defaultOutputDevice()
+        guard dev != 0 else { return result }
+        if var addr = Self.volumeAddress(dev) {
+            var vol: Float32 = 0
+            var size = UInt32(MemoryLayout<Float32>.size)
+            if AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &vol) == noErr {
+                result["volume"] = Int(round(vol * 100))
+            }
+        }
+        var muteAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain)
+        if AudioObjectHasProperty(dev, &muteAddr) {
+            var mute: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(dev, &muteAddr, 0, nil, &size, &mute) == noErr {
+                result["muted"] = mute != 0
+            }
+        }
+        return result
+    }
+
+    open func remoteAdjustVolume(_ key: String) -> [String: Any] {
+        let dev = Self.defaultOutputDevice()
+        if dev != 0, var addr = Self.volumeAddress(dev) {
+            var vol: Float32 = 0
+            var size = UInt32(MemoryLayout<Float32>.size)
+            if AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &vol) == noErr {
+                if key == "vol_up" { vol = min(1, vol + 0.05) }
+                else if key == "vol_down" { vol = max(0, vol - 0.05) }
+                AudioObjectSetPropertyData(dev, &addr, 0, nil, size, &vol)
+                if key == "mute" {
+                    var muteAddr = AudioObjectPropertyAddress(
+                        mSelector: kAudioDevicePropertyMute,
+                        mScope: kAudioDevicePropertyScopeOutput,
+                        mElement: kAudioObjectPropertyElementMain)
+                    if AudioObjectHasProperty(dev, &muteAddr) {
+                        var mute: UInt32 = vol <= 0.001 ? 1 : 0
+                        AudioObjectSetPropertyData(dev, &muteAddr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &mute)
+                    }
+                }
+            }
+        }
+        return remoteVolumeState()
+    }
+
+    /// 优先 VirtualMainVolume（系统混音器），不支持时退回输出设备第 1 声道标量音量。
+    private static func volumeAddress(_ dev: AudioObjectID) -> AudioObjectPropertyAddress? {
+        let candidates = [
+            AudioObjectPropertyAddress(mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+                                       mScope: kAudioDevicePropertyScopeOutput,
+                                       mElement: kAudioObjectPropertyElementMain),
+            AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVolumeScalar,
+                                       mScope: kAudioDevicePropertyScopeOutput,
+                                       mElement: 1),
+        ]
+        for candidate in candidates {
+            var addr = candidate
+            if AudioObjectHasProperty(dev, &addr) { return addr }
+        }
+        return nil
+    }
+
+    private static func defaultOutputDevice() -> AudioObjectID {
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var dev: AudioObjectID = 0
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, &size, &dev)
+        return dev
+    }
+}

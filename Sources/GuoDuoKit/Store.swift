@@ -1,0 +1,278 @@
+import Foundation
+
+/// 收藏 / 观看历史的本地镜像，字段与核心 `history.list` / `favorites.list` 的 Entry 对应。
+/// 本地先落地零网络等待，登录后由核心云端同步；未登录时核心的 `progress.report` 会记本地历史。
+public struct LibraryEntry: Codable, Identifiable, Sendable {
+    public var seriesId: String = ""
+    public var title: String = ""
+    public var cover: String = ""
+    public var vid: String = ""
+    public var desc: String = ""
+    public var publishText: String = ""
+    public var episodeIndex: Int = 0
+    public var episodeCount: Int = 0
+    public var positionMs: Int = 0
+    public var durationMs: Int = 0
+    public var time: Int64 = 0
+    public var watchedMs: Int64 = 0
+    public var progressTime: Int64 = 0
+
+    public var id: String { seriesId }
+
+    enum CodingKeys: String, CodingKey {
+        case seriesId, title, cover, vid, desc, publishText
+        case episodeIndex, episodeCount, positionMs, durationMs
+        case time, watchedMs, progressTime
+    }
+
+    public init(seriesId: String = "", title: String = "", cover: String = "", vid: String = "",
+                episodeIndex: Int = 0, episodeCount: Int = 0, positionMs: Int = 0,
+                durationMs: Int = 0, time: Int64 = 0) {
+        self.seriesId = seriesId
+        self.title = title
+        self.cover = cover
+        self.vid = vid
+        self.episodeIndex = episodeIndex
+        self.episodeCount = episodeCount
+        self.positionMs = positionMs
+        self.durationMs = durationMs
+        self.time = time
+    }
+
+    /// 从核心 action 返回的 JSON 字典构造，容错各种数字类型（NSNumber / Int / Double / String）。
+    public init?(dict: [String: Any]) {
+        seriesId = (dict["seriesId"] as? String) ?? (dict["id"] as? String) ?? ""
+        if seriesId.isEmpty { return nil }
+        title = (dict["title"] as? String) ?? ""
+        cover = (dict["cover"] as? String) ?? ""
+        vid = (dict["vid"] as? String) ?? ""
+        desc = (dict["desc"] as? String) ?? ""
+        publishText = (dict["publishText"] as? String) ?? ""
+        episodeIndex = Self.int(dict["episodeIndex"]) ?? Self.int(dict["index"]) ?? 0
+        episodeCount = Self.int(dict["episodeCount"]) ?? Self.int(dict["total"]) ?? 0
+        positionMs = Self.int(dict["positionMs"]) ?? 0
+        durationMs = Self.int(dict["durationMs"]) ?? 0
+        time = Self.int64(dict["time"]) ?? 0
+        watchedMs = Self.int64(dict["watchedMs"]) ?? 0
+        progressTime = Self.int64(dict["progressTime"]) ?? time
+    }
+
+    private static func int(_ value: Any?) -> Int? {
+        if let v = value as? Int { return v }
+        if let v = value as? NSNumber { return v.intValue }
+        if let v = value as? String { return Int(v) }
+        return nil
+    }
+
+    private static func int64(_ value: Any?) -> Int64? {
+        if let v = value as? Int64 { return v }
+        if let v = value as? NSNumber { return v.int64Value }
+        if let v = value as? Int { return Int64(v) }
+        if let v = value as? String { return Int64(v) }
+        return nil
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        seriesId = (try? c.decode(String.self, forKey: .seriesId)) ?? ""
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        cover = (try? c.decode(String.self, forKey: .cover)) ?? ""
+        vid = (try? c.decode(String.self, forKey: .vid)) ?? ""
+        desc = (try? c.decode(String.self, forKey: .desc)) ?? ""
+        publishText = (try? c.decode(String.self, forKey: .publishText)) ?? ""
+        episodeIndex = (try? c.decode(Int.self, forKey: .episodeIndex)) ?? 0
+        episodeCount = (try? c.decode(Int.self, forKey: .episodeCount)) ?? 0
+        positionMs = (try? c.decode(Int.self, forKey: .positionMs)) ?? 0
+        durationMs = (try? c.decode(Int.self, forKey: .durationMs)) ?? 0
+        time = (try? c.decode(Int64.self, forKey: .time)) ?? 0
+        watchedMs = (try? c.decode(Int64.self, forKey: .watchedMs)) ?? 0
+        progressTime = (try? c.decode(Int64.self, forKey: .progressTime)) ?? 0
+    }
+}
+
+/// 可持久化的应用设置，对齐原版 SharedPreferences 的关键项。
+public struct AppPreferences: Codable, Sendable {
+    public var quality: String = "720p"
+    public var autoplayNext: Bool = true
+    public var themeMode: Int = 2                  // 0 跟随系统 / 1 浅色 / 2 深色 / 3 按时间段
+    public var homePreview: Bool = true            // 专辑架静音预告
+    public var ambientLevel: Int = 2               // 0 关闭 / 1 弱 / 2 中 / 3 强
+    public var danmakuEnabled: Bool = true
+    public var danmakuSpeedIndex: Int = 1
+    public var danmakuSizeIndex: Int = 1
+    public var danmakuAlphaIndex: Int = 2
+    public var danmakuLineIndex: Int = 0
+    public var danmakuPositionIndex: Int = 0
+    public var careRemindOn: Bool = true           // 累计观看每 60 分钟提醒
+    public var clockMode: Int = 1                  // 0 关闭 / 1 一直显示 / 2 每30分 / 3 每60分
+    public var restOn: Bool = false
+    public var restStart: Int = 23 * 60 + 30       // 默认 23:30
+    public var restEnd: Int = 7 * 60               // 次日 07:00
+    public var restWarnSeconds: Int = 60
+    public var speedLocked: Bool = false           // 换集保持倍速
+    public var playSpeed: Float = 1.0
+    public var playbackSpeed: Float = 1.0
+
+    public init() {}
+}
+
+/// 本地收藏 / 历史 / 设置仓库：线程安全，原子落盘，权限 0600。
+public final class LocalStore {
+    public static let shared = LocalStore()
+
+    private struct Snapshot: Codable {
+        var fav: [LibraryEntry] = []
+        var history: [LibraryEntry] = []
+        var prefs: AppPreferences = AppPreferences()
+    }
+
+    private let lock = NSLock()
+    private let fileURL: URL
+    private var snapshot = Snapshot()
+
+    public init(dataDir: String? = nil) {
+        let base: URL
+        if let dataDir {
+            base = URL(fileURLWithPath: dataDir, isDirectory: true)
+        } else {
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            base = support.appendingPathComponent("GuoDuoMac", isDirectory: true)
+        }
+        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        fileURL = base.appendingPathComponent("library.json")
+        load()
+    }
+
+    // MARK: - 收藏
+
+    public func isFavorite(_ id: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return snapshot.fav.contains { $0.seriesId == id }
+    }
+
+    public func favorites() -> [LibraryEntry] {
+        lock.lock(); defer { lock.unlock() }
+        return snapshot.fav
+    }
+
+    /// 本地立刻生效；云端结果回来后由 `replaceCloudFavorites` 覆盖，避免旧回包回滚用户意图。
+    public func setFavorite(_ id: String, enabled: Bool, entry: LibraryEntry? = nil) {
+        lock.lock(); defer { lock.unlock() }
+        snapshot.fav.removeAll { $0.seriesId == id }
+        if enabled {
+            var e = entry ?? LibraryEntry()
+            e.seriesId = id
+            if e.time == 0 { e.time = Int64(Date().timeIntervalSince1970 * 1000) }
+            snapshot.fav.insert(e, at: 0)
+        }
+        persistLocked()
+    }
+
+    public func replaceCloudFavorites(_ items: [LibraryEntry]) {
+        lock.lock(); defer { lock.unlock() }
+        snapshot.fav = items
+        persistLocked()
+    }
+
+    // MARK: - 历史与进度
+
+    public func history() -> [LibraryEntry] {
+        lock.lock(); defer { lock.unlock() }
+        return snapshot.history
+    }
+
+    public func watched(_ id: String) -> LibraryEntry? {
+        lock.lock(); defer { lock.unlock() }
+        return snapshot.history.first { $0.seriesId == id }
+    }
+
+    /// 记录本地进度；`progressTime` 与收藏时间分开，避免播放把收藏排序顶乱。
+    public func recordProgress(_ entry: LibraryEntry) {
+        guard !entry.seriesId.isEmpty else { return }
+        lock.lock(); defer { lock.unlock() }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        var e = entry
+        if e.time == 0 { e.time = now }
+        e.progressTime = now
+        if let idx = snapshot.history.firstIndex(where: { $0.seriesId == e.seriesId }) {
+            let old = snapshot.history[idx]
+            // 冲突合并：只接受更靠后的集数，或同集更靠后的播放位置
+            let newer = e.episodeIndex > old.episodeIndex ||
+                        (e.episodeIndex == old.episodeIndex && e.positionMs >= old.positionMs)
+            if newer {
+                e.watchedMs = max(old.watchedMs, e.watchedMs)
+                snapshot.history[idx] = e
+            }
+        } else {
+            snapshot.history.insert(e, at: 0)
+        }
+        if snapshot.history.count > 10_000 { snapshot.history.removeLast(snapshot.history.count - 10_000) }
+        persistLocked()
+    }
+
+    public func replaceCloudHistory(_ items: [LibraryEntry]) {
+        lock.lock(); defer { lock.unlock() }
+        // 云端与本地按 progressTime 合并，保留仅本地存在的条目
+        var merged: [String: LibraryEntry] = [:]
+        for e in snapshot.history { merged[e.seriesId] = e }
+        for e in items {
+            if let old = merged[e.seriesId], old.progressTime > e.progressTime { continue }
+            merged[e.seriesId] = e
+        }
+        snapshot.history = merged.values.sorted { $0.progressTime > $1.progressTime }
+        persistLocked()
+    }
+
+    public func deleteHistory(_ id: String) {
+        lock.lock(); defer { lock.unlock() }
+        snapshot.history.removeAll { $0.seriesId == id }
+        persistLocked()
+    }
+
+    public func completed(_ id: String, knownEpisodeCount: Int? = nil) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        for e in snapshot.fav + snapshot.history where e.seriesId == id {
+            if e.episodeCount > 0, e.episodeIndex >= e.episodeCount { return true }
+            if let total = knownEpisodeCount, total > 0, e.episodeIndex >= total { return true }
+        }
+        return false
+    }
+
+    public func resumePosition(_ id: String) -> (episodeIndex: Int, positionMs: Int)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let e = snapshot.history.first(where: { $0.seriesId == id }),
+              e.positionMs > 0, e.durationMs <= 0 || e.positionMs < e.durationMs - 3000 else { return nil }
+        return (e.episodeIndex, e.positionMs)
+    }
+
+    // MARK: - 设置
+
+    public var prefs: AppPreferences {
+        get { lock.lock(); defer { lock.unlock() }; return snapshot.prefs }
+        set {
+            lock.lock(); defer { lock.unlock() }
+            snapshot.prefs = newValue
+            persistLocked()
+        }
+    }
+
+    public func updatePrefs(_ mutate: (inout AppPreferences) -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        mutate(&snapshot.prefs)
+        persistLocked()
+    }
+
+    // MARK: - 持久化
+
+    private func load() {
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
+        snapshot = decoded
+    }
+
+    private func persistLocked() {
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        try? data.write(to: fileURL, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    }
+}

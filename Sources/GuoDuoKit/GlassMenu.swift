@@ -1,0 +1,415 @@
+import SwiftUI
+
+/// 右侧「液态玻璃」竖长条胶囊菜单（对齐原版 GlassMenu.java）：
+/// 图标在上、一行小字在下（有当前值显示值），5 秒无操作自动收起，子面板打开期间不收起。
+public struct GlassMenu: View {
+    public static let autoHideSeconds: TimeInterval = 5
+
+    public struct Configuration {
+        public var speed: Float = 1.0
+        public var speedLocked: Bool = false
+        public var qualityLabel: String = "720P"
+        public var danmakuEnabled: Bool = true
+        public var favorite: Bool = false
+        public var autoplayNext: Bool = true
+        public var ambientLevel: Int = 2
+        public var clockMode: Int = 1
+        public var episodes: [DetailEpisode] = []
+        public var currentEpisodeIndex: Int = 0
+        public var gears: [Gear] = []
+        public var currentGear: Gear?
+        public var danmakuSettings = DanmakuSettings()
+        public var comments: [CommentItem] = []
+        public var commentTotal: Int = 0
+        public var isLoggedIn: Bool = false
+
+        public init() {}
+    }
+
+    public enum Sheet: String, Identifiable {
+        case episodes, speed, quality, danmaku, comments, more
+        public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .episodes: return "选集"
+            case .speed: return "播放倍速"
+            case .quality: return "画质"
+            case .danmaku: return "弹幕设置"
+            case .comments: return "评论"
+            case .more: return "更多"
+            }
+        }
+    }
+
+    @Binding public var isShowing: Bool
+    @Binding public var config: Configuration
+    @State private var sheet: Sheet?
+    @State private var selectedIndex = 0
+    @State private var commentDraft = ""
+    @State private var lastPoke = Date()
+
+    public var onSelectEpisode: ((Int) -> Void)?
+    public var onSelectSpeed: ((Float) -> Void)?
+    public var onSpeedLock: ((Bool) -> Void)?
+    public var onSelectGear: ((Gear) -> Void)?
+    public var onDanmakuSettings: ((DanmakuSettings) -> Void)?
+    public var onToggleFavorite: (() -> Void)?
+    public var onToggleAutoplay: ((Bool) -> Void)?
+    public var onAmbientLevel: ((Int) -> Void)?
+    public var onClockMode: ((Int) -> Void)?
+    public var onSendComment: ((String) -> Void)?
+    public var onShowRemoteQR: (() -> Void)?
+    public var onShowDetail: (() -> Void)?
+
+    public init(isShowing: Binding<Bool>, config: Binding<Configuration>) {
+        self._isShowing = isShowing
+        self._config = config
+    }
+
+    // MARK: - 链式回调配置
+
+    public func onSelectEpisode(_ action: @escaping (Int) -> Void) -> GlassMenu {
+        var v = self; v.onSelectEpisode = action; return v
+    }
+    public func onSelectSpeed(_ action: @escaping (Float) -> Void) -> GlassMenu {
+        var v = self; v.onSelectSpeed = action; return v
+    }
+    public func onSpeedLock(_ action: @escaping (Bool) -> Void) -> GlassMenu {
+        var v = self; v.onSpeedLock = action; return v
+    }
+    public func onSelectGear(_ action: @escaping (Gear) -> Void) -> GlassMenu {
+        var v = self; v.onSelectGear = action; return v
+    }
+    public func onDanmakuSettings(_ action: @escaping (DanmakuSettings) -> Void) -> GlassMenu {
+        var v = self; v.onDanmakuSettings = action; return v
+    }
+    public func onToggleFavorite(_ action: @escaping () -> Void) -> GlassMenu {
+        var v = self; v.onToggleFavorite = action; return v
+    }
+    public func onToggleAutoplay(_ action: @escaping (Bool) -> Void) -> GlassMenu {
+        var v = self; v.onToggleAutoplay = action; return v
+    }
+    public func onAmbientLevel(_ action: @escaping (Int) -> Void) -> GlassMenu {
+        var v = self; v.onAmbientLevel = action; return v
+    }
+    public func onClockMode(_ action: @escaping (Int) -> Void) -> GlassMenu {
+        var v = self; v.onClockMode = action; return v
+    }
+    public func onSendComment(_ action: @escaping (String) -> Void) -> GlassMenu {
+        var v = self; v.onSendComment = action; return v
+    }
+    public func onShowRemoteQR(_ action: @escaping () -> Void) -> GlassMenu {
+        var v = self; v.onShowRemoteQR = action; return v
+    }
+    public func onShowDetail(_ action: @escaping () -> Void) -> GlassMenu {
+        var v = self; v.onShowDetail = action; return v
+    }
+
+    private var items: [(icon: String, label: String, sheet: Sheet?)] {
+        let speedText = String(format: "%g", config.speed) + "x" + (config.speedLocked ? " 锁" : "")
+        let qualityText = (config.currentGear?.definition ?? "").isEmpty
+            ? config.qualityLabel : config.currentGear!.definition.uppercased()
+        return [
+            ("list.bullet.rectangle", "选集", .episodes),
+            ("play.circle", speedText, .speed),
+            ("4k.tv", qualityText, .quality),
+            ("bubble.left.and.bubble.right", config.danmakuEnabled ? "弹幕" : "关", .danmaku),
+            (config.favorite ? "heart.fill" : "heart", config.favorite ? "已追" : "收藏", nil),
+            ("ellipsis", "更多", .more),
+        ]
+    }
+
+    public var body: some View {
+        ZStack(alignment: .trailing) {
+            if isShowing {
+                capsule
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+            if let sheet, isShowing {
+                sheetPanel(sheet)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            guard isShowing, sheet == nil else { return }
+            if Date().timeIntervalSince(lastPoke) >= Self.autoHideSeconds {
+                isShowing = false
+                selectedIndex = 0
+            }
+        }
+        .onChange(of: isShowing) { showing in
+            if showing { lastPoke = Date() }
+            else { sheet = nil }
+        }
+    }
+
+    private func poke() { lastPoke = Date() }
+
+    private func isHighlighted(_ idx: Int, _ target: Sheet?) -> Bool {
+        if selectedIndex == idx { return true }
+        guard let target, let current = sheet else { return false }
+        return target == current
+    }
+
+    private func capsuleItem(icon: String, label: String, highlighted: Bool) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .medium))
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .lineLimit(1)
+        }
+        .frame(width: 68, height: 58)
+        .foregroundStyle(.white)
+        .background(highlighted ? Color.white.opacity(0.22) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private var capsule: some View {
+        VStack(spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                Button {
+                    selectedIndex = idx
+                    poke()
+                    if let target = item.sheet {
+                        withAnimation(.easeOut(duration: 0.16)) { sheet = target }
+                    } else {
+                        onToggleFavorite?()
+                    }
+                } label: {
+                    capsuleItem(icon: item.icon, label: item.label, highlighted: isHighlighted(idx, item.sheet))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 4)
+        .padding(.trailing, 18)
+        .onMoveCommand { dir in
+            poke()
+            let step = dir == .up ? -1 : dir == .down ? 1 : 0
+            if step != 0 {
+                selectedIndex = max(0, min(items.count - 1, selectedIndex + step))
+            }
+        }
+        .help("菜单 5 秒后自动收起")
+    }
+
+    @ViewBuilder
+    private func sheetPanel(_ target: Sheet) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(target.title).font(.headline).foregroundStyle(.white)
+                Spacer()
+                Button { withAnimation(.easeOut(duration: 0.16)) { sheet = nil; poke() } } label: {
+                    Image(systemName: "xmark").font(.caption).foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
+            switch target {
+            case .episodes: episodesPanel
+            case .speed: speedPanel
+            case .quality: qualityPanel
+            case .danmaku: danmakuPanel
+            case .comments: commentsPanel
+            case .more: morePanel
+            }
+        }
+        .padding(16)
+        .frame(width: 340)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.2), lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 18, y: 6)
+        .padding(.trailing, 104)
+    }
+
+    private var episodesPanel: some View {
+        ScrollView {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 46), spacing: 8)], spacing: 8) {
+                ForEach(Array(config.episodes.enumerated()), id: \.element.id) { idx, ep in
+                    Button {
+                        onSelectEpisode?(idx)
+                        withAnimation { sheet = nil }
+                    } label: {
+                        Text("\(ep.index)")
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(config.currentEpisodeIndex == idx ? .white : .primary)
+                            .background(config.currentEpisodeIndex == idx
+                                        ? Color.accentColor
+                                        : Color.secondary.opacity(0.16),
+                                        in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxHeight: 320)
+    }
+
+    private var speedPanel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            let speeds: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
+                ForEach(speeds, id: \.self) { r in
+                    Button {
+                        onSelectSpeed?(r)
+                        poke()
+                    } label: {
+                        Text("\(String(format: "%g", r))x")
+                            .frame(maxWidth: .infinity, minHeight: 34)
+                            .background(abs(config.speed - r) < 0.001
+                                        ? Color.accentColor.opacity(0.75)
+                                        : Color.secondary.opacity(0.15),
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .foregroundStyle(abs(config.speed - r) < 0.001 ? .white : .primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Toggle("换集保持倍速", isOn: Binding(
+                get: { config.speedLocked },
+                set: { onSpeedLock?($0); poke() }
+            ))
+            .font(.subheadline)
+        }
+    }
+
+    private var qualityPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let unique = Dictionary(grouping: config.gears, by: { $0.shortSide })
+                .compactMap { $0.value.first }
+                .sorted { $0.shortSide > $1.shortSide }
+            ForEach(unique, id: \.id) { g in
+                Button {
+                    onSelectGear?(g)
+                    withAnimation { sheet = nil }
+                } label: {
+                    HStack {
+                        Text(g.label)
+                        Spacer()
+                        if g.isProprietary { Text("不支持").font(.caption2).foregroundStyle(.secondary) }
+                        if config.currentGear?.id == g.id {
+                            Image(systemName: "checkmark").foregroundStyle(.tint)
+                        }
+                    }
+                    .padding(.vertical, 6).padding(.horizontal, 8)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .disabled(g.isProprietary)
+            }
+            if unique.isEmpty { Text("暂无可用清晰度").font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
+    private var danmakuPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            var s = config.danmakuSettings
+            Toggle("显示弹幕", isOn: Binding(
+                get: { s.enabled },
+                set: { s.enabled = $0; onDanmakuSettings?(s); poke() }
+            ))
+            stepperRow("速度", labels: DanmakuSettings.speedLabels, index: Binding(
+                get: { s.speedIndex }, set: { s.speedIndex = $0; onDanmakuSettings?(s); poke() }
+            ))
+            stepperRow("字号", labels: DanmakuSettings.sizeLabels, index: Binding(
+                get: { s.sizeIndex }, set: { s.sizeIndex = $0; onDanmakuSettings?(s); poke() }
+            ))
+            stepperRow("透明度", labels: DanmakuSettings.alphaLabels, index: Binding(
+                get: { s.alphaIndex }, set: { s.alphaIndex = $0; onDanmakuSettings?(s); poke() }
+            ))
+            stepperRow("行数", labels: DanmakuSettings.lineLabels, index: Binding(
+                get: { s.lineIndex }, set: { s.lineIndex = $0; onDanmakuSettings?(s); poke() }
+            ))
+            stepperRow("位置", labels: DanmakuSettings.placeLabels, index: Binding(
+                get: { s.placeIndex }, set: { s.placeIndex = $0; onDanmakuSettings?(s); poke() }
+            ))
+        }
+        .font(.subheadline)
+    }
+
+    private func stepperRow(_ title: String, labels: [String], index: Binding<Int>) -> some View {
+        HStack {
+            Text(title).frame(width: 56, alignment: .leading)
+            Spacer()
+            Button { index.wrappedValue = max(0, index.wrappedValue - 1) } label: {
+                Image(systemName: "minus.circle")
+            }.buttonStyle(.plain)
+            Text(labels[min(max(0, index.wrappedValue), labels.count - 1)])
+                .frame(minWidth: 56)
+            Button { index.wrappedValue = min(labels.count - 1, index.wrappedValue + 1) } label: {
+                Image(systemName: "plus.circle")
+            }.buttonStyle(.plain)
+        }
+    }
+
+    private var commentsPanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(config.comments) { c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.user ?? "观众").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(c.text ?? "").font(.subheadline)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                    if config.comments.isEmpty {
+                        Text("暂无评论").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .frame(maxHeight: 240)
+            HStack(spacing: 8) {
+                TextField(config.isLoggedIn ? "发一条评论…" : "登录后可发送评论…", text: $commentDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(!config.isLoggedIn)
+                Button("发送") {
+                    guard !commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                    onSendComment?(commentDraft)
+                    commentDraft = ""
+                    poke()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!config.isLoggedIn || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+    }
+
+    private var morePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("自动连播下一集", isOn: Binding(
+                get: { config.autoplayNext },
+                set: { onToggleAutoplay?($0); poke() }
+            ))
+            Picker("环境光强度", selection: Binding(
+                get: { config.ambientLevel },
+                set: { onAmbientLevel?($0); poke() }
+            )) {
+                Text("关闭").tag(0); Text("弱").tag(1); Text("中").tag(2); Text("强").tag(3)
+            }
+            Picker("显示时间", selection: Binding(
+                get: { config.clockMode },
+                set: { onClockMode?($0); poke() }
+            )) {
+                ForEach(Array(WatchCare.clockModeLabels.enumerated()), id: \.offset) { idx, label in
+                    Text(label).tag(idx)
+                }
+            }
+            Divider()
+            Button { onShowRemoteQR?(); withAnimation { sheet = nil } } label: {
+                Label("手机遥控", systemImage: "qrcode")
+            }.buttonStyle(.plain)
+            Button { onShowDetail?(); withAnimation { sheet = nil } } label: {
+                Label("查看剧集详情", systemImage: "info.circle")
+            }.buttonStyle(.plain)
+        }
+        .font(.subheadline)
+    }
+}

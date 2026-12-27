@@ -1,0 +1,221 @@
+import CryptoKit
+import Foundation
+
+/// 手机遥控的开关、访问密码与长期授权（与 Android 版 RemoteAuth 同一套契约）。
+///
+/// - 总开关关闭时拒绝所有 `/api/*` 请求（App 本身照常使用）。
+/// - 设了密码时手机首次要输入密码；验证通过后发 HttpOnly Cookie 授权，
+///   每次访问自动续期；改/清密码会换一把 HMAC 密钥，所有旧授权立即失效。
+/// - 状态持久化在 `~/Library/Application Support/GuoDuoMac/remote-state.json`（权限 0600），
+///   避免未签名开发版访问系统钥匙串时弹出登录密码框；重启 app 后 tvId / 授权仍有效。
+public final class RemoteAuth {
+    public static let shared = RemoteAuth()
+    public static let cookieName = "lvguo_remote"
+
+    private static let maxAgeSeconds = 400 * 24 * 3600
+
+    private struct State: Codable {
+        var tvId: String = hex(randomBytes(10))
+        var tvName: String = "果多TV"
+        var remoteOn: Bool = true
+        var pwdSalt: String?
+        var pwdHash: String?
+        var secret: String = hex(randomBytes(32))
+    }
+
+    private var state: State
+    private var failures = 0
+    private var lockedUntil: Date = .distantPast
+    private let lock = NSLock()
+
+    private init() {
+        if let data = Self.readState(),
+           let decoded = try? JSONDecoder().decode(State.self, from: data) {
+            state = decoded
+        } else {
+            state = State()
+            save()
+        }
+    }
+
+    // MARK: - 公开状态
+
+    public var tvId: String { state.tvId }
+    public var tvName: String {
+        get { state.tvName }
+        set { state.tvName = newValue; save() }
+    }
+    public var remoteOn: Bool {
+        get { state.remoteOn }
+        set { state.remoteOn = newValue; save() }
+    }
+    public var hasPassword: Bool { state.pwdHash != nil && !(state.pwdHash?.isEmpty ?? true) }
+
+    public func setPassword(_ pwd: String) throws {
+        guard Self.validFormat(pwd) else {
+            throw NSError(domain: "RemoteAuth", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "密码需要 4~6 位数字"])
+        }
+        let salt = Self.hex(Self.randomBytes(16))
+        state.pwdSalt = salt
+        state.pwdHash = Self.hash(salt: salt, password: pwd)
+        state.secret = Self.hex(Self.randomBytes(32))
+        save()
+        lock.lock(); failures = 0; lockedUntil = .distantPast; lock.unlock()
+    }
+
+    public func clearPassword() {
+        state.pwdSalt = nil
+        state.pwdHash = nil
+        state.secret = Self.hex(Self.randomBytes(32))
+        save()
+        lock.lock(); failures = 0; lockedUntil = .distantPast; lock.unlock()
+    }
+
+    public static func validFormat(_ pwd: String) -> Bool {
+        (4...6).contains(pwd.count) && pwd.allSatisfy { $0.isASCII && $0.isNumber }
+    }
+
+    // MARK: - 授权
+
+    public struct LoginResult {
+        public let ok: Bool
+        public let locked: Bool
+        public let waitSeconds: Int
+        public let cookie: String?
+    }
+
+    /// 校验密码；连错 5 次锁 60 秒，之后每多错一次再锁 60 秒。
+    public func login(password: String) -> LoginResult {
+        let now = Date()
+        lock.lock()
+        if now < lockedUntil {
+            let wait = Int(ceil(lockedUntil.timeIntervalSince(now)))
+            lock.unlock()
+            return LoginResult(ok: false, locked: true, waitSeconds: wait, cookie: nil)
+        }
+        lock.unlock()
+
+        let match = hasPassword
+            && Self.constantEquals(
+                Self.hash(salt: state.pwdSalt ?? "", password: password),
+                state.pwdHash ?? ""
+            )
+
+        lock.lock()
+        if !match {
+            failures += 1
+            if failures >= 5 { lockedUntil = now.addingTimeInterval(60) }
+            let isLocked = failures >= 5
+            lock.unlock()
+            return LoginResult(ok: false, locked: isLocked, waitSeconds: isLocked ? 60 : 0, cookie: nil)
+        }
+        failures = 0
+        lockedUntil = .distantPast
+        lock.unlock()
+        let token = issueToken()
+        return LoginResult(ok: true, locked: false, waitSeconds: 0, cookie: Self.setCookie(token))
+    }
+
+    public func issueToken() -> String {
+        let id = Self.hex(Self.randomBytes(12))
+        return "\(id).\(sign(id))"
+    }
+
+    public func authorized(cookieHeader: String?) -> Bool {
+        guard let token = Self.cookieValue(cookieHeader, name: Self.cookieName) else { return false }
+        return verifyToken(token)
+    }
+
+    public func bearerOk(_ authorization: String?) -> Bool {
+        guard let a = authorization?.trimmingCharacters(in: .whitespacesAndNewlines),
+              a.lowercased().hasPrefix("bearer ") else { return false }
+        return verifyToken(String(a.dropFirst(7)).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    public func allowed(cookieHeader: String?, authorization: String? = nil) -> Bool {
+        !hasPassword || authorized(cookieHeader: cookieHeader) || bearerOk(authorization)
+    }
+
+    public func renewCookie(_ cookieHeader: String?) -> String? {
+        guard let token = Self.cookieValue(cookieHeader, name: Self.cookieName) else { return nil }
+        return verifyToken(token) ? Self.setCookie(token) : nil
+    }
+
+    public static func setCookie(_ token: String) -> String {
+        "\(cookieName)=\(token); Max-Age=\(maxAgeSeconds); Path=/; HttpOnly; SameSite=Strict"
+    }
+
+    private func verifyToken(_ token: String) -> Bool {
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return false }
+        return Self.constantEquals(sign(String(parts[0])), String(parts[1]))
+    }
+
+    private func sign(_ id: String) -> String {
+        let key = SymmetricKey(data: Data(state.secret.utf8))
+        let mac = HMAC<SHA256>.authenticationCode(for: Data(id.utf8), using: key)
+        return Self.hex(Data(mac))
+    }
+
+    private static func hash(salt: String, password: String) -> String {
+        var out = Array("\(salt):\(password)".utf8)
+        for _ in 0..<20_000 {
+            out = Array(SHA256.hash(data: out))
+        }
+        return hex(Data(out))
+    }
+
+    private static func constantEquals(_ a: String, _ b: String) -> Bool {
+        let da = Array(a.utf8), db = Array(b.utf8)
+        guard da.count == db.count else { return false }
+        var diff = 0
+        for i in 0..<da.count { diff |= Int(da[i]) ^ Int(db[i]) }
+        return diff == 0
+    }
+
+    public static func cookieValue(_ header: String?, name: String) -> String? {
+        guard let header else { return nil }
+        for part in header.split(separator: ";") {
+            let p = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            if p.hasPrefix(name + "=") {
+                let v = String(p.dropFirst(name.count + 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return v.isEmpty ? nil : v
+            }
+        }
+        return nil
+    }
+
+    // MARK: - 工具与持久化
+
+    private static func randomBytes(_ n: Int) -> [UInt8] {
+        var bytes = [UInt8](repeating: 0, count: n)
+        _ = SecRandomCopyBytes(kSecRandomDefault, n, &bytes)
+        return bytes
+    }
+
+    private static func hex(_ bytes: [UInt8]) -> String {
+        bytes.map { String(format: "%02x", Int($0)) }.joined()
+    }
+
+    private static func hex(_ data: Data) -> String {
+        hex(Array(data))
+    }
+
+    private static func stateFileURL() -> URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return support.appendingPathComponent("GuoDuoMac/remote-state.json")
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(state) else { return }
+        let url = Self.stateFileURL()
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    private static func readState() -> Data? {
+        try? Data(contentsOf: stateFileURL())
+    }
+}

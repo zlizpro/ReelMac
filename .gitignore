@@ -1,0 +1,25 @@
+# 构建与发行产物
+.build/
+dist/
+*.dmg
+*.ipa
+
+# 大二进制（用 scripts/build_core.sh 与 scripts/fetch_sparkle.sh 重建）
+Vendor/liblvguo_core.a
+Vendor/SparkleDist/Sparkle.framework
+Vendor/SparkleDist/Sparkle-*.tar.xz
+Vendor/SparkleDist/Symbols/
+Vendor/SparkleDist/Sparkle Test App.app/
+
+# 签名私钥与本地凭证（绝不入库）
+*.pem
+*.key
+sparkle_private_key*
+*.p12
+*.mobileprovision
+
+# 系统与编辑器
+.DS_Store
+*.swp
+.idea/
+.vscode/
