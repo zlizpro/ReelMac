@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import Network
@@ -280,7 +281,15 @@ public final class RemoteService {
         case "/api/remote/key" where req.method == "POST":
             let key = req.body["key"] as? String ?? ""
             let phase = req.body["phase"] as? String ?? "tap"
-            if ["vol_up", "vol_down", "mute"].contains(key) {
+            // 果多协议：App 不在前台时，第一下按键只把 App 叫到前台并返回 opened:true。
+            if !NSApp.isActive || NSApp.isHidden {
+                NSApp.unhide(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                let target = NSApp.windows.first(where: { $0.title.contains("幕客 · ReelMac") })
+                    ?? NSApp.windows.first(where: { $0.isVisible })
+                target?.makeKeyAndOrderFront(nil)
+                (code, obj) = (200, ["ok": true, "opened": true])
+            } else if ["vol_up", "vol_down", "mute"].contains(key) {
                 (code, obj) = (200, bridge.remoteAdjustVolume(key))
             } else {
                 (code, obj) = (200, bridge.remoteKey(key, phase: phase))
