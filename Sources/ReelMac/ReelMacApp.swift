@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.dockTile.display()
     }
 
-    /// 右键 Dock 图标：明确列出窗口数量和每个窗口是谁（点击可切到对应窗口）。
+    /// 右键 Dock 图标：隐藏系统自动窗口列表，自己统一显示「窗口数量 + 每个窗口标题」。
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let windows = windowList(sender)
         let menu = NSMenu()
@@ -122,7 +122,7 @@ struct ReelMacApp: App {
     @StateObject private var updater = UpdateManager.shared
 
     var body: some Scene {
-        WindowGroup("幕客 · ReelMac", id: "main") {
+        Window("幕客 · ReelMac", id: "main") {
             RootView(state: state)
                 .frame(minWidth: 980, minHeight: 640)
                 .onAppear {

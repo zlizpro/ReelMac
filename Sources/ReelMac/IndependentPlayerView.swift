@@ -75,6 +75,7 @@ struct IndependentPlayerView: View {
     private func configure(_ w: NSWindow) {
         w.styleMask.insert(.resizable)
         w.minSize = NSSize(width: 320, height: 240)
+        w.isExcludedFromWindowsMenu = true
         updateWindowTitle()
         applyWindowLevel()
         DispatchQueue.main.async {

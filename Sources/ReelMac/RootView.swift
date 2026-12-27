@@ -8,6 +8,7 @@ public struct RootView: View {
     @State private var hoveringSidebarToggle = false
     @State private var showDiagnostics = false
     @State private var searchFocusRequest = 0
+    @State private var hostWindow: NSWindow?
 
     public init(state: AppState) {
         self.state = state
@@ -30,6 +31,12 @@ public struct RootView: View {
             }
         }
         return "幕客 · ReelMac · \(state.activeTab.rawValue)"
+    }
+
+    private func refreshMainWindowTitle() {
+        guard let w = hostWindow else { return }
+        let want = mainWindowTitle
+        if w.title != want { w.title = want }
     }
 
     private var pageTitle: String {
@@ -59,9 +66,14 @@ public struct RootView: View {
         .background(Color.rmCanvas)
         .background(WindowAccessor { w in
             guard let w else { return }
+            w.isExcludedFromWindowsMenu = true
+            if hostWindow !== w { hostWindow = w }
             let want = mainWindowTitle
             if w.title != want { w.title = want }
         })
+        .onChange(of: state.path) { _ in refreshMainWindowTitle() }
+        .onChange(of: state.activeTab) { _ in refreshMainWindowTitle() }
+        .onChange(of: state.detail?.title) { _ in refreshMainWindowTitle() }
         .preferredColorScheme(state.isDark ? .dark : .light)
         .overlay(alignment: .bottom) { toastOverlay }
         .overlay {
