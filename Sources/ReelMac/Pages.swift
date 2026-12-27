@@ -266,6 +266,13 @@ public struct HomeShelfView: View {
         }
         .background(Color.rmCanvas)
         .task {
+            if let cached = PageCache.read(CachedHomeBoards.self, key: "home:boards") {
+                hotItems = cached.hot
+                newItems = cached.fresh
+                upcomingItems = cached.upcoming
+                xifanItems = cached.xifan
+                hemaItems = cached.hema
+            }
             continueItems = state.home?.continueItems ?? []
             await loadBoards()
         }
@@ -439,6 +446,12 @@ public struct HomeShelfView: View {
         upcomingItems = upcoming
         xifanItems = xf?.items ?? []
         hemaItems = hm?.items ?? []
+        if !hot.isEmpty || !fresh.isEmpty || !upcoming.isEmpty || !(xf?.items ?? []).isEmpty || !(hm?.items ?? []).isEmpty {
+            PageCache.write(CachedHomeBoards(hot: hot, fresh: fresh, upcoming: upcoming,
+                                             xifan: xf?.items ?? [], hema: hm?.items ?? [],
+                                             savedAt: Date().timeIntervalSince1970),
+                            key: "home:boards")
+        }
     }
 }
 
@@ -450,6 +463,12 @@ public struct RankView: View {
     @State private var selectedType = "all"
     @State private var items: [Series] = []
     @State private var loading = false
+    @State private var loadingMore = false
+    @State private var nextOffset: Int?
+    @State private var more = false
+    @State private var session = ""
+    @State private var didLoadMore = false
+    @State private var requestToken = 0
 
     private let boards: [(id: String, label: String)] = [
         ("ranklist_hot_sc", "推荐榜"),
@@ -517,7 +536,23 @@ public struct RankView: View {
                     LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { idx, s in
                             PosterCard(state: state, series: s, rank: idx + 1)
+                                .onAppear {
+                                    if idx >= items.count - 4 && more && !loading && !loadingMore {
+                                        Task { await loadMore() }
+                                    }
+                                }
                         }
+                    }
+                    if loadingMore {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 6)
+                    } else if more {
+                        Button("加载更多") { Task { await loadMore() } }
+                            .buttonStyle(RMGhostButtonStyle())
+                            .frame(maxWidth: .infinity).padding(.top, 6)
+                    } else if !items.isEmpty {
+                        Text("已显示全部 \(items.count) 部")
+                            .font(.system(size: 11)).foregroundStyle(Color.rmMuted)
+                            .frame(maxWidth: .infinity).padding(.top, 6)
                     }
                 }
             }
@@ -528,29 +563,100 @@ public struct RankView: View {
     }
 
     private func load() async {
-        loading = true
-        defer { loading = false }
-        let c = state.catalog
+        requestToken += 1
+        let token = requestToken
+        loadingMore = false
+        didLoadMore = false
         let board = selectedBoard
         let type = selectedType
+        let key = "rank:\(board):\(type)"
+        let cached = PageCache.read(CachedItemPage.self, key: key)
+        let cachedCount = cached?.items.count ?? 0
+        if let cached, !cached.items.isEmpty {
+            items = cached.items
+            nextOffset = cached.next
+            more = cached.more ?? false
+            session = cached.session ?? ""
+            loading = false
+        } else {
+            items = []
+            nextOffset = nil
+            more = false
+            session = ""
+            loading = true
+        }
+        let c = state.catalog
         let page = await Task.detached { () -> ItemPage? in
             if type == "all" {
                 return try? c.rank(board: board, offset: 0)
             }
             return try? c.categoryList(type: type, board: board, offset: 0)
         }.value
-        items = page?.items ?? []
+        guard token == requestToken else { return }
+        loading = false
+        guard let page else { return }
+        if didLoadMore || cachedCount > page.items.count {
+            // 保留已翻页加载的后续页，只补充首页新增项；避免缓存里的完整榜单被第一页覆盖
+            var seen = Set(items.map(\.id))
+            for s in page.items where !seen.contains(s.id) {
+                items.append(s)
+                seen.insert(s.id)
+            }
+        } else {
+            items = page.items
+            nextOffset = page.next
+            more = page.more ?? false
+            session = page.session ?? ""
+        }
+        PageCache.write(CachedItemPage(items: items, next: nextOffset, more: more,
+                                       session: session, savedAt: Date().timeIntervalSince1970),
+                        key: key)
+    }
+
+    private func loadMore() async {
+        guard !loading, !loadingMore, more, let next = nextOffset, !items.isEmpty else { return }
+        loadingMore = true
+        let token = requestToken
+        let board = selectedBoard
+        let type = selectedType
+        let sess = session
+        let key = "rank:\(board):\(type)"
+        let c = state.catalog
+        let page = await Task.detached { () -> ItemPage? in
+            if type == "all" {
+                return try? c.rank(board: board, offset: next, session: sess)
+            }
+            return try? c.categoryList(type: type, board: board, offset: next, session: sess)
+        }.value
+        guard token == requestToken else { return }
+        loadingMore = false
+        guard let page, !page.items.isEmpty else {
+            more = false
+            return
+        }
+        didLoadMore = true
+        var seen = Set(items.map(\.id))
+        for s in page.items where !seen.contains(s.id) {
+            items.append(s)
+            seen.insert(s.id)
+        }
+        nextOffset = page.next
+        more = page.more ?? false
+        session = page.session ?? sess
+        PageCache.write(CachedItemPage(items: items, next: nextOffset, more: more,
+                                       session: session, savedAt: Date().timeIntervalSince1970),
+                        key: key)
     }
 }
 
 // MARK: - 分类
 
-struct CategoryOptionModel: Identifiable {
+struct CategoryOptionModel: Identifiable, Codable {
     let id: String
     let label: String
 }
 
-struct CategoryGroupModel: Identifiable {
+struct CategoryGroupModel: Identifiable, Codable {
     let id: String
     let name: String
     let items: [CategoryOptionModel]
@@ -564,6 +670,12 @@ public struct CategoryView: View {
     @State private var items: [Series] = []
     @State private var loadingOptions = true
     @State private var loadingItems = false
+    @State private var loadingMore = false
+    @State private var nextOffset: Int?
+    @State private var more = false
+    @State private var session = ""
+    @State private var didLoadMore = false
+    @State private var itemsToken = 0
     @State private var loadError: String?
 
     public var body: some View {
@@ -609,7 +721,7 @@ public struct CategoryView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rmBorder, lineWidth: 1))
 
                     HStack(spacing: 6) {
-                        Text("共 \(items.count) 部 · 已选条件：")
+                        Text(more ? "已加载 \(items.count) 部 · 已选条件：" : "共 \(items.count) 部 · 已选条件：")
                         Text(selectedSummary).foregroundStyle(Color.rmText)
                         Spacer()
                     }
@@ -624,9 +736,25 @@ public struct CategoryView: View {
                             .foregroundStyle(Color.rmSecondary).padding(.vertical, 30)
                     } else {
                         LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
-                            ForEach(items) { s in
+                            ForEach(Array(items.enumerated()), id: \.element.id) { idx, s in
                                 PosterCard(state: state, series: s)
+                                    .onAppear {
+                                        if idx >= items.count - 4 && more && !loadingItems && !loadingMore {
+                                            Task { await loadMore() }
+                                        }
+                                    }
                             }
+                        }
+                        if loadingMore {
+                            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 6)
+                        } else if more {
+                            Button("加载更多") { Task { await loadMore() } }
+                                .buttonStyle(RMGhostButtonStyle())
+                                .frame(maxWidth: .infinity).padding(.top, 6)
+                        } else {
+                            Text("已显示全部 \(items.count) 部")
+                                .font(.system(size: 11)).foregroundStyle(Color.rmMuted)
+                                .frame(maxWidth: .infinity).padding(.top, 6)
                         }
                     }
                 }
@@ -658,17 +786,33 @@ public struct CategoryView: View {
         .buttonStyle(.plain)
     }
 
+    private func itemsKey(board: String, sel: [String: String]) -> String {
+        let joined = sel.keys.sorted().map { "\($0)=\(sel[$0] ?? "")" }.joined(separator: "&")
+        return "category:all:\(board):\(joined)"
+    }
+
     private func loadOptions() async {
-        loadingOptions = true
-        defer { loadingOptions = false }
         let c = state.catalog
+        let optionsKey = "category:options:all"
+        var hadCached = false
+        if let cached = PageCache.read(CachedCategoryOptions.self, key: optionsKey), !cached.groups.isEmpty {
+            hadCached = true
+            boardID = cached.boardID
+            groups = cached.groups
+            loadingOptions = false
+            await loadItems()
+            if PageCache.isFresh(cached.savedAt, maxAge: 6 * 3600) { return }
+        } else {
+            loadingOptions = true
+            groups = []
+        }
         do {
             let res = try await Task.detached { try c.raw("category.options", params: ["type": "all"]) }.value
             let boards = (res["boards"] as? [[String: Any]]) ?? []
             let first = boards.first
-            boardID = (first?["id"] as? String) ?? (first?["board"] as? String) ?? ""
+            let newBoard = (first?["id"] as? String) ?? (first?["board"] as? String) ?? ""
             let rawGroups = (first?["groups"] as? [[String: Any]]) ?? []
-            groups = rawGroups.compactMap { g in
+            let newGroups = rawGroups.compactMap { g -> CategoryGroupModel? in
                 let name = (g["name"] as? String) ?? (g["label"] as? String) ?? ""
                 guard !name.isEmpty else { return nil }
                 let opts = (g["items"] as? [[String: Any]] ?? []).compactMap { o -> CategoryOptionModel? in
@@ -679,22 +823,100 @@ public struct CategoryView: View {
                 }
                 return CategoryGroupModel(id: name, name: name, items: opts)
             }
-            await loadItems()
+            guard !newGroups.isEmpty else { throw NSError(domain: "category", code: 1,
+                                                          userInfo: [NSLocalizedDescriptionKey: "筛选项为空"]) }
+            let boardChanged = newBoard != boardID
+            boardID = newBoard
+            groups = newGroups
+            loadingOptions = false
+            PageCache.write(CachedCategoryOptions(boardID: newBoard, groups: newGroups,
+                                                  savedAt: Date().timeIntervalSince1970),
+                            key: optionsKey)
+            if !hadCached || boardChanged { await loadItems() }
         } catch {
-            loadError = "分类筛选项加载失败：\(error.localizedDescription)"
+            loadingOptions = false
+            if !hadCached { loadError = "分类筛选项加载失败：\(error.localizedDescription)" }
         }
     }
 
     private func loadItems() async {
-        loadingItems = true
-        defer { loadingItems = false }
-        let c = state.catalog
+        itemsToken += 1
+        let token = itemsToken
+        loadingMore = false
+        didLoadMore = false
         let board = boardID
         let sel = selected
+        let key = itemsKey(board: board, sel: sel)
+        let cached = PageCache.read(CachedItemPage.self, key: key)
+        let cachedCount = cached?.items.count ?? 0
+        if let cached, !cached.items.isEmpty {
+            items = cached.items
+            nextOffset = cached.next
+            more = cached.more ?? false
+            session = cached.session ?? ""
+            loadingItems = false
+            if PageCache.isFresh(cached.savedAt, maxAge: 30 * 60) { return }
+        } else {
+            items = []
+            nextOffset = nil
+            more = false
+            session = ""
+            loadingItems = true
+        }
+        let c = state.catalog
         let page = await Task.detached { () -> ItemPage? in
             try? c.categoryList(type: "all", board: board, selected: sel, offset: 0)
         }.value
-        items = page?.items ?? []
+        guard token == itemsToken else { return }
+        loadingItems = false
+        guard let page else { return }
+        if didLoadMore || cachedCount > page.items.count {
+            var seen = Set(items.map(\.id))
+            for s in page.items where !seen.contains(s.id) {
+                items.append(s)
+                seen.insert(s.id)
+            }
+        } else {
+            items = page.items
+            nextOffset = page.next
+            more = page.more ?? false
+            session = page.session ?? ""
+        }
+        PageCache.write(CachedItemPage(items: items, next: nextOffset, more: more,
+                                       session: session, savedAt: Date().timeIntervalSince1970),
+                        key: key)
+    }
+
+    private func loadMore() async {
+        guard !loadingItems, !loadingMore, more, let next = nextOffset, !items.isEmpty else { return }
+        loadingMore = true
+        let token = itemsToken
+        let board = boardID
+        let sel = selected
+        let sess = session
+        let key = itemsKey(board: board, sel: sel)
+        let c = state.catalog
+        let page = await Task.detached { () -> ItemPage? in
+            try? c.categoryList(type: "all", board: board, selected: sel, offset: next, session: sess)
+        }.value
+        guard token == itemsToken else { return }
+        loadingMore = false
+        guard let page, !page.items.isEmpty else {
+            more = false
+            return
+        }
+        didLoadMore = true
+        var seen = Set(items.map(\.id))
+        for s in page.items where !seen.contains(s.id) {
+            items.append(s)
+            seen.insert(s.id)
+        }
+        nextOffset = page.next
+        more = page.more ?? false
+        session = page.session ?? sess
+        PageCache.write(CachedItemPage(items: items, next: nextOffset, more: more,
+                                       session: session, savedAt: Date().timeIntervalSince1970),
+                        key: key)
     }
 }
 

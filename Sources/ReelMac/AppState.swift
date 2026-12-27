@@ -155,6 +155,10 @@ public final class AppState: ObservableObject {
            let cachedRank = try? JSONDecoder().decode(ItemPage.self, from: data) {
             rankItems = cachedRank.items
         }
+        if let cachedRes = PageCache.read(CachedReservations.self, key: "reservations") {
+            onlineReservations = cachedRes.online
+            upcomingReservations = cachedRes.upcoming
+        }
         engine.setRate(prefs.playbackSpeed)
 
         engine.fallbackGearProvider = { [weak self] side in
@@ -348,6 +352,9 @@ public final class AppState: ObservableObject {
                     self.store.replaceCloudHistory(hist)
                     self.onlineReservations = onlineRes
                     self.upcomingReservations = upcomingRes
+                    PageCache.write(CachedReservations(online: onlineRes, upcoming: upcomingRes,
+                                                       savedAt: Date().timeIntervalSince1970),
+                                    key: "reservations")
                 } else {
                     self.onlineReservations = []
                     self.upcomingReservations = []
@@ -386,6 +393,9 @@ public final class AppState: ObservableObject {
             await MainActor.run {
                 self?.onlineReservations = on
                 self?.upcomingReservations = off
+                PageCache.write(CachedReservations(online: on, upcoming: off,
+                                                   savedAt: Date().timeIntervalSince1970),
+                                key: "reservations")
             }
         }
     }
@@ -404,6 +414,9 @@ public final class AppState: ObservableObject {
                 await MainActor.run {
                     self?.onlineReservations = on
                     self?.upcomingReservations = off
+                    PageCache.write(CachedReservations(online: on, upcoming: off,
+                                                       savedAt: Date().timeIntervalSince1970),
+                                    key: "reservations")
                     self?.showNotice(add ? "已预约" : "已取消预约")
                 }
             } catch {
