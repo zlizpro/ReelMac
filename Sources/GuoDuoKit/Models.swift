@@ -287,6 +287,13 @@ public struct SearchResponse: Codable, Sendable {
     public var page: Int?
     public var total: Int?
     public var more: Bool?
+
+    public init(items: [Series], page: Int? = nil, total: Int? = nil, more: Bool? = nil) {
+        self.items = items
+        self.page = page
+        self.total = total
+        self.more = more
+    }
 }
 
 // MARK: - 登录

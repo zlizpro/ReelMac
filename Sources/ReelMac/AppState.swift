@@ -71,6 +71,9 @@ public final class AppState: ObservableObject {
     @Published public var comments: [CommentItem] = []
     @Published public var searchQuery = ""
     @Published public var searchResults: [Series] = []
+    @Published public var searchMore = false
+    @Published public var searchLoading = false
+    @Published public var searchLoadingMore = false
     @Published public var themeMode: ThemeMode = .dark
     @Published public var errorMessage: String?
     @Published public var notice: String?
@@ -121,6 +124,14 @@ public final class AppState: ObservableObject {
     private var lastProgressEpisodeKey = ""
     private var openSeriesToken = 0
     private var playRequestToken = 0
+    private var searchToken = 0
+    private var searchActiveQuery = ""
+    private var searchCorePage = 1
+    private var searchXifanPage = 1
+    private var searchHemaPage = 1
+    private var searchCoreMore = false
+    private var searchXifanMore = false
+    private var searchHemaMore = false
     private let homeCacheURL: URL
     private let rankCacheURL: URL
 
@@ -1003,28 +1014,151 @@ public final class AppState: ObservableObject {
         }
     }
 
+    private struct SearchFetch {
+        var core: SearchResponse?
+        var coreError: String?
+        var xifan: OtherSources.OtherPage?
+        var hema: OtherSources.OtherPage?
+        var corePage: Int
+        var xifanPage: Int
+        var hemaPage: Int
+    }
+
+    private func fetchSearchPage(query: String, corePage: Int, xifanPage: Int, hemaPage: Int) async -> SearchFetch {
+        let c = catalog
+        return await Task.detached {
+            let xTask = Task { () -> OtherSources.OtherPage? in
+                guard xifanPage > 0 else { return nil }
+                return try? await OtherSources.shared.search(source: OtherSourceKind.xifan.rawValue,
+                                                             keyword: query, page: xifanPage)
+            }
+            let hTask = Task { () -> OtherSources.OtherPage? in
+                guard hemaPage > 0 else { return nil }
+                return try? await OtherSources.shared.search(source: OtherSourceKind.hema.rawValue,
+                                                             keyword: query, page: hemaPage)
+            }
+            var coreRes: SearchResponse?
+            var coreErr: String?
+            if corePage > 0 {
+                do {
+                    coreRes = try c.searchWithFallback(q: query, page: corePage)
+                } catch {
+                    coreErr = error.localizedDescription
+                    if corePage == 1 {
+                        let sg = (try? c.suggest(q: query).series) ?? []
+                        if !sg.isEmpty {
+                            coreRes = SearchResponse(items: sg, page: 1, total: sg.count, more: false)
+                        }
+                    }
+                }
+            }
+            let x = await xTask.value
+            let h = await hTask.value
+            return SearchFetch(core: coreRes, coreError: coreErr, xifan: x, hema: h,
+                               corePage: corePage, xifanPage: xifanPage, hemaPage: hemaPage)
+        }.value
+    }
+
+    private func mergeSearchItems(existing: [Series], incoming: [Series]) -> [Series] {
+        var seen = Set(existing.map(\.id))
+        var out = existing
+        for s in incoming where !seen.contains(s.id) {
+            out.append(s)
+            seen.insert(s.id)
+        }
+        return out
+    }
+
     public func runSearch(_ q: String) {
         searchQuery = q
-        guard !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { searchResults = []; return }
+        searchToken += 1
+        let token = searchToken
+        searchLoadingMore = false
+        searchMore = false
         let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        let c = catalog
+        searchActiveQuery = query
+        guard !query.isEmpty else {
+            searchResults = []
+            searchLoading = false
+            return
+        }
+        searchLoading = true
+        searchCorePage = 1
+        searchXifanPage = 1
+        searchHemaPage = 1
+        searchCoreMore = false
+        searchXifanMore = false
+        searchHemaMore = false
         Task.detached { [weak self] in
             guard let self else { return }
-            var coreItems: [Series] = []
-            var coreError: String?
-            do {
-                coreItems = try c.searchWithFallback(q: query).items
-            } catch {
-                coreError = error.localizedDescription
-                coreItems = (try? c.suggest(q: query).series) ?? []
-            }
-            let other = await OtherSources.shared.searchOtherSources(keyword: query, page: 1)
+            let res = await self.fetchSearchPage(query: query, corePage: 1, xifanPage: 1, hemaPage: 1)
+            let coreItems = res.core?.items ?? []
+            let other = (res.xifan?.items ?? []) + (res.hema?.items ?? [])
             let combined = coreItems + other.filter { o in !coreItems.contains(where: { $0.id == o.id }) }
+            let coreError = res.coreError
             await MainActor.run {
+                guard token == self.searchToken else { return }
                 self.searchResults = combined
+                self.searchLoading = false
+                self.searchCorePage = 1; self.searchXifanPage = 1; self.searchHemaPage = 1
+                self.searchCoreMore = res.core?.more ?? false
+                self.searchXifanMore = res.xifan?.hasMore ?? false
+                self.searchHemaMore = res.hema?.hasMore ?? false
+                self.searchMore = self.searchCoreMore || self.searchXifanMore || self.searchHemaMore
                 if coreItems.isEmpty && !other.isEmpty { self.errorMessage = nil }
                 else if let coreError, combined.isEmpty { self.errorMessage = coreError }
                 else { self.errorMessage = nil }
+            }
+        }
+    }
+
+    public func loadMoreSearch() {
+        guard !searchLoading, !searchLoadingMore, searchMore else { return }
+        let query = searchActiveQuery
+        guard !query.isEmpty else { return }
+        let token = searchToken
+        let coreMore = searchCoreMore
+        let xMore = searchXifanMore
+        let hMore = searchHemaMore
+        let corePage = coreMore ? searchCorePage + 1 : 0
+        let xPage = xMore ? searchXifanPage + 1 : 0
+        let hPage = hMore ? searchHemaPage + 1 : 0
+        guard corePage > 0 || xPage > 0 || hPage > 0 else {
+            searchMore = false
+            return
+        }
+        searchLoadingMore = true
+        Task.detached { [weak self] in
+            guard let self else { return }
+            let res = await self.fetchSearchPage(query: query, corePage: corePage, xifanPage: xPage, hemaPage: hPage)
+            await MainActor.run {
+                guard token == self.searchToken else { return }
+                if corePage > 0, let core = res.core {
+                    self.searchCorePage = corePage
+                    self.searchCoreMore = core.more ?? false
+                } else if corePage > 0 {
+                    self.searchCoreMore = false
+                }
+                if xPage > 0 {
+                    if let x = res.xifan {
+                        self.searchXifanPage = xPage
+                        self.searchXifanMore = x.hasMore
+                    } else {
+                        self.searchXifanMore = false
+                    }
+                }
+                if hPage > 0 {
+                    if let h = res.hema {
+                        self.searchHemaPage = hPage
+                        self.searchHemaMore = h.hasMore
+                    } else {
+                        self.searchHemaMore = false
+                    }
+                }
+                let incoming = (res.core?.items ?? []) + (res.xifan?.items ?? []) + (res.hema?.items ?? [])
+                self.searchResults = self.mergeSearchItems(existing: self.searchResults, incoming: incoming)
+                self.searchLoadingMore = false
+                self.searchMore = self.searchCoreMore || self.searchXifanMore || self.searchHemaMore
             }
         }
     }

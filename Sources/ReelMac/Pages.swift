@@ -549,6 +549,9 @@ public struct RankView: View {
                         Button("加载更多") { Task { await loadMore() } }
                             .buttonStyle(RMGhostButtonStyle())
                             .frame(maxWidth: .infinity).padding(.top, 6)
+                            .onAppear {
+                                if more && !loading && !loadingMore { Task { await loadMore() } }
+                            }
                     } else if !items.isEmpty {
                         Text("已显示全部 \(items.count) 部")
                             .font(.system(size: 11)).foregroundStyle(Color.rmMuted)
@@ -751,6 +754,9 @@ public struct CategoryView: View {
                             Button("加载更多") { Task { await loadMore() } }
                                 .buttonStyle(RMGhostButtonStyle())
                                 .frame(maxWidth: .infinity).padding(.top, 6)
+                                .onAppear {
+                                    if more && !loadingItems && !loadingMore { Task { await loadMore() } }
+                                }
                         } else {
                             Text("已显示全部 \(items.count) 部")
                                 .font(.system(size: 11)).foregroundStyle(Color.rmMuted)
@@ -946,14 +952,44 @@ public struct SearchPageView: View {
                         .buttonStyle(RMPrimaryButtonStyle())
                 }
 
-                if state.searchResults.isEmpty {
+                if state.searchLoading && state.searchResults.isEmpty {
+                    ProgressView("搜索中…").frame(maxWidth: .infinity).padding(.vertical, 40)
+                } else if state.searchResults.isEmpty {
                     Text("输入关键词开始搜索，或直接从首页选剧。")
                         .font(.system(size: 12)).foregroundStyle(Color.rmSecondary).padding(.vertical, 36)
                 } else {
-                    LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
-                        ForEach(state.searchResults) { s in
-                            PosterCard(state: state, series: s)
+                    if state.searchLoading {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("搜索中…").font(.system(size: 11)).foregroundStyle(Color.rmSecondary)
                         }
+                    }
+                    LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                        ForEach(Array(state.searchResults.enumerated()), id: \.element.id) { idx, s in
+                            PosterCard(state: state, series: s)
+                                .onAppear {
+                                    if idx >= state.searchResults.count - 3
+                                        && state.searchMore && !state.searchLoading && !state.searchLoadingMore {
+                                        state.loadMoreSearch()
+                                    }
+                                }
+                        }
+                    }
+                    if state.searchLoadingMore {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 6)
+                    } else if state.searchMore {
+                        Button("加载更多（已加载 \(state.searchResults.count) 部）") { state.loadMoreSearch() }
+                            .buttonStyle(RMGhostButtonStyle())
+                            .frame(maxWidth: .infinity).padding(.top, 6)
+                            .onAppear {
+                                if state.searchMore && !state.searchLoading && !state.searchLoadingMore {
+                                    state.loadMoreSearch()
+                                }
+                            }
+                    } else {
+                        Text("已显示全部 \(state.searchResults.count) 部")
+                            .font(.system(size: 11)).foregroundStyle(Color.rmMuted)
+                            .frame(maxWidth: .infinity).padding(.top, 6)
                     }
                 }
             }
