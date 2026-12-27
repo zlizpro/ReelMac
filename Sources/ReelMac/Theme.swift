@@ -181,6 +181,7 @@ final class RMImageLoader {
         if let image {
             let cost = Int(min(image.size.width * image.size.height * 4, 32 * 1024 * 1024))
             cache.setObject(image, forKey: key as NSString, cost: cost)
+            StartupTrace.mark("firstImageLoaded")
         }
         return image
     }
@@ -275,11 +276,15 @@ struct RMHeroBackdrop: View {
             if let cached = RMImageLoader.shared.cached(url: urlString, maxPixel: maxPixel) {
                 image = cached
                 revealed = true
+                StartupTrace.mark("heroImageLoaded")
                 return
             }
             let loaded = await RMImageLoader.shared.load(urlString: urlString, maxPixel: maxPixel)
             if Task.isCancelled { return }
-            if let loaded { image = loaded }
+            if let loaded {
+                image = loaded
+                StartupTrace.mark("heroImageLoaded")
+            }
             withAnimation(.easeOut(duration: 0.25)) { revealed = true }
         }
     }

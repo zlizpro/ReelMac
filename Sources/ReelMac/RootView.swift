@@ -7,6 +7,7 @@ public struct RootView: View {
     @AppStorage("reelmac.sidebarCollapsed") private var sidebarCollapsed = false
     @State private var hoveringSidebarToggle = false
     @State private var showDiagnostics = false
+    @State private var searchFocusRequest = 0
 
     public init(state: AppState) {
         self.state = state
@@ -61,6 +62,14 @@ public struct RootView: View {
                   let phase = note.userInfo?["phase"] as? String else { return }
             handleRemoteKey(key, phase: phase)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .guoduoFocusSearch)) { _ in
+            if state.path.last?.isPlayer == true {
+                state.path = []
+                state.activeTab = .search
+            }
+            searchFocusRequest += 1
+        }
+        .onAppear { StartupTrace.mark("rootAppear") }
         .task { await state.start() }
         .sheet(isPresented: $showDiagnostics) {
             PlaybackDiagnosticsView(state: state)
@@ -265,7 +274,7 @@ public struct RootView: View {
             // 搜索页使用页面内的大搜索框（带搜索按钮）；其余页面用顶栏全局搜索，
             // 同一时间只显示一个搜索入口，避免重复和状态不同步。
             if !(state.path.isEmpty && state.activeTab == .search) {
-                TopSearchField(initialText: state.searchQuery) { query in
+                TopSearchField(initialText: state.searchQuery, focusRequest: searchFocusRequest) { query in
                     state.selectTab(.search)
                     state.runSearch(query)
                 }
@@ -353,7 +362,7 @@ public struct RootView: View {
             case .category:
                 CategoryView(state: state)
             case .search:
-                SearchPageView(state: state)
+                SearchPageView(state: state, focusRequest: searchFocusRequest)
             case .favorites:
                 LibraryPageView(state: state, kind: .favorites)
             case .history:
@@ -405,6 +414,7 @@ public struct RootView: View {
 /// 顶栏搜索框：输入只更新局部状态，不每次按键都发布 AppState，避免焦点丢失/回车失效和整页重绘。
 private struct TopSearchField: View {
     let initialText: String
+    let focusRequest: Int
     let onSubmit: (String) -> Void
     @State private var text = ""
 
@@ -414,7 +424,7 @@ private struct TopSearchField: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Color.rmMuted)
             RMPlainTextField(text: $text, placeholder: "搜索剧名、演员或关键词...",
-                             fontSize: 12) { value in onSubmit(value) }
+                             fontSize: 12, focusRequest: focusRequest) { value in onSubmit(value) }
                 .frame(maxWidth: .infinity)
                 .frame(height: 18)
             Text("⌘F").font(.system(size: 10)).foregroundStyle(Color.rmMuted)

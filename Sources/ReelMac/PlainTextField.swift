@@ -1,11 +1,16 @@
 import AppKit
 import SwiftUI
 
+extension Notification.Name {
+    static let guoduoFocusSearch = Notification.Name("guoduoFocusSearch")
+}
+
 /// 无边框 AppKit 文本框：可靠拦截回车提交（target/action + delegate 双保险），并避免 SwiftUI TextField 在外部状态发布时丢失焦点。
 struct RMPlainTextField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     var fontSize: CGFloat = 12
+    var focusRequest: Int = 0
     let onSubmit: (String) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -40,6 +45,21 @@ struct RMPlainTextField: NSViewRepresentable {
 
     func updateNSView(_ tf: NSTextField, context: Context) {
         context.coordinator.parent = self
+        if focusRequest != context.coordinator.lastFocusRequest {
+            context.coordinator.lastFocusRequest = focusRequest
+            if focusRequest > 0 {
+                let target = tf
+                DispatchQueue.main.async {
+                    if let window = target.window {
+                        window.makeFirstResponder(target)
+                    } else {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                            target.window?.makeFirstResponder(target)
+                        }
+                    }
+                }
+            }
+        }
         // 焦点在输入框里时绝不回写 stringValue：否则快速输入/中文输入法组字时，
         // SwiftUI 重绘触发的 updateNSView 会重置 field editor，导致丢字或候选中断。
         let editing = context.coordinator.isEditing || tf.currentEditor() != nil
@@ -64,6 +84,7 @@ struct RMPlainTextField: NSViewRepresentable {
         var parent: RMPlainTextField
         var latestText: String
         var isEditing = false
+        var lastFocusRequest = 0
         private var lastSubmitAt: TimeInterval = 0
 
         init(_ parent: RMPlainTextField) {

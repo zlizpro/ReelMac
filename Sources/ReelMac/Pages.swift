@@ -210,6 +210,9 @@ public struct HomeShelfView: View {
     @ObservedObject public var state: AppState
     @State private var heroIndex = 0
     @State private var boardsLoading = true
+    @State private var heroHovering = false
+    @State private var heroMaxPixel = 1400
+    @State private var recommendOffset = 0
 
     private var recommendItems: [Series] {
         if !state.homeDeck.shown.isEmpty { return state.homeDeck.shown }
@@ -234,12 +237,15 @@ public struct HomeShelfView: View {
     private var continueItems: [ContinueItem] {
         var out: [ContinueItem] = []
         var seen = Set<String>()
-        let local = state.historyItems.map { e in
-            ContinueItem(seriesId: e.seriesId, title: e.title,
-                         cover: e.cover.isEmpty ? nil : e.cover,
-                         episodeIndex: e.episodeIndex, episodeCount: e.episodeCount,
-                         vid: e.vid.isEmpty ? nil : e.vid,
-                         positionMs: Int64(e.positionMs), time: e.time)
+        let local = state.historyItems.compactMap { e -> ContinueItem? in
+            // 已看完最后一集且进度接近结尾的剧不再出现在“继续观看”
+            if e.episodeCount > 0 && e.episodeIndex >= e.episodeCount
+                && (e.durationMs <= 0 || e.positionMs >= e.durationMs - 15000) { return nil }
+            return ContinueItem(seriesId: e.seriesId, title: e.title,
+                                cover: e.cover.isEmpty ? nil : e.cover,
+                                episodeIndex: e.episodeIndex, episodeCount: e.episodeCount,
+                                vid: e.vid.isEmpty ? nil : e.vid,
+                                positionMs: Int64(e.positionMs), time: e.time)
         }
         for c in local + (state.home?.continueItems ?? []) where !c.seriesId.isEmpty && !seen.contains(c.seriesId) {
             out.append(c); seen.insert(c.seriesId)
@@ -271,24 +277,22 @@ public struct HomeShelfView: View {
                     }
                 }
 
-                cardRow("为你推荐", items: recommendItems,
-                        loading: boardsLoading && recommendItems.isEmpty,
-                        showAll: { state.selectTab(.rank) })
+                recommendGrid
                 cardRow("今日热播", items: hotItems,
                         loading: boardsLoading && hotItems.isEmpty,
-                        showAll: { state.selectTab(.rank) })
+                        showAll: { state.openRank(board: "ranklist_hot_play_sc") })
                 cardRow("新剧上线", items: newItems,
                         loading: boardsLoading && newItems.isEmpty,
-                        showAll: { state.selectTab(.rank) })
+                        showAll: { state.openRank(board: "ranklist_new_rank_sc") })
                 if !xifanItems.isEmpty || boardsLoading {
                     cardRow("西饭 · 都市热播", items: xifanItems,
                             loading: boardsLoading && xifanItems.isEmpty,
-                            showAll: { state.selectTab(.search) })
+                            showAll: { state.openSourceBrowse("xifan") })
                 }
                 if !hemaItems.isEmpty || boardsLoading {
                     cardRow("河马 · 免费短剧", items: hemaItems,
                             loading: boardsLoading && hemaItems.isEmpty,
-                            showAll: { state.selectTab(.search) })
+                            showAll: { state.openSourceBrowse("hema") })
                 }
                 if !upcomingItems.isEmpty || boardsLoading {
                     cardRow("即将上线", items: upcomingItems,
@@ -299,33 +303,100 @@ public struct HomeShelfView: View {
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
         .background(Color.rmCanvas)
+        .onAppear { StartupTrace.mark("homeAppear") }
         .task {
-            await loadBoards()
+            let empty = state.homeDeck.hero.isEmpty && state.homeDeck.hot.isEmpty
+                && state.homeDeck.fresh.isEmpty && state.homeDeck.xifan.isEmpty
+                && state.homeDeck.hema.isEmpty
+            boardsLoading = empty
+            await state.refreshHomeBoardsIfNeeded()
             boardsLoading = false
+            StartupTrace.mark("homeBoardsReady")
         }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 6_000_000_000)
                 if Task.isCancelled { return }
-                guard heroItems.count > 1 else { continue }
+                guard !heroHovering, NSApp.isActive, heroItems.count > 1 else { continue }
                 heroIndex = (heroIndex + 1) % heroItems.count
             }
         }
-        .task(id: heroItems.compactMap { $0.cover }.joined(separator: "|")) {
-            // 预加载 hero 全部轮播封面，切换时不再等图。
+        .task(id: "\(heroMaxPixel)|\(heroItems.compactMap { $0.cover }.joined(separator: "|"))") {
+            // 预加载 hero 全部轮播封面（按窗口宽度换算尺寸），切换时不再等图。
             for url in heroItems.compactMap({ $0.cover }).filter({ !$0.isEmpty }) {
                 if Task.isCancelled { return }
-                _ = await RMImageLoader.shared.load(urlString: url, maxPixel: 1400)
+                _ = await RMImageLoader.shared.load(urlString: url, maxPixel: heroMaxPixel)
             }
         }
+        .onAppear { updateHeroPixel() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { _ in
+            updateHeroPixel()
+        }
         .onDisappear { state.preview.cancel() }
+    }
+
+    private func updateHeroPixel() {
+        let width = NSApp.keyWindow?.contentView?.bounds.width
+            ?? NSScreen.main?.visibleFrame.width ?? 1200
+        let scale = NSScreen.main?.backingScaleFactor ?? 2
+        let px = Int(max(800, min(1800, width * scale)))
+        if px != heroMaxPixel { heroMaxPixel = px }
+    }
+
+    @ViewBuilder
+    private var recommendGrid: some View {
+        let pageItems: [Series] = {
+            let all = recommendItems
+            if all.count <= 12 { return all }
+            let start = recommendOffset % all.count
+            let slice = Array(all.dropFirst(start))
+            let first = Array(slice.prefix(12))
+            if first.count < 12 { return first + Array(all.prefix(12 - first.count)) }
+            return first
+        }()
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("为你推荐").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.rmText)
+                Spacer()
+                if recommendItems.count > 12 {
+                    Button("换一批") {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            recommendOffset = (recommendOffset + 12) % recommendItems.count
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.rmSecondary)
+                    .padding(.trailing, 14)
+                }
+                Button("查看全部") { state.openRank(board: "ranklist_hot_sc") }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.rmSecondary)
+            }
+            if pageItems.isEmpty {
+                if boardsLoading {
+                    RMCardRowSkeleton(count: 6)
+                } else {
+                    RoundedRectangle(cornerRadius: 10).fill(Color.rmSurface)
+                        .frame(height: 120)
+                        .overlay(Text("暂无内容").font(.system(size: 12)).foregroundStyle(Color.rmSecondary))
+                }
+            } else {
+                LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                    ForEach(pageItems) { s in
+                        PosterCard(state: state, series: s)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private var heroSection: some View {
         if let s = currentHero {
             ZStack {
-                RMHeroBackdrop(urlString: s.cover, title: s.title, maxPixel: 1400)
+                RMHeroBackdrop(urlString: s.cover, title: s.title, maxPixel: heroMaxPixel)
                 Color.black.opacity(0.28)
                 LinearGradient(colors: [Color.black.opacity(0.82), Color.black.opacity(0.46), Color.black.opacity(0.12)],
                                startPoint: .leading, endPoint: .trailing)
@@ -418,6 +489,7 @@ public struct HomeShelfView: View {
             .clipped()
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: .black.opacity(0.14), radius: 14, y: 8)
+            .onHover { heroHovering = $0 }
         } else {
             RMHeroSkeleton()
         }
@@ -460,40 +532,12 @@ public struct HomeShelfView: View {
             }
         }
     }
-
-    private func loadBoards() async {
-        let c = state.catalog
-        async let heroTask = Task.detached { Array(((try? c.rank(board: "ranklist_hot_sc").items) ?? []).prefix(5)) }.value
-        async let hotTask = Task.detached { (try? c.rank(board: "ranklist_hot_play_sc").items) ?? [] }.value
-        async let newTask = Task.detached { (try? c.rank(board: "ranklist_new_rank_sc").items) ?? [] }.value
-        async let upcomingTask = Task.detached { (try? c.rank(board: "ranklist_subscribe").items) ?? [] }.value
-        async let xfTask: OtherSources.OtherPage? = try? OtherSources.shared.browse(
-            source: OtherSourceKind.xifan.rawValue, genre: "", page: 1)
-        async let hmTask: OtherSources.OtherPage? = try? OtherSources.shared.browse(
-            source: OtherSourceKind.hema.rawValue, genre: "", page: 1)
-        let hero = await heroTask
-        let hot = await hotTask
-        let fresh = await newTask
-        let upcoming = await upcomingTask
-        let xf = await xfTask
-        let hm = await hmTask
-        var deck = state.homeDeck
-        // 只覆盖成功拿到的区块；失败时保留缓存内容，避免首屏突然变空。
-        if !hero.isEmpty { deck.hero = hero }
-        if !hot.isEmpty { deck.hot = hot }
-        if !fresh.isEmpty { deck.fresh = fresh }
-        if !upcoming.isEmpty { deck.upcoming = upcoming }
-        if let items = xf?.items, !items.isEmpty { deck.xifan = items }
-        if let items = hm?.items, !items.isEmpty { deck.hema = items }
-        state.applyHomeDeck(deck)
-    }
 }
 
 // MARK: - 榜单
 
 public struct RankView: View {
     @ObservedObject public var state: AppState
-    @State private var selectedBoard = "ranklist_hot_sc"
     @State private var selectedType = "all"
     @State private var items: [Series] = []
     @State private var loading = false
@@ -503,6 +547,8 @@ public struct RankView: View {
     @State private var session = ""
     @State private var didLoadMore = false
     @State private var requestToken = 0
+
+    private var selectedBoard: String { state.rankBoard }
 
     private let boards: [(id: String, label: String)] = [
         ("ranklist_hot_sc", "推荐榜"),
@@ -531,7 +577,7 @@ public struct RankView: View {
                     HStack(spacing: 2) {
                         ForEach(boards, id: \.id) { b in
                             Button {
-                                selectedBoard = b.id
+                                state.rankBoard = b.id
                             } label: {
                                 Text(b.label)
                                     .font(.system(size: 13, weight: selectedBoard == b.id ? .semibold : .regular))
@@ -965,7 +1011,9 @@ public struct CategoryView: View {
 /// 搜索页输入条：局部状态保存输入，避免每敲一个字发布 AppState 触发整页重绘/失去焦点。
 private struct SearchBar: View {
     let initialText: String
+    let focusRequest: Int
     let onSubmit: (String) -> Void
+    let onTextChange: (String) -> Void
     @State private var text = ""
 
     var body: some View {
@@ -973,7 +1021,7 @@ private struct SearchBar: View {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Color.rmMuted)
                 RMPlainTextField(text: $text, placeholder: "搜索剧名、演员或关键词…",
-                                 fontSize: 13) { value in onSubmit(value) }
+                                 fontSize: 13, focusRequest: focusRequest) { value in onSubmit(value) }
                     .frame(maxWidth: .infinity)
                     .frame(height: 20)
             }
@@ -988,25 +1036,62 @@ private struct SearchBar: View {
         .onChange(of: initialText) { newValue in
             if newValue != text { text = newValue }
         }
+        .onChange(of: text) { newValue in
+            onTextChange(newValue)
+        }
     }
 }
 
 public struct SearchPageView: View {
     @ObservedObject public var state: AppState
+    public var focusRequest: Int = 0
 
     public var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 16) {
                 pageHeader("搜索", subtitle: "三源合并：红果 · 西饭 · 河马")
-                SearchBar(initialText: state.searchQuery) { query in
-                    state.runSearch(query)
+                SearchBar(initialText: state.searchQuery, focusRequest: focusRequest,
+                          onSubmit: { query in state.runSearch(query) },
+                          onTextChange: { text in state.updateSearchSuggestions(for: text) })
+
+                HStack(spacing: 8) {
+                    Text("来源").font(.system(size: 11)).foregroundStyle(Color.rmMuted)
+                    sourceChip("all", "全部")
+                    sourceChip("xifan", "西饭")
+                    sourceChip("hema", "河马")
+                    Spacer(minLength: 0)
+                }
+
+                if let source = state.searchSourceFilter, !state.searchResults.isEmpty {
+                    Text(source == "xifan" ? "西饭 · 都市热播" : "河马 · 免费短剧")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.rmSecondary)
+                }
+
+                if !state.searchSuggestions.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(state.searchSuggestions, id: \.self) { word in
+                            Button { state.runSearch(word) } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "magnifyingglass")
+                                        .font(.system(size: 11)).foregroundStyle(Color.rmMuted)
+                                    Text(word).font(.system(size: 12)).foregroundStyle(Color.rmText)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 12).padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.rmBorder, lineWidth: 1))
                 }
 
                 if state.searchLoading && state.searchResults.isEmpty {
                     ProgressView("搜索中…").frame(maxWidth: .infinity).padding(.vertical, 40)
                 } else if state.searchResults.isEmpty {
-                    Text("输入关键词开始搜索，或直接从首页选剧。")
-                        .font(.system(size: 12)).foregroundStyle(Color.rmSecondary).padding(.vertical, 36)
+                    discoverySection
                 } else {
                     if state.searchLoading {
                         HStack(spacing: 6) {
@@ -1046,6 +1131,80 @@ public struct SearchPageView: View {
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
         .background(Color.rmCanvas)
+        .task { await state.loadHotKeywordsIfNeeded() }
+    }
+
+    @ViewBuilder
+    private var discoverySection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if state.searchSourceFilter != nil {
+                Text("该来源暂无可展示内容")
+                    .font(.system(size: 12)).foregroundStyle(Color.rmSecondary).padding(.vertical, 30)
+            } else {
+                if !state.recentSearches.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("最近搜索").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.rmText)
+                            Spacer()
+                            Button("清空") { state.clearRecentSearches() }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 11)).foregroundStyle(Color.rmSecondary)
+                        }
+                        FlowLayout(spacing: 8) {
+                            ForEach(state.recentSearches, id: \.self) { word in
+                                keywordChip(word) { state.runSearch(word) }
+                            }
+                        }
+                    }
+                }
+                if !state.hotKeywords.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("热门搜索").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.rmText)
+                        FlowLayout(spacing: 8) {
+                            ForEach(state.hotKeywords.prefix(20), id: \.self) { word in
+                                keywordChip(word) { state.runSearch(word) }
+                            }
+                        }
+                    }
+                }
+                if state.recentSearches.isEmpty && state.hotKeywords.isEmpty {
+                    Text("输入关键词开始搜索，或直接从首页选剧。")
+                        .font(.system(size: 12)).foregroundStyle(Color.rmSecondary).padding(.vertical, 30)
+                }
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func sourceChip(_ id: String, _ label: String) -> some View {
+        let selected: Bool = id == "all" ? state.searchSourceFilter == nil : state.searchSourceFilter == id
+        return Button {
+            if id == "all" {
+                if state.searchSourceFilter != nil { state.clearSourceBrowse() }
+            } else {
+                state.openSourceBrowse(id)
+            }
+        } label: {
+            Text(label)
+                .font(.system(size: 11, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? .white : Color.rmSecondary)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(selected ? Color.rmAccent : Color.rmSurface2, in: Capsule())
+                .overlay(Capsule().stroke(selected ? Color.clear : Color.rmBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func keywordChip(_ word: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(word)
+                .font(.system(size: 11))
+                .foregroundStyle(Color.rmText)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(Color.rmSurface2, in: Capsule())
+                .overlay(Capsule().stroke(Color.rmBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 }
 

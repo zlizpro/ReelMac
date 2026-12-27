@@ -6,13 +6,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var onTerminate: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        StartupTrace.mark("appLaunch")
         NSApp.setActivationPolicy(.regular)
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            // ⌘F：聚焦搜索框（顶栏或搜索页），在玩家页时先回到搜索页。
+            let mods = event.modifierFlags.intersection([.command, .control, .option])
+            if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "f" {
+                NotificationCenter.default.post(name: .guoduoFocusSearch, object: nil)
+                return nil
+            }
             // 正在编辑文本（搜索框/评论框/设置输入框等）时，把按键原样交给输入框，
             // 否则 Return/Space/Esc 会被全局遥控快捷键吞掉，导致回车不能搜索、打不出空格。
             let responder = NSApp.keyWindow?.firstResponder
             if responder is NSTextView || responder is NSTextField { return event }
-            if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if !mods.isEmpty {
                 return event
             }
             let key: String?

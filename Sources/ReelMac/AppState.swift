@@ -71,6 +71,7 @@ public final class AppState: ObservableObject {
 
     @Published public var status: Status = .idle
     @Published public var activeTab: MainTab = .home
+    @Published public var rankBoard = "ranklist_hot_sc"
     @Published public var path: [AppRoute] = []
     @Published public var home: HomeResponse?
     @Published public var homeDeck = HomeDeck()
@@ -86,6 +87,11 @@ public final class AppState: ObservableObject {
     @Published public var searchMore = false
     @Published public var searchLoading = false
     @Published public var searchLoadingMore = false
+    @Published public var searchSourceFilter: String?
+    @Published public var searchSuggestions: [String] = []
+    @Published public var searchSuggestionSeries: [Series] = []
+    @Published public var recentSearches: [String] = []
+    @Published public var hotKeywords: [String] = []
     @Published public var themeMode: ThemeMode = .dark
     @Published public var errorMessage: String?
     @Published public var notice: String?
@@ -144,12 +150,20 @@ public final class AppState: ObservableObject {
     private var searchCoreMore = false
     private var searchXifanMore = false
     private var searchHemaMore = false
+    private var suggestionToken = 0
+    private var sourceBrowsePage = 1
+    private var sourceBrowseMore = false
+    private var hotKeywordsLoadedAt: TimeInterval = 0
+    private var homeBoardsInFlight = false
+    private var lastHomeBoardsRefreshAt: TimeInterval = 0
     private let homeCacheURL: URL
     private let rankCacheURL: URL
     private var homeFeedToken = 0
-    private var warmDetail: (id: String, detail: Detail, seasons: [Season])?
+    private var warmDetails: [String: (detail: Detail, seasons: [Season], at: Date)] = [:]
+    private var warmOrder: [String] = []
 
     public init() {
+        StartupTrace.mark("stateInitStart")
         let support = AppPaths.supportDirectory()
         let dataDir = support.path
         homeCacheURL = support.appendingPathComponent("home_cache.json")
@@ -198,6 +212,16 @@ public final class AppState: ObservableObject {
         if let cachedMe = PageCache.read(CachedMe.self, key: "me") {
             meInfo = cachedMe.me
         }
+        if let recent = PageCache.read(CachedRecentSearches.self, key: "search:recent") {
+            recentSearches = recent.items
+        }
+        if let hot = PageCache.read(CachedHotKeywords.self, key: "search:hot") {
+            hotKeywords = hot.items
+            hotKeywordsLoadedAt = hot.savedAt
+        }
+        lastHomeBoardsRefreshAt = PageCache.read(CachedHomeDeck.self, key: "home:snapshot")?.boardsUpdatedAt
+            ?? PageCache.read(CachedHomeDeck.self, key: "home:snapshot")?.savedAt ?? 0
+        Task.detached(priority: .utility) { PageCache.cleanup() }
         engine.setRate(prefs.playbackSpeed)
 
         engine.fallbackGearProvider = { [weak self] side in
@@ -259,6 +283,7 @@ public final class AppState: ObservableObject {
                 }
             }
         }
+        StartupTrace.mark("stateInitEnd")
     }
 
     public var isDark: Bool {
@@ -317,6 +342,7 @@ public final class AppState: ObservableObject {
             saveHomeCache(home: homeData, rank: rankData)
             saveHomeSnapshot()
             status = .ready
+            StartupTrace.mark("homeLoaded")
             Task { await self.prefetchHomeFeed() }
             warmFirstClick()
         } catch {
@@ -349,6 +375,7 @@ public final class AppState: ObservableObject {
             saveHomeSnapshot()
             Task { await self.prefetchHomeFeed() }
             warmFirstClick()
+            Task { await self.refreshHomeBoardsIfNeeded(force: true) }
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription
@@ -369,20 +396,55 @@ public final class AppState: ObservableObject {
         return out
     }
 
-    public func applyHomeDeck(_ deck: HomeDeck) {
+    public func applyHomeDeck(_ deck: HomeDeck, refreshedAt: TimeInterval = Date().timeIntervalSince1970) {
+        lastHomeBoardsRefreshAt = refreshedAt
         if deck != homeDeck { homeDeck = deck }
         saveHomeSnapshot()
     }
 
     private func saveHomeSnapshot() {
         let deck = homeDeck
+        let boardsAt = lastHomeBoardsRefreshAt
         Task.detached(priority: .utility) {
             PageCache.write(CachedHomeDeck(hero: deck.hero, shown: deck.shown, hot: deck.hot,
                                            fresh: deck.fresh, upcoming: deck.upcoming,
                                            xifan: deck.xifan, hema: deck.hema,
-                                           savedAt: Date().timeIntervalSince1970),
+                                           savedAt: Date().timeIntervalSince1970,
+                                           boardsUpdatedAt: boardsAt),
                             key: "home:snapshot")
         }
+    }
+
+    /// 首页横排数据：5 分钟 TTL + in-flight 防重；手动刷新/过期才重新请求。
+    public func refreshHomeBoardsIfNeeded(force: Bool = false) async {
+        if homeBoardsInFlight { return }
+        let now = Date().timeIntervalSince1970
+        if !force && now - lastHomeBoardsRefreshAt < 300 { return }
+        homeBoardsInFlight = true
+        defer { homeBoardsInFlight = false }
+        let c = catalog
+        async let heroTask = Task.detached { Array(((try? c.rank(board: "ranklist_hot_sc").items) ?? []).prefix(5)) }.value
+        async let hotTask = Task.detached { (try? c.rank(board: "ranklist_hot_play_sc").items) ?? [] }.value
+        async let newTask = Task.detached { (try? c.rank(board: "ranklist_new_rank_sc").items) ?? [] }.value
+        async let upcomingTask = Task.detached { (try? c.rank(board: "ranklist_subscribe").items) ?? [] }.value
+        async let xfTask: OtherSources.OtherPage? = try? OtherSources.shared.browse(
+            source: OtherSourceKind.xifan.rawValue, genre: "", page: 1)
+        async let hmTask: OtherSources.OtherPage? = try? OtherSources.shared.browse(
+            source: OtherSourceKind.hema.rawValue, genre: "", page: 1)
+        let hero = await heroTask
+        let hot = await hotTask
+        let fresh = await newTask
+        let upcoming = await upcomingTask
+        let xf = await xfTask
+        let hm = await hmTask
+        var deck = homeDeck
+        if !hero.isEmpty { deck.hero = hero }
+        if !hot.isEmpty { deck.hot = hot }
+        if !fresh.isEmpty { deck.fresh = fresh }
+        if !upcoming.isEmpty { deck.upcoming = upcoming }
+        if let items = xf?.items, !items.isEmpty { deck.xifan = items }
+        if let items = hm?.items, !items.isEmpty { deck.hema = items }
+        applyHomeDeck(deck, refreshedAt: Date().timeIntervalSince1970)
     }
 
     /// 首页推荐首屏之后后台继续预取，凑够多行缓存；失败/重复自动停止。
@@ -458,7 +520,7 @@ public final class AppState: ObservableObject {
             ?? home?.forYou.items.first?.id
             ?? rankItems.first?.id
         guard let id, !id.isEmpty, !OtherSources.isOther(id) else { return }
-        if warmDetail?.id == id { return }
+        if warmDetailLookup(id) != nil { return }
         let c = catalog
         Task.detached { [weak self] in
             try? await Task.sleep(nanoseconds: 180_000_000)
@@ -468,8 +530,30 @@ public final class AppState: ObservableObject {
                 _ = try? c.play(vid: ep.vid)
             }
             await MainActor.run { [weak self] in
-                self?.warmDetail = (id: id, detail: detail, seasons: seasons)
+                self?.storeWarmDetail(id: id, detail: detail, seasons: seasons)
             }
+        }
+    }
+
+    private func warmDetailLookup(_ id: String) -> (detail: Detail, seasons: [Season])? {
+        guard let entry = warmDetails[id] else { return nil }
+        if Date().timeIntervalSince(entry.at) > 600 {
+            warmDetails[id] = nil
+            warmOrder.removeAll { $0 == id }
+            return nil
+        }
+        warmOrder.removeAll { $0 == id }
+        warmOrder.append(id)
+        return (entry.detail, entry.seasons)
+    }
+
+    private func storeWarmDetail(id: String, detail: Detail, seasons: [Season]) {
+        warmDetails[id] = (detail, seasons, Date())
+        warmOrder.removeAll { $0 == id }
+        warmOrder.append(id)
+        while warmOrder.count > 8 {
+            let old = warmOrder.removeFirst()
+            warmDetails[old] = nil
         }
     }
 
@@ -532,6 +616,7 @@ public final class AppState: ObservableObject {
                 self.favorites = self.store.favorites()
                 self.historyItems = self.store.history()
                 self.syncMenuConfig()
+                StartupTrace.mark("accountLoaded")
             }
         }
     }
@@ -541,7 +626,8 @@ public final class AppState: ObservableObject {
         meInfo = nil
         onlineReservations = []
         upcomingReservations = []
-        warmDetail = nil
+        warmDetails.removeAll()
+        warmOrder.removeAll()
         PageCache.remove(key: "me")
         showNotice("已退出登录")
     }
@@ -902,6 +988,12 @@ public final class AppState: ObservableObject {
         if tab == .history { historyItems = store.history() }
     }
 
+    /// 从首页“查看全部”等入口直达指定榜单。
+    public func openRank(board: String) {
+        rankBoard = board
+        selectTab(.rank)
+    }
+
     public func goBack() {
         if !path.isEmpty { path.removeLast() }
         else if activeTab != .home { activeTab = .home }
@@ -933,8 +1025,7 @@ public final class AppState: ObservableObject {
             return
         }
 
-        if let warm = warmDetail, warm.id == id {
-            warmDetail = nil
+        if let warm = warmDetailLookup(id) {
             detail = warm.detail
             seasons = warm.seasons
             gears = []
@@ -956,6 +1047,7 @@ public final class AppState: ObservableObject {
             guard token == openSeriesToken else { return }
             detail = d
             seasons = ss ?? []
+            storeWarmDetail(id: id, detail: d, seasons: ss ?? [])
             gears = []
             danmaku = []
             comments = []
@@ -1248,12 +1340,128 @@ public final class AppState: ObservableObject {
         return out
     }
 
+    /// 首页“西饭/河马”查看全部：进入搜索页并直接展示该来源的浏览结果。
+    public func openSourceBrowse(_ source: String) {
+        let token = searchToken + 1
+        searchToken = token
+        searchSourceFilter = source
+        searchQuery = ""
+        searchActiveQuery = ""
+        searchResults = []
+        searchLoading = true
+        searchLoadingMore = false
+        searchMore = false
+        searchSuggestions = []
+        searchSuggestionSeries = []
+        sourceBrowsePage = 1
+        sourceBrowseMore = false
+        activeTab = .search
+        path.removeAll()
+        Task.detached { [weak self] in
+            let page = try? await OtherSources.shared.browse(source: source, genre: "", page: 1)
+            await MainActor.run { [weak self] in
+                guard let self, token == self.searchToken else { return }
+                self.searchResults = page?.items ?? []
+                self.sourceBrowseMore = page?.hasMore ?? false
+                self.searchMore = self.sourceBrowseMore
+                self.searchLoading = false
+            }
+        }
+    }
+
+    public func clearSourceBrowse() {
+        searchToken += 1
+        searchSourceFilter = nil
+        sourceBrowseMore = false
+        searchResults = []
+        searchMore = false
+        searchLoading = false
+        searchLoadingMore = false
+        searchQuery = ""
+        searchActiveQuery = ""
+    }
+
+    public func updateSearchSuggestions(for q: String) {
+        suggestionToken += 1
+        let token = suggestionToken
+        let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty {
+            if !searchSuggestions.isEmpty { searchSuggestions = [] }
+            if !searchSuggestionSeries.isEmpty { searchSuggestionSeries = [] }
+            return
+        }
+        let c = catalog
+        Task.detached { [weak self] in
+            try? await Task.sleep(nanoseconds: 280_000_000)
+            guard !Task.isCancelled else { return }
+            let sg = try? c.suggest(q: query)
+            var words = sg?.items ?? []
+            if let series = sg?.series {
+                words.append(contentsOf: series.prefix(4).map(\.title))
+            }
+            var seen = Set<String>()
+            let merged = words.filter { !$0.isEmpty && seen.insert($0).inserted }
+            let top = Array(merged.prefix(8))
+            let series = Array((sg?.series ?? []).prefix(4))
+            await MainActor.run { [weak self] in
+                guard let self, token == self.suggestionToken else { return }
+                self.searchSuggestions = top
+                self.searchSuggestionSeries = series
+            }
+        }
+    }
+
+    private func recordRecentSearch(_ query: String) {
+        var items = recentSearches.filter { $0 != query }
+        items.insert(query, at: 0)
+        if items.count > 12 { items = Array(items.prefix(12)) }
+        recentSearches = items
+        let snapshot = items
+        Task.detached(priority: .utility) {
+            PageCache.write(CachedRecentSearches(items: snapshot, savedAt: Date().timeIntervalSince1970),
+                            key: "search:recent")
+        }
+    }
+
+    public func clearRecentSearches() {
+        recentSearches = []
+        PageCache.remove(key: "search:recent")
+    }
+
+    public func loadHotKeywordsIfNeeded() async {
+        let now = Date().timeIntervalSince1970
+        if !hotKeywords.isEmpty && now - hotKeywordsLoadedAt < 600 { return }
+        let c = catalog
+        let result = await Task.detached { () -> [String] in
+            if let res = try? c.raw("search.hot", params: ["limit": 20]),
+               let items = res["items"] as? [[String: Any]] {
+                let titles = items.compactMap { $0["title"] as? String }.filter { !$0.isEmpty }
+                if !titles.isEmpty { return titles }
+            }
+            if let rank = try? c.rank(board: "ranklist_hot_search_sc", offset: 0).items {
+                return rank.prefix(20).map(\.title).filter { !$0.isEmpty }
+            }
+            return []
+        }.value
+        if !result.isEmpty {
+            hotKeywords = result
+            hotKeywordsLoadedAt = now
+            Task.detached(priority: .utility) {
+                PageCache.write(CachedHotKeywords(items: result, savedAt: now), key: "search:hot")
+            }
+        }
+    }
+
     public func runSearch(_ q: String) {
         searchQuery = q
         searchToken += 1
         let token = searchToken
         searchLoadingMore = false
         searchMore = false
+        searchSourceFilter = nil
+        sourceBrowseMore = false
+        searchSuggestions = []
+        searchSuggestionSeries = []
         let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
         searchActiveQuery = query
         guard !query.isEmpty else {
@@ -1261,6 +1469,7 @@ public final class AppState: ObservableObject {
             searchLoading = false
             return
         }
+        recordRecentSearch(query)
         searchLoading = true
         searchCorePage = 1
         searchXifanPage = 1
@@ -1293,6 +1502,25 @@ public final class AppState: ObservableObject {
 
     public func loadMoreSearch() {
         guard !searchLoading, !searchLoadingMore, searchMore else { return }
+        if let source = searchSourceFilter {
+            guard sourceBrowseMore else { return }
+            searchLoadingMore = true
+            let token = searchToken
+            let nextPage = sourceBrowsePage + 1
+            Task.detached { [weak self] in
+                let page = try? await OtherSources.shared.browse(source: source, genre: "", page: nextPage)
+                await MainActor.run { [weak self] in
+                    guard let self, token == self.searchToken else { return }
+                    self.searchResults = self.mergeSearchItems(existing: self.searchResults,
+                                                               incoming: page?.items ?? [])
+                    self.sourceBrowsePage = nextPage
+                    self.sourceBrowseMore = page?.hasMore ?? false
+                    self.searchLoadingMore = false
+                    self.searchMore = self.sourceBrowseMore
+                }
+            }
+            return
+        }
         let query = searchActiveQuery
         guard !query.isEmpty else { return }
         let token = searchToken

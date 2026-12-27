@@ -41,10 +41,21 @@ struct CachedHomeDeck: Codable {
     var xifan: [Series]
     var hema: [Series]
     var savedAt: TimeInterval
+    var boardsUpdatedAt: TimeInterval?
 }
 
 struct CachedMe: Codable {
     var me: MeInfo
+    var savedAt: TimeInterval
+}
+
+struct CachedRecentSearches: Codable {
+    var items: [String]
+    var savedAt: TimeInterval
+}
+
+struct CachedHotKeywords: Codable {
+    var items: [String]
     var savedAt: TimeInterval
 }
 
@@ -78,6 +89,38 @@ enum PageCache {
         lock.lock()
         defer { lock.unlock() }
         try? FileManager.default.removeItem(at: url)
+    }
+
+    /// 清理过期缓存并按总量上限淘汰最旧文件，避免 page_cache 无限增长。
+    static func cleanup(maxAge: TimeInterval = 14 * 86400, maxBytes: Int = 50 * 1024 * 1024) {
+        lock.lock()
+        defer { lock.unlock() }
+        let fm = FileManager.default
+        let dir = directory
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let urls = (try? fm.contentsOfDirectory(at: dir,
+                                               includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])) ?? []
+        let cutoff = Date().addingTimeInterval(-maxAge)
+        struct Entry { let url: URL; let date: Date; let size: Int }
+        var entries: [Entry] = []
+        for url in urls {
+            guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+                  let date = values.contentModificationDate else { continue }
+            let size = values.fileSize ?? 0
+            if date < cutoff {
+                try? fm.removeItem(at: url)
+            } else {
+                entries.append(Entry(url: url, date: date, size: size))
+            }
+        }
+        var total = entries.reduce(0) { $0 + $1.size }
+        if total > maxBytes {
+            for e in entries.sorted(by: { $0.date < $1.date }) {
+                if total <= maxBytes { break }
+                try? fm.removeItem(at: e.url)
+                total -= e.size
+            }
+        }
     }
 
     static func isFresh(_ savedAt: TimeInterval, maxAge: TimeInterval) -> Bool {
