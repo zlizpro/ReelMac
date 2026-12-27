@@ -982,6 +982,7 @@ public final class AppState: ObservableObject {
     // MARK: - 导航与播放
 
     public func selectTab(_ tab: MainTab) {
+        if path.last?.isPlayer == true { engine.pause() }
         activeTab = tab
         path.removeAll()
         preview.cancel()
@@ -995,6 +996,8 @@ public final class AppState: ObservableObject {
     }
 
     public func goBack() {
+        let leavingPlayer = path.last?.isPlayer == true
+        if leavingPlayer { engine.pause() }
         if !path.isEmpty { path.removeLast() }
         else if activeTab != .home { activeTab = .home }
         if path.isEmpty && activeTab == .history { historyItems = store.history() }
@@ -1074,10 +1077,10 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func playEpisode(_ index: Int, startAtMs: Int64 = 0) {
+    public func playEpisode(_ index: Int, startAtMs: Int64? = nil) {
         guard let detail else { return }
-        let clamped = max(0, min(index, detail.episodes.count - 1))
-        guard clamped < detail.episodes.count else { return }
+        guard index >= 0, index < detail.episodes.count else { return }
+        let clamped = index
         playRequestToken += 1
         let token = playRequestToken
         let ep = detail.episodes[clamped]
@@ -1090,7 +1093,13 @@ public final class AppState: ObservableObject {
         let media = self.media
         let catalog = self.catalog
         let quality = prefs.quality
-        let resume = startAtMs > 0 ? startAtMs : Int64((store.resumePosition(seriesID)?.positionMs ?? 0))
+        // 只有上次观看的正是这一集时才恢复进度，避免点第 10 集却跳到上次第 3 集的时间点。
+        let resume: Int64 = {
+            if let startAtMs { return max(0, startAtMs) }
+            guard let r = store.resumePosition(seriesID), r.episodeIndex == epNo else { return 0 }
+            if epDuration > 0 && r.positionMs >= epDuration * 1000 - 5000 { return 0 }
+            return Int64(max(0, r.positionMs))
+        }()
         Task.detached { [weak self] in
             guard let self else { return }
             if OtherSources.isOther(seriesID) {
@@ -1143,6 +1152,8 @@ public final class AppState: ObservableObject {
                         self.path = [.detail(seriesID), .player(seriesID)]
                         self.syncMenuConfig()
                         self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
+                    } else {
+                        self.errorMessage = "这一集暂无可播放清晰度"
                     }
                 }
             } catch {

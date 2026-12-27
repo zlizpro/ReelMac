@@ -1,4 +1,5 @@
 import AppKit
+import GuoDuoKit
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -15,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NotificationCenter.default.post(name: .guoduoFocusSearch, object: nil)
                 return nil
             }
+            // 播放页自己的键盘监控已接管 Space/Return/Esc 等，避免双重处理或吞键。
+            if PlayerKeyboardState.activeCount > 0 { return event }
             // 正在编辑文本（搜索框/评论框/设置输入框等）时，把按键原样交给输入框，
             // 否则 Return/Space/Esc 会被全局遥控快捷键吞掉，导致回车不能搜索、打不出空格。
             let responder = NSApp.keyWindow?.firstResponder

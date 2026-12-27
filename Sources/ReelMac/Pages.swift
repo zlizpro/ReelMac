@@ -1650,7 +1650,7 @@ public struct SeriesDetailView: View {
                 HStack(spacing: 9) {
                     if !d.episodes.isEmpty {
                         Button {
-                            state.playEpisode(0)
+                            state.playEpisode(0, startAtMs: 0)
                         } label: {
                             Label("播放第 1 集", systemImage: "play.fill")
                         }
@@ -1863,11 +1863,14 @@ public struct PlayerContainerView: View {
                 ambientLevel: state.prefs.ambientLevel,
                 danmakuSettings: state.danmakuSettings,
                 onSelectGear: { state.selectGear($0) },
-                onPrev: { state.playEpisode(state.engine.meta.episodeIndex - 1) },
-                onNext: { state.playEpisode(state.engine.meta.episodeIndex + 1) },
+                onPrev: state.engine.meta.episodeIndex > 0
+                    ? { state.playEpisode(state.engine.meta.episodeIndex - 1) } : nil,
+                onNext: state.engine.meta.episodeIndex + 1 < (state.detail?.episodes.count ?? 0)
+                    ? { state.playEpisode(state.engine.meta.episodeIndex + 1) } : nil,
                 onBack: { state.goBack() },
                 onRevealMenu: { glassShowing = true; state.syncMenuConfig() },
-                onShowDiagnostics: { showDiagnostics = true }
+                onShowDiagnostics: { showDiagnostics = true },
+                onRetry: { state.retryCurrentPlayback() }
             )
 
             GlassMenu(isShowing: $glassShowing, config: $state.menuConfig)
@@ -1885,7 +1888,10 @@ public struct PlayerContainerView: View {
                 .onClockMode { v in state.updatePrefs { $0.clockMode = v } }
                 .onSendComment { state.sendComment($0) }
                 .onShowRemoteQR { state.path.append(.remoteQR) }
-                .onShowDetail { state.path = [.detail(state.detail?.id ?? "")] }
+                .onShowDetail {
+                    state.engine.pause()
+                    state.path = [.detail(state.detail?.id ?? "")]
+                }
 
             VStack(spacing: 8) {
                 if let msg = state.careMessage {

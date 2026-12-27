@@ -404,7 +404,7 @@ public struct RootView: View {
         case "home":
             state.selectTab(.home)
         case "playpause":
-            state.engine.togglePlayPause()
+            if state.path.last?.isPlayer == true { state.engine.togglePlayPause() }
         default:
             break
         }

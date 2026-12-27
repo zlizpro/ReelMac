@@ -63,6 +63,7 @@ public final class PlaybackEngine: ObservableObject {
     private var sourceRetries = 0
     private var lastProgressReport: Double = -1
     private var endObserver: NSObjectProtocol?
+    private var loadToken = 0
 
     public init() {
         player.allowsExternalPlayback = false
@@ -112,25 +113,30 @@ public final class PlaybackEngine: ObservableObject {
     public var avPlayer: AVPlayer { player }
 
     /// 载入指定清晰度并从 startAt 秒开始播放。
+    /// resetRetries 为 false 用于内部失败重试/降档，避免重试次数被清零后无限循环。
     public func load(gear: Gear, startAt: Double = 0, autoPlay: Bool = true,
-                     meta: PlaybackMeta? = nil, gears: [Gear] = []) {
+                     meta: PlaybackMeta? = nil, gears: [Gear] = [], resetRetries: Bool = true) {
         guard let urlString = gear.mainUrl, let url = URL(string: urlString) else {
             fail("清晰度缺少有效播放地址: \(gear.label)")
             return
         }
         retryTask?.cancel()
         clearObservers()
+        loadToken += 1
+        let token = loadToken
         if let meta { self.meta = meta }
         if !gears.isEmpty { availableGears = gears }
         statusVersion += 1
         currentGear = gear
         errorMessage = nil
         state = .loading
-        currentTime = startAt
+        currentTime = max(0, startAt)
         duration = 0
         buffered = 0
-        networkRetries = 0
-        sourceRetries = 0
+        if resetRetries {
+            networkRetries = 0
+            sourceRetries = 0
+        }
         lastProgressReport = -1
 
         let item = AVPlayerItem(url: url)
@@ -142,14 +148,26 @@ public final class PlaybackEngine: ObservableObject {
         attachObservers(to: item)
         installTimeObserver()
 
-        if autoPlay {
-            if startAt > 0 {
-                player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600)) { [weak self] _ in
-                    Task { @MainActor in self?.player.play() }
+        let target = max(0, startAt)
+        if target > 0.05 {
+            player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
+                        toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.loadToken == token else { return }
+                    if autoPlay { self.startPlayback() }
                 }
-            } else {
-                player.play()
             }
+        } else if autoPlay {
+            startPlayback()
+        }
+    }
+
+    private func startPlayback() {
+        guard currentItem != nil else { return }
+        if abs(rate - 1) < 0.001 {
+            player.play()
+        } else {
+            player.rate = rate
         }
     }
 
@@ -174,14 +192,19 @@ public final class PlaybackEngine: ObservableObject {
     public func play() {
         guard currentItem != nil else { return }
         errorMessage = nil
-        if state == .ended { seek(to: 0) }
-        player.play()
+        if state == .ended {
+            seek(to: 0)
+            startPlayback()
+            state = .playing
+            return
+        }
+        startPlayback()
         state = .playing
     }
 
     public func pause() {
         player.pause()
-        if state == .playing || state == .buffering { state = .paused }
+        if state == .playing || state == .buffering || state == .loading { state = .paused }
     }
 
     public func togglePlayPause() {
@@ -194,6 +217,7 @@ public final class PlaybackEngine: ObservableObject {
         let target = min(max(0, seconds), maxTime)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = target
+        lastProgressReport = -1
     }
 
     public func skip(by seconds: Double) {
@@ -238,7 +262,8 @@ public final class PlaybackEngine: ObservableObject {
                 if dur > 0 { self.duration = dur }
                 if let range = item.loadedTimeRanges.last?.timeRangeValue,
                    range.duration.seconds.isFinite {
-                    self.buffered = max(0, min(dur, range.end.seconds))
+                    let end = range.end.seconds
+                    self.buffered = max(0, dur > 0 ? min(dur, end) : end)
                 }
                 if sec - self.lastProgressReport >= 0.5 {
                     self.lastProgressReport = sec
@@ -298,7 +323,7 @@ public final class PlaybackEngine: ObservableObject {
                 guard let self else { return }
                 try? await Task.sleep(nanoseconds: UInt64(Self.retryDelays[min(sourceRetries, Self.retryDelays.count - 1)] * 1e9))
                 guard !Task.isCancelled else { return }
-                self.load(gear: lower, startAt: pos, autoPlay: true)
+                self.load(gear: lower, startAt: pos, autoPlay: true, resetRetries: false)
             }
             return
         }
@@ -313,7 +338,7 @@ public final class PlaybackEngine: ObservableObject {
                 guard let self else { return }
                 try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
                 guard !Task.isCancelled, let gear = self.currentGear else { return }
-                self.load(gear: gear, startAt: self.currentTime, autoPlay: true)
+                self.load(gear: gear, startAt: self.currentTime, autoPlay: true, resetRetries: false)
             }
             return
         }
