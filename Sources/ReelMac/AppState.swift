@@ -998,9 +998,12 @@ public final class AppState: ObservableObject {
         if tab == .history { historyItems = store.history() }
     }
 
-    /// 收回独立播放器：独立窗口收到状态变化后自行关闭，主窗口恢复嵌入播放器。
+    /// 收回独立播放器：主窗口切回内嵌播放器，独立窗口自行关闭，播放不中断。
     public func attachPlayer() {
+        guard isPlayerDetached else { return }
+        let id = playbackDetail?.id ?? detail?.id ?? engine.meta.seriesId
         isPlayerDetached = false
+        if !id.isEmpty { path = [.detail(id), .player(id)] }
     }
 
     /// 把独立播放器窗口提到前台。

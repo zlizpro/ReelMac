@@ -1904,6 +1904,7 @@ public struct PlayerContainerView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var glassShowing = false
     @State private var showDiagnostics = false
+    @State private var showRemoteQR = false
 
     public init(state: AppState, inIndependentWindow: Bool = false) {
         self.state = state
@@ -1970,7 +1971,13 @@ public struct PlayerContainerView: View {
                 .onAmbientLevel { v in state.updatePrefs { $0.ambientLevel = v } }
                 .onClockMode { v in state.updatePrefs { $0.clockMode = v } }
                 .onSendComment { state.sendComment($0) }
-                .onShowRemoteQR { state.path.append(.remoteQR) }
+                .onShowRemoteQR {
+                    if inIndependentWindow {
+                        showRemoteQR = true
+                    } else {
+                        state.path.append(.remoteQR)
+                    }
+                }
                 .onShowDetail {
                     state.engine.pause()
                     state.isPlayerDetached = false
@@ -2012,6 +2019,11 @@ public struct PlayerContainerView: View {
         .onAppear { state.syncMenuConfig() }
         .sheet(isPresented: $showDiagnostics) {
             PlaybackDiagnosticsView(state: state)
+        }
+        .sheet(isPresented: $showRemoteQR) {
+            ScrollView { RemoteQRView(state: state) }
+                .frame(width: 560, height: 620)
+                .background(Color.rmCanvas)
         }
     }
 }

@@ -39,6 +39,11 @@ struct IndependentPlayerView: View {
                 StartupTrace.mark("playerWindowAppear")
                 updateWindowTitle()
             }
+            .onHover { inside in
+                // 鼠标移入独立窗口且 App 已激活时先拿到 key，避免第一下点击只激活窗口、控件“没反应”。
+                guard inside, NSApp.isActive, let window, !window.isKeyWindow else { return }
+                window.makeKey()
+            }
             .onChange(of: state.engine.presentationSize) { _ in
                 adaptWindow(force: false)
             }
@@ -50,6 +55,7 @@ struct IndependentPlayerView: View {
             }
             .onChange(of: state.isPlayerDetached) { detached in
                 if !detached {
+                    focusMainWindow()
                     window?.close()
                 }
             }
@@ -106,6 +112,17 @@ struct IndependentPlayerView: View {
 
     private func applyWindowLevel() {
         window?.level = state.playerWindowAlwaysOnTop ? .floating : .normal
+    }
+
+    private func focusMainWindow() {
+        openWindow(id: "main")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            if let main = NSApp.windows.first(where: { $0.title.contains("幕客 · ReelMac") && !($0 is NSPanel) }) {
+                NSApp.unhide(nil)
+                main.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
     }
 
     private func adaptWindow(force: Bool) {
