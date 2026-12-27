@@ -93,6 +93,8 @@ public final class AppState: ObservableObject {
     @Published public var downloadSettings = DownloadSettings()
     @Published public var coreUpdateStatus: CoreUpdateStatus?
     @Published public var coreUpdateBusy = false
+    @Published public var coreRestartPrompt: CoreUpdateStatus?
+    @Published public var autoRestartCountdown: Int?
 
     public let catalog: CatalogService
     public let media: MediaService
@@ -109,6 +111,10 @@ public final class AppState: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var lastCareTick = Date()
     private var sleepAccumMs: Double = 0
+    private var coreUpdateTimer: Timer?
+    private var autoRestartTask: Task<Void, Never>?
+    private var promptedCoreVersion = ""
+    private var corePollInFlight = false
 
     public init() {
         let dataDir = AppPaths.supportDirectory().path
@@ -193,6 +199,7 @@ public final class AppState: ObservableObject {
         remoteConnected = remote.isRunning
         syncMenuConfig()
         startCareTimer()
+        startCoreUpdatePolling()
         await loadAccount()
         do {
             let catalog = self.catalog
@@ -211,6 +218,10 @@ public final class AppState: ObservableObject {
 
     public func stop() {
         careTimer?.invalidate()
+        coreUpdateTimer?.invalidate()
+        coreUpdateTimer = nil
+        autoRestartTask?.cancel()
+        autoRestartTask = nil
         preview.cancel()
         remote.stop()
         catalog.shutdown()
@@ -428,11 +439,87 @@ public final class AppState: ObservableObject {
 
     // MARK: - Core 热更（绿果宿主式 dylib 热替换 + Ed25519 签名源）
 
+    private func startCoreUpdatePolling() {
+        coreUpdateTimer?.invalidate()
+        pollCoreUpdateStatus()
+        coreUpdateTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pollCoreUpdateStatus() }
+        }
+    }
+
+    private func pollCoreUpdateStatus() {
+        guard !corePollInFlight else { return }
+        corePollInFlight = true
+        let c = catalog
+        Task.detached { [weak self] in
+            let st = try? c.coreUpdateStatus()
+            await MainActor.run {
+                self?.corePollInFlight = false
+                if let st { self?.applyCoreUpdateStatus(st) }
+            }
+        }
+    }
+
+    private func applyCoreUpdateStatus(_ st: CoreUpdateStatus, promptIfReady: Bool = true) {
+        coreUpdateStatus = st
+        guard promptIfReady, st.isRestartReady else { return }
+        let ver = st.readyVersion
+        guard !ver.isEmpty, coreRestartPrompt == nil, promptedCoreVersion != ver else { return }
+        coreRestartPrompt = st
+        startAutoRestartCountdownIfNeeded()
+    }
+
+    private func startAutoRestartCountdownIfNeeded() {
+        autoRestartTask?.cancel()
+        autoRestartTask = nil
+        guard prefs.autoRestartOnCoreUpdate else {
+            autoRestartCountdown = nil
+            return
+        }
+        autoRestartCountdown = 5
+        autoRestartTask = Task { @MainActor [weak self] in
+            for n in stride(from: 4, through: 0, by: -1) {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if Task.isCancelled { return }
+                guard let self, !Task.isCancelled else { return }
+                self.autoRestartCountdown = n
+            }
+            if Task.isCancelled { return }
+            self?.restartForCoreUpdate()
+        }
+    }
+
+    public func restartForCoreUpdate() {
+        autoRestartTask?.cancel()
+        autoRestartTask = nil
+        autoRestartCountdown = nil
+        coreRestartPrompt = nil
+        restartApp()
+    }
+
+    public func snoozeCoreUpdate() {
+        autoRestartTask?.cancel()
+        autoRestartTask = nil
+        if let st = coreRestartPrompt { promptedCoreVersion = st.readyVersion }
+        coreRestartPrompt = nil
+        autoRestartCountdown = nil
+        showNotice("已暂缓重启，可在设置 → 更新中立即重启")
+    }
+
+    public func restartApp() {
+        let path = Bundle.main.bundlePath
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-n", path]
+        try? p.run()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
+    }
+
     public func refreshCoreUpdateStatus() {
         let c = catalog
         Task.detached { [weak self] in
             if let st = try? c.coreUpdateStatus() {
-                await MainActor.run { self?.coreUpdateStatus = st }
+                await MainActor.run { self?.applyCoreUpdateStatus(st, promptIfReady: false) }
             }
         }
     }
@@ -446,10 +533,9 @@ public final class AppState: ObservableObject {
                 let st = try c.coreUpdateCheck(autoDownload: true)
                 await MainActor.run {
                     self?.coreUpdateBusy = false
-                    self?.coreUpdateStatus = st
-                    if st.restartRequired == true {
-                        let v = st.stagedVersion ?? st.latestVersion ?? ""
-                        self?.showNotice("Core 已下载到 \(v)，重启应用后生效")
+                    self?.applyCoreUpdateStatus(st)
+                    if st.isRestartReady {
+                        // 弹窗与自动重启已在 applyCoreUpdateStatus 中触发
                     } else if let err = st.lastError, !err.isEmpty {
                         self?.showNotice("Core 更新检查失败：\(err)")
                     } else {
@@ -471,7 +557,7 @@ public final class AppState: ObservableObject {
             do {
                 let st = try c.coreUpdateChannel(mode: mode, customUrl: customUrl)
                 await MainActor.run {
-                    self?.coreUpdateStatus = st
+                    self?.applyCoreUpdateStatus(st, promptIfReady: false)
                     self?.showNotice("Core 更新渠道：\(st.modeLabel)")
                 }
             } catch {
@@ -481,12 +567,17 @@ public final class AppState: ObservableObject {
     }
 
     public func rollbackCoreUpdate() {
+        autoRestartTask?.cancel()
+        autoRestartTask = nil
+        autoRestartCountdown = nil
+        coreRestartPrompt = nil
+        promptedCoreVersion = ""
         let c = catalog
         Task.detached { [weak self] in
             do {
                 let st = try c.coreUpdateRollback()
                 await MainActor.run {
-                    self?.coreUpdateStatus = st
+                    self?.applyCoreUpdateStatus(st, promptIfReady: false)
                     self?.showNotice("已清除热更 Core，重启应用后恢复内置基线")
                 }
             } catch {
@@ -768,6 +859,11 @@ public final class AppState: ObservableObject {
         prefs = store.prefs
         if prefs.sleepTimerMinutes == 0 { sleepAccumMs = 0 }
         if let mode = ThemeMode(rawValue: prefs.themeMode) { themeMode = mode }
+        if !prefs.autoRestartOnCoreUpdate, autoRestartCountdown != nil {
+            autoRestartTask?.cancel()
+            autoRestartTask = nil
+            autoRestartCountdown = nil
+        }
         syncMenuConfig()
     }
 

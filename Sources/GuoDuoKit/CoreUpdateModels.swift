@@ -27,6 +27,20 @@ public struct CoreUpdateStatus: Codable, Sendable {
         default: return "官方签名源"
         }
     }
+
+    /// 热更已下载、但当前进程仍在使用旧库，需要重启才生效。
+    public var isRestartReady: Bool {
+        let staged = (stagedVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !staged.isEmpty else { return false }
+        if restartRequired == true { return true }
+        return staged != (currentVersion ?? "")
+    }
+
+    public var readyVersion: String {
+        let staged = (stagedVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !staged.isEmpty { return staged }
+        return (latestVersion ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 }
 
 public extension CatalogService {

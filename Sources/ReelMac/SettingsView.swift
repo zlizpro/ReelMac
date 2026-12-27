@@ -373,6 +373,13 @@ public struct SettingsView: View {
                 }
             }
             divider()
+            row("热更就绪自动重启", subtitle: "5 秒倒计时，弹窗可点稍后取消") {
+                Toggle("", isOn: Binding(
+                    get: { state.prefs.autoRestartOnCoreUpdate },
+                    set: { v in state.updatePrefs { $0.autoRestartOnCoreUpdate = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
             row("自动检查更新") {
                 Toggle("", isOn: $updater.autoCheckEnabled)
                     .labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
@@ -420,12 +427,12 @@ public struct SettingsView: View {
                 }
             }
             if let st = state.coreUpdateStatus {
-                if st.restartRequired == true || st.stagedExists == true {
+                if st.isRestartReady {
                     HStack(spacing: 8) {
-                        Text("已就绪 v\(st.stagedVersion ?? st.latestVersion ?? "")，重启应用后生效")
+                        Text("已就绪 v\(st.readyVersion)，重启应用后生效")
                             .font(.system(size: 10)).foregroundStyle(Color.rmAccent)
                         Spacer()
-                        Button("立即重启") { restartApp() }
+                        Button("立即重启") { state.restartApp() }
                             .buttonStyle(RMGhostButtonStyle())
                     }
                     .padding(.top, 2)
@@ -442,14 +449,7 @@ public struct SettingsView: View {
         }
     }
 
-    private func restartApp() {
-        let path = Bundle.main.bundlePath
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        p.arguments = ["-n", path]
-        try? p.run()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
-    }
+    // 重启操作统一走 AppState.restartApp()
 
     private var downloadCard: some View {
         card("下载") {

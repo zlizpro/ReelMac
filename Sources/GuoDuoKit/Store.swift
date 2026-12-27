@@ -115,6 +115,7 @@ public struct AppPreferences: Codable, Sendable {
     public var sleepTimerMinutes: Int = 0          // 定时停止（0 关闭）
     public var usageConsent: Bool = false          // 首次使用须知同意门
     public var gaplessPlayback: Bool = true        // 预加载下一集无缝连播
+    public var autoRestartOnCoreUpdate: Bool = true // Core 热更就绪后 5 秒自动重启
 
     enum CodingKeys: String, CodingKey {
         case quality, autoplayNext, themeMode, homePreview, ambientLevel
@@ -122,7 +123,7 @@ public struct AppPreferences: Codable, Sendable {
         case danmakuLineIndex, danmakuPositionIndex
         case careRemindOn, clockMode, restOn, restStart, restEnd, restWarnSeconds
         case speedLocked, playSpeed, playbackSpeed
-        case sleepTimerMinutes, usageConsent, gaplessPlayback
+        case sleepTimerMinutes, usageConsent, gaplessPlayback, autoRestartOnCoreUpdate
     }
 
     public init() {}
@@ -153,6 +154,7 @@ public struct AppPreferences: Codable, Sendable {
         sleepTimerMinutes = (try? c.decodeIfPresent(Int.self, forKey: .sleepTimerMinutes)) ?? 0
         usageConsent = (try? c.decodeIfPresent(Bool.self, forKey: .usageConsent)) ?? false
         gaplessPlayback = (try? c.decodeIfPresent(Bool.self, forKey: .gaplessPlayback)) ?? true
+        autoRestartOnCoreUpdate = (try? c.decodeIfPresent(Bool.self, forKey: .autoRestartOnCoreUpdate)) ?? true
     }
 }
 

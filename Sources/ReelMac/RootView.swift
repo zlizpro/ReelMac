@@ -51,6 +51,11 @@ public struct RootView: View {
                 RestModeView(state: state)
             }
         }
+        .overlay {
+            if state.prefs.usageConsent && state.coreRestartPrompt != nil {
+                CoreUpdatePromptView(state: state, status: state.coreRestartPrompt!)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .guoduoRemoteKey)) { note in
             guard let key = note.userInfo?["key"] as? String,
                   let phase = note.userInfo?["phase"] as? String else { return }
