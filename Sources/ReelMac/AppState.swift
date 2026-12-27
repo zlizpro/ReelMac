@@ -575,9 +575,10 @@ extension AppState: RemoteControlDelegate {
 
     public func remoteInput(text: String, submit: Bool) -> Bool {
         searchQuery = text
-        activeTab = .discover
-        path.removeAll()
-        if submit { runSearch(text) }
+        // 只在发现页搜索态同步；在详情/播放/其它页时不强行跳转
+        if activeTab == .discover && path.isEmpty {
+            if submit { runSearch(text) }
+        }
         return true
     }
 

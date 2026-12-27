@@ -35,11 +35,11 @@
     </dict>
     <!-- Sparkle 2 自动更新：发布时由 scripts/release.sh 注入正式 SUFeedURL -->
     <key>SUFeedURL</key>
-    <string>https://example.invalid/reelmac/appcast.xml</string>
+    <string>https://zlizpro.github.io/ReelMac/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>U9qw/Rf/SXFZGTv0UP0yaykyZ1Utpq1elxuaF6d0e44=</string>
     <key>SUEnableAutomaticChecks</key>
-    <false/>
+    <true/>
     <key>SUAutomaticallyUpdate</key>
     <false/>
     <key>SUAllowsAutomaticUpdates</key>

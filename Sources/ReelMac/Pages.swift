@@ -406,6 +406,7 @@ public struct SeriesDetailView: View {
     public var focusedCard: FocusState<String?>.Binding
     public let columns: Int
     @State private var showComments = false
+    @State private var commentDraft = ""
 
     public var body: some View {
         ScrollView {
@@ -484,9 +485,9 @@ public struct SeriesDetailView: View {
                                 .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                             }
                             HStack {
-                                TextField(state.isLoggedIn ? "写评论…" : "登录后可发表评论", text: $state.searchQuery)
+                                TextField(state.isLoggedIn ? "写评论…" : "登录后可发表评论", text: $commentDraft)
                                     .textFieldStyle(.roundedBorder).disabled(!state.isLoggedIn)
-                                Button("发送") { state.sendComment(state.searchQuery); state.searchQuery = "" }
+                                Button("发送") { state.sendComment(commentDraft); commentDraft = "" }
                                     .buttonStyle(.borderedProminent)
                                     .disabled(!state.isLoggedIn)
                             }

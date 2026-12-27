@@ -89,6 +89,19 @@ public enum RemoteContentAPI {
                 return (200, ["items": seriesJSON(page.items), "offset": page.next ?? offset + page.items.count,
                               "more": page.more ?? false, "session": page.session ?? ""])
 
+            case "/api/filters":
+                let t = query["type"] ?? "all"
+                let opts = try catalog.raw("category.options", params: ["type": t])
+                var groups: [[String: Any]] = []
+                if let boards = opts["boards"] as? [[String: Any]],
+                   let b0 = boards.first,
+                   let g = b0["groups"] as? [[String: Any]] {
+                    groups = g
+                } else if let g = opts["groups"] as? [[String: Any]] {
+                    groups = g
+                }
+                return (200, ["type": t, "groups": groups])
+
             case "/api/play" where method == "POST":
                 guard let id = validID(body["id"] as? String) else { throw remoteError("剧集编号无效") }
                 let index = max(0, body["index"] as? Int ?? 0)

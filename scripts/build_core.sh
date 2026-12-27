@@ -10,6 +10,7 @@ TARGET="aarch64-apple-darwin"
 if [[ ! -d "$SRC/.git" ]]; then
   git clone -q https://github.com/Amor5207/lvguo-core.git "$SRC"
 fi
+git -C "$SRC" fetch -q --all --tags --force
 git -C "$SRC" checkout -q -f "$REV"
 git -C "$SRC" clean -fdq core/src
 
