@@ -63,6 +63,7 @@ public struct SettingsView: View {
     @State private var restEndMinute: Int = 7 * 60
     @State private var singleLoop = false
     @State private var updateChannel = 0
+    @State private var downloadDirDraft = ""
 
     private let qualityLabels = ["360P", "540P", "720P", "1080P"]
     private let qualityValues = ["360p", "540p", "720p", "1080p"]
@@ -93,6 +94,7 @@ public struct SettingsView: View {
         .onAppear {
             restStartMinute = state.prefs.restStart
             restEndMinute = state.prefs.restEnd
+            downloadDirDraft = state.downloadSettings.downloadDir
         }
     }
 
@@ -381,32 +383,73 @@ public struct SettingsView: View {
     private var downloadCard: some View {
         card("下载") {
             row("保存目录") {
-                Text("~/Downloads/幕客")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color.rmSecondary)
-                    .padding(.horizontal, 8).frame(height: 26)
-                    .frame(maxWidth: 150, alignment: .leading)
-                    .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.rmBorder, lineWidth: 1))
-                Button("打开") { state.showNotice("下载目录将在 Phase 3 接入") }
-                    .buttonStyle(RMGhostButtonStyle())
-            }
-            divider()
-            row("按剧集自动分目录") {
-                Toggle("", isOn: .constant(true))
-                    .labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
-                    .disabled(true)
-            }
-            divider()
-            row("同时下载数 / 单任务线程数") {
                 HStack(spacing: 6) {
-                    Text("2").fieldChip()
-                    Text("4").fieldChip()
+                    TextField("保存目录", text: $downloadDirDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 10))
+                        .frame(width: 150)
+                    Button("保存") {
+                        state.mutateDownloadSettings { $0.downloadDir = downloadDirDraft }
+                        state.showNotice("下载目录已保存")
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                    Button("打开") {
+                        let path = state.downloadSettings.downloadDir
+                        if !path.isEmpty {
+                            try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(URL(fileURLWithPath: path))
+                        }
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
                 }
             }
             divider()
-            row("画质统一", subtitle: "Phase 3 接入 download.* 后启用") {
-                RMSegmented(labels: ["原始", "H.264", "HEVC"], index: .constant(0), disabled: true)
+            row("按剧集自动分目录") {
+                Toggle("", isOn: Binding(
+                    get: { state.downloadSettings.createSeriesSubdir },
+                    set: { v in state.mutateDownloadSettings { $0.createSeriesSubdir = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("同时下载数 / 单任务线程数") {
+                HStack(spacing: 8) {
+                    Picker("", selection: Binding(
+                        get: { state.downloadSettings.maxConcurrent },
+                        set: { v in state.mutateDownloadSettings { $0.maxConcurrent = v } }
+                    )) {
+                        ForEach(1...4, id: \.self) { n in Text("\(n)").tag(n) }
+                    }
+                    .labelsHidden().pickerStyle(.menu).frame(width: 52)
+                    Picker("", selection: Binding(
+                        get: { state.downloadSettings.threadsPerTask },
+                        set: { v in state.mutateDownloadSettings { $0.threadsPerTask = v } }
+                    )) {
+                        ForEach(1...8, id: \.self) { n in Text("\(n)").tag(n) }
+                    }
+                    .labelsHidden().pickerStyle(.menu).frame(width: 52)
+                }
+            }
+            divider()
+            let qLabels = ["480p", "540p", "720p", "1080p"]
+            let qIdx = qLabels.firstIndex(of: state.downloadSettings.preferredQuality.lowercased()) ?? 2
+            row("画质统一", subtitle: "优先清晰度") {
+                RMSegmented(labels: qLabels.map { $0.uppercased() }, index: Binding(
+                    get: { qIdx },
+                    set: { i in
+                        let val = qLabels[max(0, min(i, qLabels.count - 1))]
+                        state.mutateDownloadSettings { $0.preferredQuality = val }
+                    }
+                ))
+            }
+            divider()
+            row("失败自动重试", subtitle: "最多 \(state.downloadSettings.autoRetryCount) 次") {
+                Picker("", selection: Binding(
+                    get: { state.downloadSettings.autoRetryCount },
+                    set: { v in state.mutateDownloadSettings { $0.autoRetryCount = v } }
+                )) {
+                    ForEach(0...5, id: \.self) { n in Text("\(n) 次").tag(n) }
+                }
+                .labelsHidden().pickerStyle(.menu).frame(width: 70)
             }
         }
     }

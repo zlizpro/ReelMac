@@ -332,10 +332,7 @@ public struct RootView: View {
             case .appointments:
                 ReservationsPageView(state: state)
             case .downloads:
-                PlaceholderPageView(state: state, title: "下载",
-                                    subtitle: "离线缓存即将上线",
-                                    detail: "Phase 3 接入 download.* 整剧/批量/断点下载后启用。",
-                                    symbol: "arrow.down.circle")
+                DownloadsPageView(state: state)
             case .settings:
                 SettingsView(state: state)
             }

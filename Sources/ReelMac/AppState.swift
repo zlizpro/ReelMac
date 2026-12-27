@@ -89,6 +89,8 @@ public final class AppState: ObservableObject {
     @Published public var menuConfig = GlassMenu.Configuration()
     @Published public var onlineReservations: [ReservationItem] = []
     @Published public var upcomingReservations: [ReservationItem] = []
+    @Published public var downloadTasks: [DownloadTaskItem] = []
+    @Published public var downloadSettings = DownloadSettings()
 
     public let catalog: CatalogService
     public let media: MediaService
@@ -124,6 +126,8 @@ public final class AppState: ObservableObject {
         )
         favorites = store.favorites()
         historyItems = store.history()
+        downloadSettings = (try? catalog.downloadSettings()) ?? DownloadSettings()
+        downloadTasks = (try? catalog.downloadList()) ?? []
         engine.setRate(prefs.playbackSpeed)
 
         engine.fallbackGearProvider = { [weak self] side in
@@ -315,6 +319,88 @@ public final class AppState: ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: - 离线下载（Phase 3）
+
+    public func refreshDownloads() {
+        let c = catalog
+        Task.detached { [weak self] in
+            let items = (try? c.downloadList()) ?? []
+            await MainActor.run { self?.downloadTasks = items }
+        }
+    }
+
+    public func addDownload(detail: Detail, episodes: [DetailEpisode]) {
+        guard !episodes.isEmpty else { return }
+        let c = catalog
+        let quality = prefs.quality
+        let items: [[String: Any]] = episodes.map { ep in
+            [
+                "seriesId": detail.id,
+                "seriesTitle": detail.title,
+                "cover": detail.cover ?? "",
+                "vid": ep.vid,
+                "episodeIndex": ep.index,
+                "episodeTitle": ep.title ?? "",
+                "definition": quality
+            ]
+        }
+        Task.detached { [weak self] in
+            do {
+                let count = try c.downloadAddBatch(items: items)
+                await MainActor.run {
+                    self?.showNotice(count > 0 ? "已加入下载队列：\(count) 集" : "没有新增下载任务")
+                    self?.refreshDownloads()
+                }
+            } catch {
+                await MainActor.run { self?.showNotice("加入下载失败：\(error.localizedDescription)") }
+            }
+        }
+    }
+
+    public func downloadAction(id: String, action: String) {
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                try c.downloadAction(id: id, action: action,
+                                     removeFile: action == "delete" || action == "cancel")
+                await MainActor.run {
+                    self?.refreshDownloads()
+                    if action == "clear_completed" { self?.showNotice("已清理完成任务") }
+                }
+            } catch {
+                await MainActor.run { self?.showNotice("下载操作失败：\(error.localizedDescription)") }
+            }
+        }
+    }
+
+    public func deleteDownload(id: String) {
+        downloadAction(id: id, action: "delete")
+    }
+
+    public func openDownloadFolder(id: String) {
+        let c = catalog
+        Task.detached { [weak self] in
+            do { try c.downloadOpen(id: id) }
+            catch { await MainActor.run { self?.showNotice("打开失败：\(error.localizedDescription)") } }
+        }
+    }
+
+    public func updateDownloadSettings(_ next: DownloadSettings) {
+        downloadSettings = next
+        let c = catalog
+        Task.detached { [weak self] in
+            if let saved = try? c.downloadSetSettings(next) {
+                await MainActor.run { self?.downloadSettings = saved }
+            }
+        }
+    }
+
+    public func mutateDownloadSettings(_ mutate: (inout DownloadSettings) -> Void) {
+        var next = downloadSettings
+        mutate(&next)
+        updateDownloadSettings(next)
     }
 
     public func toggleFavorite(_ id: String, enabled: Bool? = nil) {
