@@ -22,12 +22,16 @@ public struct GlassMenu: View {
         public var comments: [CommentItem] = []
         public var commentTotal: Int = 0
         public var isLoggedIn: Bool = false
+        public var skipIntroSeconds: Double = 0
+        public var skipOutroSeconds: Double = 0
+        public var videoFitMode: Int = 0
+        public var videoRotation: Int = 0
 
         public init() {}
     }
 
     public enum Sheet: String, Identifiable {
-        case episodes, speed, quality, danmaku, comments, more
+        case episodes, speed, quality, danmaku, comments, skip, more
         public var id: String { rawValue }
 
         public var title: String {
@@ -37,6 +41,7 @@ public struct GlassMenu: View {
             case .quality: return "画质"
             case .danmaku: return "弹幕设置"
             case .comments: return "评论"
+            case .skip: return "跳过片头片尾"
             case .more: return "更多"
             }
         }
@@ -60,6 +65,9 @@ public struct GlassMenu: View {
     public var onSendComment: ((String) -> Void)?
     public var onShowRemoteQR: (() -> Void)?
     public var onShowDetail: (() -> Void)?
+    public var onSkipSettings: ((Double, Double) -> Void)?
+    public var onVideoFitMode: ((Int) -> Void)?
+    public var onVideoRotation: ((Int) -> Void)?
 
     public init(isShowing: Binding<Bool>, config: Binding<Configuration>) {
         self._isShowing = isShowing
@@ -103,6 +111,15 @@ public struct GlassMenu: View {
     }
     public func onShowDetail(_ action: @escaping () -> Void) -> GlassMenu {
         var v = self; v.onShowDetail = action; return v
+    }
+    public func onSkipSettings(_ action: @escaping (Double, Double) -> Void) -> GlassMenu {
+        var v = self; v.onSkipSettings = action; return v
+    }
+    public func onVideoFitMode(_ action: @escaping (Int) -> Void) -> GlassMenu {
+        var v = self; v.onVideoFitMode = action; return v
+    }
+    public func onVideoRotation(_ action: @escaping (Int) -> Void) -> GlassMenu {
+        var v = self; v.onVideoRotation = action; return v
     }
 
     private var items: [(icon: String, label: String, sheet: Sheet?)] {
@@ -221,6 +238,7 @@ public struct GlassMenu: View {
             case .quality: qualityPanel
             case .danmaku: danmakuPanel
             case .comments: commentsPanel
+            case .skip: skipPanel
             case .more: morePanel
             }
         }
@@ -258,7 +276,7 @@ public struct GlassMenu: View {
 
     private var speedPanel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            let speeds: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
+            let speeds: [Float] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0]
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], spacing: 8) {
                 ForEach(speeds, id: \.self) { r in
                     Button {
@@ -275,6 +293,18 @@ public struct GlassMenu: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            HStack(spacing: 8) {
+                Text("微调").font(.caption).foregroundStyle(.secondary)
+                Slider(value: Binding(
+                    get: { Double(config.speed) },
+                    set: { v in
+                        let r = Float((v * 20).rounded() / 20) // 0.05 步进
+                        onSelectSpeed?(r)
+                        poke()
+                    }
+                ), in: 0.25...2.0)
+                Text(String(format: "%.2fx", config.speed)).font(.caption.monospacedDigit()).frame(width: 44, alignment: .trailing)
             }
             Toggle("换集保持倍速", isOn: Binding(
                 get: { config.speedLocked },
@@ -418,6 +448,30 @@ public struct GlassMenu: View {
                     Text(label).tag(idx)
                 }
             }
+            Picker("画面适配", selection: Binding(
+                get: { config.videoFitMode },
+                set: { onVideoFitMode?($0); config.videoFitMode = $0; poke() }
+            )) {
+                Text("适应窗口").tag(0)
+                Text("铺满裁切").tag(1)
+                Text("虚化氛围").tag(2)
+            }
+            Picker("画面旋转", selection: Binding(
+                get: { config.videoRotation },
+                set: { onVideoRotation?($0); config.videoRotation = $0; poke() }
+            )) {
+                Text("0°").tag(0); Text("90°").tag(1); Text("180°").tag(2); Text("270°").tag(3)
+            }
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) { sheet = .skip }
+            } label: {
+                HStack {
+                    Label("跳过片头片尾", systemImage: "forward.end")
+                    Spacer()
+                    Text("片头 \(Int(config.skipIntroSeconds))s · 片尾 \(Int(config.skipOutroSeconds))s")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }.buttonStyle(.plain)
             Divider()
             Button {
                 onShowRemoteQR?()
@@ -433,5 +487,46 @@ public struct GlassMenu: View {
             }.buttonStyle(.plain)
         }
         .font(.subheadline)
+    }
+
+    private var skipPanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("按当前剧集记忆，切换剧集自动复用。")
+                .font(.caption).foregroundStyle(.secondary)
+            skipStepperRow("片头", value: config.skipIntroSeconds) { next in
+                config.skipIntroSeconds = next
+                onSkipSettings?(next, config.skipOutroSeconds)
+            }
+            skipStepperRow("片尾", value: config.skipOutroSeconds) { next in
+                config.skipOutroSeconds = next
+                onSkipSettings?(config.skipIntroSeconds, next)
+            }
+            HStack {
+                Spacer()
+                Button("重置为 0") {
+                    config.skipIntroSeconds = 0
+                    config.skipOutroSeconds = 0
+                    onSkipSettings?(0, 0)
+                }
+                .buttonStyle(.plain)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+    }
+
+    private func skipStepperRow(_ title: String, value: Double, onChange: @escaping (Double) -> Void) -> some View {
+        HStack {
+            Text(title).frame(width: 40, alignment: .leading)
+            Spacer()
+            Button { onChange(max(0, value - 5)); poke() } label: {
+                Image(systemName: "minus.circle")
+            }.buttonStyle(.plain)
+            Text("\(Int(value)) 秒").frame(minWidth: 64).monospacedDigit()
+            Button { onChange(min(180, value + 5)); poke() } label: {
+                Image(systemName: "plus.circle")
+            }.buttonStyle(.plain)
+        }
     }
 }

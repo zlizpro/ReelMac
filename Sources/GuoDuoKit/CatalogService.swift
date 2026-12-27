@@ -82,6 +82,19 @@ public final class CatalogService {
         try call("suggest", params: ["q": q], as: SuggestResponse.self)
     }
 
+    public struct ShareResolveResult: Codable, Sendable {
+        public var bookId: String?
+        public var itemId: String?
+        public var resolvedUrl: String?
+    }
+
+    /// 解析红果分享口令、短链或网页链接，返回 bookId / itemId / resolvedUrl。
+    public func shareResolve(q: String) throws -> ShareResolveResult {
+        let obj = try raw("share.resolve", params: ["q": q])
+        let data = try JSONSerialization.data(withJSONObject: obj)
+        return (try? JSONDecoder().decode(ShareResolveResult.self, from: data)) ?? ShareResolveResult()
+    }
+
     public func detail(id: String, lite: Bool = true) throws -> Detail {
         let resp: DetailResponse = try call("detail", params: ["id": id, "lite": lite], as: DetailResponse.self)
         return resp.detail

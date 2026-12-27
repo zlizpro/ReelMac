@@ -91,6 +91,17 @@ public struct LibraryEntry: Codable, Identifiable, Sendable {
 }
 
 /// 可持久化的应用设置，对齐原版 SharedPreferences 的关键项。
+/// 按剧集记忆的跳过片头/片尾秒数。
+public struct EpisodeSkipSettings: Codable, Equatable, Sendable {
+    public var introSeconds: Double = 0
+    public var outroSeconds: Double = 0
+
+    public init(introSeconds: Double = 0, outroSeconds: Double = 0) {
+        self.introSeconds = introSeconds
+        self.outroSeconds = outroSeconds
+    }
+}
+
 public struct AppPreferences: Codable, Sendable {
     public var quality: String = "720p"
     public var autoplayNext: Bool = true
@@ -116,6 +127,9 @@ public struct AppPreferences: Codable, Sendable {
     public var usageConsent: Bool = false          // 首次使用须知同意门
     public var gaplessPlayback: Bool = true        // 预加载下一集无缝连播
     public var autoRestartOnCoreUpdate: Bool = true // Core 热更就绪后 5 秒自动重启
+    public var skipBySeries: [String: EpisodeSkipSettings] = [:] // 按剧记忆片头/片尾跳过
+    public var videoFitMode: Int = 0               // 0 适应窗口 / 1 铺满裁切 / 2 虚化氛围
+    public var videoRotation: Int = 0              // 0/1/2/3 = 0°/90°/180°/270°
 
     enum CodingKeys: String, CodingKey {
         case quality, autoplayNext, themeMode, homePreview, ambientLevel
@@ -124,6 +138,7 @@ public struct AppPreferences: Codable, Sendable {
         case careRemindOn, clockMode, restOn, restStart, restEnd, restWarnSeconds
         case speedLocked, playSpeed, playbackSpeed
         case sleepTimerMinutes, usageConsent, gaplessPlayback, autoRestartOnCoreUpdate
+        case skipBySeries, videoFitMode, videoRotation
     }
 
     public init() {}
@@ -155,6 +170,9 @@ public struct AppPreferences: Codable, Sendable {
         usageConsent = (try? c.decodeIfPresent(Bool.self, forKey: .usageConsent)) ?? false
         gaplessPlayback = (try? c.decodeIfPresent(Bool.self, forKey: .gaplessPlayback)) ?? true
         autoRestartOnCoreUpdate = (try? c.decodeIfPresent(Bool.self, forKey: .autoRestartOnCoreUpdate)) ?? true
+        skipBySeries = (try? c.decodeIfPresent([String: EpisodeSkipSettings].self, forKey: .skipBySeries)) ?? [:]
+        videoFitMode = (try? c.decodeIfPresent(Int.self, forKey: .videoFitMode)) ?? 0
+        videoRotation = (try? c.decodeIfPresent(Int.self, forKey: .videoRotation)) ?? 0
     }
 }
 
@@ -189,7 +207,11 @@ public final class LocalStore {
 
     private let lock = NSLock()
     private let fileURL: URL
+    private let backupURL: URL
+    private let legacyFileURL: URL
+    private let legacyBackupURL: URL
     private var snapshot = Snapshot()
+    private var primaryValid = true
 
     public init(dataDir: String? = nil) {
         let base: URL
@@ -199,7 +221,12 @@ public final class LocalStore {
             base = AppPaths.supportDirectory()
         }
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        fileURL = base.appendingPathComponent("library.json")
+        fileURL = base.appendingPathComponent("app-state.json")
+        backupURL = base.appendingPathComponent("app-state.json.bak")
+        // 旧版本幕客快照曾与 lvguo-core 的加密 library.json 重名；保留只读探测用于迁移，
+        // 但不再写入 library.json（那是核心的加密数据文件）。
+        legacyFileURL = base.appendingPathComponent("library.json")
+        legacyBackupURL = base.appendingPathComponent("library.json.bak")
         load()
     }
 
@@ -325,14 +352,55 @@ public final class LocalStore {
     // MARK: - 持久化
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode(Snapshot.self, from: data) else { return }
-        snapshot = decoded
+        let fm = FileManager.default
+        let decoder = JSONDecoder()
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? decoder.decode(Snapshot.self, from: data) {
+            snapshot = decoded
+            primaryValid = true
+            if let backupData = try? Data(contentsOf: backupURL),
+               (try? decoder.decode(Snapshot.self, from: backupData)) != nil {
+                return
+            }
+            try? data.write(to: backupURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
+            return
+        }
+        // 主文件缺失/损坏：先从新备份恢复。
+        if let data = try? Data(contentsOf: backupURL),
+           let decoded = try? decoder.decode(Snapshot.self, from: data) {
+            snapshot = decoded
+            try? data.write(to: fileURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            primaryValid = true
+            return
+        }
+        // 从旧版 library.json / library.json.bak 迁移（只接受 JSON 快照；核心的 LVG1 密文跳过）。
+        for candidate in [legacyFileURL, legacyBackupURL] {
+            guard let data = try? Data(contentsOf: candidate),
+                  let decoded = try? decoder.decode(Snapshot.self, from: data) else { continue }
+            snapshot = decoded
+            try? data.write(to: fileURL, options: .atomic)
+            try? data.write(to: backupURL, options: .atomic)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
+            primaryValid = true
+            return
+        }
+        snapshot = Snapshot()
+        primaryValid = !fm.fileExists(atPath: fileURL.path)
     }
 
     private func persistLocked() {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        let fm = FileManager.default
+        if primaryValid, fm.fileExists(atPath: fileURL.path) {
+            try? fm.removeItem(at: backupURL)
+            try? fm.copyItem(at: fileURL, to: backupURL)
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
+        }
         try? data.write(to: fileURL, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        primaryValid = true
     }
 }

@@ -5,6 +5,7 @@ import SwiftUI
 extension Notification.Name {
     public static let guoduoRevealGlassMenu = Notification.Name("com.guoduomac.reveal.glassmenu")
     public static let guoduoRequestDetachPlayer = Notification.Name("com.guoduomac.request.detach")
+    public static let guoduoToggleAutoplay = Notification.Name("com.guoduomac.toggle.autoplay")
 }
 
 /// 播放页键盘监控是否激活；激活时 AppDelegate 不再抢 Space/Return/Esc。
@@ -12,11 +13,41 @@ public enum PlayerKeyboardState {
     public static var activeCount = 0
 }
 
-/// AVPlayerLayer 宿主视图：窗口/全屏 resize 时同步 layer 尺寸。
+/// AVPlayerLayer 宿主视图：支持铺满/适应与 90° 步进旋转，窗口/全屏 resize 时同步尺寸。
 final class PlayerLayerHostView: NSView {
+    let playerLayer = AVPlayerLayer()
+    var videoGravity: AVLayerVideoGravity = .resizeAspect {
+        didSet { playerLayer.videoGravity = videoGravity }
+    }
+    var rotationQuadrant: Int = 0 {
+        didSet { needsLayout = true }
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        let host = CALayer()
+        host.masksToBounds = true
+        layer = host
+        host.addSublayer(playerLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
     override func layout() {
         super.layout()
         layer?.frame = bounds
+        let angle = CGFloat(rotationQuadrant % 4) * .pi / 2
+        let odd = rotationQuadrant % 2 != 0
+        let targetSize = odd ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        playerLayer.bounds = CGRect(origin: .zero, size: targetSize)
+        playerLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        playerLayer.setAffineTransform(CGAffineTransform(rotationAngle: angle))
+        CATransaction.commit()
     }
 }
 
@@ -24,28 +55,38 @@ final class PlayerLayerHostView: NSView {
 public struct AVPlayerLayerView: NSViewRepresentable {
     public let player: AVPlayer
     public var engine: PlaybackEngine
+    public var videoGravity: AVLayerVideoGravity = .resizeAspect
+    public var rotationQuadrant: Int = 0
 
-    public init(player: AVPlayer, engine: PlaybackEngine) {
+    public init(player: AVPlayer, engine: PlaybackEngine,
+                videoGravity: AVLayerVideoGravity = .resizeAspect,
+                rotationQuadrant: Int = 0) {
         self.player = player
         self.engine = engine
+        self.videoGravity = videoGravity
+        self.rotationQuadrant = rotationQuadrant
     }
 
     public func makeNSView(context: Context) -> NSView {
         let view = PlayerLayerHostView()
-        view.wantsLayer = true
-        let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspect
-        layer.frame = view.bounds
-        layer.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
-        view.layer = layer
+        view.playerLayer.player = player
+        view.videoGravity = videoGravity
+        view.playerLayer.videoGravity = videoGravity
+        view.rotationQuadrant = rotationQuadrant
         context.coordinator.install()
         return view
     }
 
     public func updateNSView(_ nsView: NSView, context: Context) {
-        if let layer = nsView.layer as? AVPlayerLayer {
-            layer.player = player
-            layer.frame = nsView.bounds
+        guard let view = nsView as? PlayerLayerHostView else { return }
+        view.playerLayer.player = player
+        if view.videoGravity != videoGravity {
+            view.videoGravity = videoGravity
+        }
+        if view.rotationQuadrant != rotationQuadrant {
+            view.rotationQuadrant = rotationQuadrant
+        } else {
+            view.needsLayout = true
         }
     }
 
@@ -58,6 +99,10 @@ public struct AVPlayerLayerView: NSViewRepresentable {
     public final class Coordinator {
         private weak var engine: PlaybackEngine?
         private var monitor: Any?
+        private var keyUpMonitor: Any?
+        private var holdTask: Task<Void, Never>?
+        private var holdTriggered = false
+        private var rateBeforeHold: Float = 1
         init(engine: PlaybackEngine) { self.engine = engine }
 
         func install() {
@@ -72,7 +117,20 @@ public struct AVPlayerLayerView: NSViewRepresentable {
                 let responder = NSApp.keyWindow?.firstResponder
                 if responder is NSTextView || responder is NSTextField { return event }
                 switch event.keyCode {
-                case 49: engine.togglePlayPause(); return nil                 // Space
+                case 49:                                                     // Space：短按播放/暂停，长按 350ms 纯净 2×
+                    if event.isARepeat { return nil }
+                    holdTask?.cancel()
+                    holdTriggered = false
+                    rateBeforeHold = engine.rate
+                    holdTask = Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        guard !Task.isCancelled, let self else { return }
+                        if engine.state == .playing || engine.state == .buffering {
+                            self.holdTriggered = true
+                            engine.setRate(2.0)
+                        }
+                    }
+                    return nil
                 case 123: engine.skip(by: -10); return nil                     // ←
                 case 124: engine.skip(by: 10); return nil                      // →
                 case 126: engine.setVolume(engine.volume + 0.1); return nil    // ↑
@@ -91,9 +149,40 @@ public struct AVPlayerLayerView: NSViewRepresentable {
                     case "p":
                         NotificationCenter.default.post(name: .guoduoRequestDetachPlayer, object: nil)
                         return nil
+                    case "a":
+                        NotificationCenter.default.post(name: .guoduoToggleAutoplay, object: nil)
+                        return nil
+                    case "[":
+                        engine.setRate(max(0.25, engine.rate - 0.25)); return nil
+                    case "]":
+                        engine.setRate(min(2.0, engine.rate + 0.25)); return nil
+                    case "s":
+                        engine.setRate(max(0.25, engine.rate - 0.25)); return nil
+                    case "d":
+                        engine.setRate(min(2.0, engine.rate + 0.25)); return nil
                     default: return event
                     }
                 }
+            }
+            keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
+                guard let self, let engine = self.engine else { return event }
+                if event.keyCode == 49 {
+                    holdTask?.cancel()
+                    holdTask = nil
+                    if holdTriggered {
+                        engine.setRate(rateBeforeHold)
+                        holdTriggered = false
+                    } else if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                        return event
+                    } else {
+                        let responder = NSApp.keyWindow?.firstResponder
+                        if !(responder is NSTextView) && !(responder is NSTextField) {
+                            engine.togglePlayPause()
+                        }
+                    }
+                    return nil
+                }
+                return event
             }
         }
 
@@ -104,6 +193,17 @@ public struct AVPlayerLayerView: NSViewRepresentable {
         }
 
         func uninstall() {
+            holdTask?.cancel()
+            holdTask = nil
+            if holdTriggered, let engine {
+                let restore = rateBeforeHold
+                Task { @MainActor in engine.setRate(restore) }
+                holdTriggered = false
+            }
+            if let keyUpMonitor {
+                NSEvent.removeMonitor(keyUpMonitor)
+                self.keyUpMonitor = nil
+            }
             if let monitor {
                 NSEvent.removeMonitor(monitor)
                 self.monitor = nil
@@ -133,6 +233,11 @@ public struct PlayerView: View {
     public var onAttach: (() -> Void)? = nil
     public var isAlwaysOnTop: Bool = false
     public var onToggleAlwaysOnTop: (() -> Void)? = nil
+    public var videoFitMode: Int = 0
+    public var videoRotation: Int = 0
+    public var onSelectSpeed: ((Float) -> Void)? = nil
+    public var onSelectFit: ((Int) -> Void)? = nil
+    public var onRotate: ((Int) -> Void)? = nil
     @State private var scrubValue: Double? = nil
 
     public init(engine: PlaybackEngine,
@@ -143,6 +248,7 @@ public struct PlayerView: View {
                 ambientLevel: Int = 2,
                 danmakuSettings: DanmakuSettings = DanmakuSettings(),
                 onSelectGear: ((Gear) -> Void)? = nil,
+                onSelectSpeed: ((Float) -> Void)? = nil,
                 onPrev: (() -> Void)? = nil,
                 onNext: (() -> Void)? = nil,
                 onBack: (() -> Void)? = nil,
@@ -152,7 +258,11 @@ public struct PlayerView: View {
                 onDetach: (() -> Void)? = nil,
                 onAttach: (() -> Void)? = nil,
                 isAlwaysOnTop: Bool = false,
-                onToggleAlwaysOnTop: (() -> Void)? = nil) {
+                onToggleAlwaysOnTop: (() -> Void)? = nil,
+                videoFitMode: Int = 0,
+                videoRotation: Int = 0,
+                onSelectFit: ((Int) -> Void)? = nil,
+                onRotate: ((Int) -> Void)? = nil) {
         self.engine = engine
         self.title = title
         self.coverURL = coverURL
@@ -161,6 +271,7 @@ public struct PlayerView: View {
         self.ambientLevel = ambientLevel
         self.danmakuSettings = danmakuSettings
         self.onSelectGear = onSelectGear
+        self.onSelectSpeed = onSelectSpeed
         self.onPrev = onPrev
         self.onNext = onNext
         self.onBack = onBack
@@ -171,15 +282,37 @@ public struct PlayerView: View {
         self.onAttach = onAttach
         self.isAlwaysOnTop = isAlwaysOnTop
         self.onToggleAlwaysOnTop = onToggleAlwaysOnTop
+        self.videoFitMode = videoFitMode
+        self.videoRotation = videoRotation
+        self.onSelectFit = onSelectFit
+        self.onRotate = onRotate
+    }
+
+    private var fitLabel: String {
+        switch videoFitMode {
+        case 1: return "画面 · 铺满"
+        case 2: return "画面 · 氛围"
+        default: return "画面 · 适应"
+        }
+    }
+
+    private var videoGravity: AVLayerVideoGravity {
+        videoFitMode == 1 ? .resizeAspectFill : .resizeAspect
+    }
+
+    private var effectiveAmbientLevel: Int {
+        videoFitMode == 2 ? max(ambientLevel, 2) : ambientLevel
     }
 
     public var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            AmbientLightView(coverURL: coverURL, level: ambientLevel)
+            AmbientLightView(coverURL: coverURL, level: effectiveAmbientLevel)
                 .clipped()
 
-            AVPlayerLayerView(player: engine.avPlayer, engine: engine)
+            AVPlayerLayerView(player: engine.avPlayer, engine: engine,
+                              videoGravity: videoGravity,
+                              rotationQuadrant: videoRotation)
                 .ignoresSafeArea()
 
             DanmakuOverlay(items: danmakuItems, currentTime: engine.currentTime,
@@ -340,12 +473,29 @@ public struct PlayerView: View {
                 }
 
                 Menu {
-                    ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
-                        Button("\(String(format: "%g", r))x") { engine.setRate(Float(r)) }
+                    ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
+                        Button("\(String(format: "%g", r))x") {
+                            if let onSelectSpeed { onSelectSpeed(Float(r)) } else { engine.setRate(Float(r)) }
+                        }
                     }
                 } label: {
                     Text("\(String(format: "%g", engine.rate))x")
                 }
+                .help("倍速 ([ / ] 或 S / D 微调)")
+
+                Menu {
+                    Button("适应窗口") { onSelectFit?(0) }
+                    Button("铺满裁切") { onSelectFit?(1) }
+                    Button("虚化氛围") { onSelectFit?(2) }
+                    Divider()
+                    Button("旋转 0°") { onRotate?(0) }
+                    Button("旋转 90°") { onRotate?(1) }
+                    Button("旋转 180°") { onRotate?(2) }
+                    Button("旋转 270°") { onRotate?(3) }
+                } label: {
+                    Label(fitLabel, systemImage: "aspectratio")
+                }
+                .help("画面适配与旋转")
 
                 HStack(spacing: 4) {
                     Button(action: { engine.toggleMute() }) {

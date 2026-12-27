@@ -82,6 +82,7 @@ public struct SettingsView: View {
 
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
                     playbackCard
+                    shortcutCard
                     danmakuCard
                     careCard
                     remoteCard
@@ -191,6 +192,36 @@ public struct SettingsView: View {
                     get: { state.prefs.ambientLevel },
                     set: { v in state.updatePrefs { $0.ambientLevel = v } }
                 ))
+            }
+        }
+    }
+
+    private var shortcutCard: some View {
+        card("播放快捷键") {
+            let items: [(String, String)] = [
+                ("空格", "短按播放/暂停 · 长按 350ms 纯净 2×"),
+                ("← / →", "后退 / 前进 10 秒（J / L）"),
+                ("↑ / ↓", "音量加 / 减"),
+                ("S / D 或 [ / ]", "倍速 ±0.25（0.25×–2.0×）"),
+                ("A", "开关自动连播"),
+                ("F · P · M", "全屏 · 独立播放窗口 · 静音"),
+                ("Esc", "显示/隐藏玻璃菜单"),
+            ]
+            VStack(spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(item.0)
+                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .foregroundStyle(Color.rmText)
+                            .frame(width: 120, alignment: .leading)
+                        Text(item.1)
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.rmSecondary)
+                        Spacer()
+                    }
+                    .frame(minHeight: 28)
+                    if idx < items.count - 1 { divider() }
+                }
             }
         }
     }
@@ -511,6 +542,35 @@ public struct SettingsView: View {
                         state.mutateDownloadSettings { $0.preferredQuality = val }
                     }
                 ))
+            }
+            divider()
+            row("全局限速", subtitle: state.downloadSettings.speedLimitKbps == 0 ? "不限速" : "\(state.downloadSettings.speedLimitKbps) KB/s") {
+                Picker("", selection: Binding(
+                    get: { state.downloadSettings.speedLimitKbps },
+                    set: { v in state.mutateDownloadSettings { $0.speedLimitKbps = v } }
+                )) {
+                    Text("不限").tag(0)
+                    Text("512 KB/s").tag(512)
+                    Text("1 MB/s").tag(1024)
+                    Text("2 MB/s").tag(2048)
+                    Text("4 MB/s").tag(4096)
+                    Text("8 MB/s").tag(8192)
+                }
+                .labelsHidden().pickerStyle(.menu).frame(width: 110)
+            }
+            divider()
+            row("启动时自动恢复", subtitle: "继续上次未完成的下载任务") {
+                Toggle("", isOn: Binding(
+                    get: { state.downloadSettings.autoResumeOnStart },
+                    set: { v in state.mutateDownloadSettings { $0.autoResumeOnStart = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
+            row("完成后通知", subtitle: "任务完成时发送系统通知") {
+                Toggle("", isOn: Binding(
+                    get: { state.downloadSettings.notifyOnComplete },
+                    set: { v in state.mutateDownloadSettings { $0.notifyOnComplete = v } }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
             }
             divider()
             row("失败自动重试", subtitle: "最多 \(state.downloadSettings.autoRetryCount) 次") {

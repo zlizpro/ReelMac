@@ -8,6 +8,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$ROOT/.build/release/ReelMac" "$APP/Contents/MacOS/ReelMac"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+for lproj in "$ROOT"/Resources/*.lproj; do
+    [ -d "$lproj" ] || continue
+    mkdir -p "$APP/Contents/Resources/$(basename "$lproj")"
+    cp "$lproj"/* "$APP/Contents/Resources/$(basename "$lproj")/"
+done
 cp "$ROOT/Sources/GuoDuoKit/Resources/companion.html" "$APP/Contents/Resources/companion.html"
 cp -R "$ROOT/Sources/GuoDuoKit/Resources/emoji" "$APP/Contents/Resources/emoji"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"

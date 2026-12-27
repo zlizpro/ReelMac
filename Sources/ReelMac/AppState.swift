@@ -146,6 +146,7 @@ public final class AppState: ObservableObject {
     private var lastProgressPersistAt: TimeInterval = 0
     private var lastProgressReportAt: TimeInterval = 0
     private var lastProgressEpisodeKey = ""
+    private var lastOutroSkippedKey = ""
     private var openSeriesToken = 0
     private var playRequestToken = 0
     private var searchToken = 0
@@ -246,6 +247,7 @@ public final class AppState: ObservableObject {
             guard let self, let detail = self.playbackDetail ?? self.detail,
                   self.engine.meta.episodeIndex < detail.episodes.count else { return }
             let ep = detail.episodes[self.engine.meta.episodeIndex]
+            self.maybeSkipOutro(detail: detail, epIndex: self.engine.meta.episodeIndex, ep: ep, ms: ms)
             let now = Date().timeIntervalSince1970
             let key = "\(detail.id)|\(ep.vid)|\(ep.index)"
             let episodeChanged = key != self.lastProgressEpisodeKey
@@ -1129,6 +1131,9 @@ public final class AppState: ObservableObject {
             if epDuration > 0 && r.positionMs >= epDuration * 1000 - 5000 { return 0 }
             return Int64(max(0, r.positionMs))
         }()
+        let introMs = Int64(max(0, prefs.skipBySeries[seriesID]?.introSeconds ?? 0) * 1000)
+        let effectiveResume: Int64 = (startAtMs == nil && introMs > 0 && resume <= introMs) ? introMs : resume
+        lastOutroSkippedKey = ""
         Task.detached { [weak self] in
             guard let self else { return }
             if OtherSources.isOther(seriesID) {
@@ -1144,7 +1149,7 @@ public final class AppState: ObservableObject {
                             return
                         }
                         self.engine.setRate(self.effectivePlaybackSpeed)
-                        self.engine.load(gear: picked, startAt: Double(resume) / 1000.0, autoPlay: true,
+                        self.engine.load(gear: picked, startAt: Double(effectiveResume) / 1000.0, autoPlay: true,
                                          meta: PlaybackMeta(seriesId: seriesID, title: seriesTitle,
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
@@ -1173,7 +1178,7 @@ public final class AppState: ObservableObject {
                     self.comments = cm?.items ?? []
                     if let picked {
                         self.engine.setRate(self.effectivePlaybackSpeed)
-                        self.engine.load(gear: picked, startAt: Double(resume) / 1000.0, autoPlay: true,
+                        self.engine.load(gear: picked, startAt: Double(effectiveResume) / 1000.0, autoPlay: true,
                                          meta: PlaybackMeta(seriesId: seriesID, title: seriesTitle,
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
@@ -1192,6 +1197,53 @@ public final class AppState: ObservableObject {
                 }
             }
         }
+    }
+
+    public var currentSkipSettings: EpisodeSkipSettings {
+        let id = currentSkipSeriesID
+        return prefs.skipBySeries[id] ?? EpisodeSkipSettings()
+    }
+
+    public var currentSkipSeriesID: String {
+        let meta = engine.meta.seriesId
+        if !meta.isEmpty { return meta }
+        return playbackDetail?.id ?? detail?.id ?? ""
+    }
+
+    public func updateSkipSettings(intro: Double, outro: Double) {
+        let id = currentSkipSeriesID
+        guard !id.isEmpty else { return }
+        let clampedIntro = min(max(0, intro.rounded()), 180)
+        let clampedOutro = min(max(0, outro.rounded()), 180)
+        updatePrefs { prefs in
+            var map = prefs.skipBySeries
+            if clampedIntro == 0 && clampedOutro == 0 {
+                map.removeValue(forKey: id)
+            } else {
+                map[id] = EpisodeSkipSettings(introSeconds: clampedIntro, outroSeconds: clampedOutro)
+            }
+            prefs.skipBySeries = map
+        }
+        lastOutroSkippedKey = ""
+        syncMenuConfig()
+    }
+
+    private func maybeSkipOutro(detail: Detail, epIndex: Int, ep: DetailEpisode, ms: Int64) {
+        guard prefs.autoplayNext,
+              let skip = prefs.skipBySeries[detail.id], skip.outroSeconds > 0,
+              engine.duration > skip.outroSeconds + 5 else { return }
+        let key = "\(detail.id)|\(ep.index)"
+        guard key != lastOutroSkippedKey,
+              Double(ms) / 1000.0 >= engine.duration - skip.outroSeconds else { return }
+        let hasNextEpisode = epIndex + 1 < detail.episodes.count
+        let hasNextSeason: Bool = {
+            guard let i = seasons.firstIndex(where: { $0.id == detail.id }) else { return false }
+            return i + 1 < seasons.count
+        }()
+        guard hasNextEpisode || hasNextSeason else { return }
+        lastOutroSkippedKey = key
+        showNotice("已跳过片尾", seconds: 1.2)
+        advanceToNextEpisode()
     }
 
     /// 自动连播：本季下一集；播完最后一集时切到下一季第 1 集。
@@ -1255,6 +1307,12 @@ public final class AppState: ObservableObject {
             engine.setRate(effectivePlaybackSpeed)
         }
         syncMenuConfig()
+        // 预加载无缝切集后同样跳过本剧片头。
+        if let skip = prefs.skipBySeries[meta.seriesId], skip.introSeconds > 0,
+           engine.currentTime < skip.introSeconds {
+            engine.seek(to: skip.introSeconds)
+        }
+        lastOutroSkippedKey = ""
         if OtherSources.isOther(d.id) {
             danmaku = []
             comments = []
@@ -1495,6 +1553,15 @@ public final class AppState: ObservableObject {
         }
     }
 
+    private static func looksLikeShareLink(_ q: String) -> Bool {
+        let lower = q.lowercased()
+        if lower.contains("http://") || lower.contains("https://") { return true }
+        if lower.contains("hongguoduanju.com") || lower.contains("hongguo") && lower.contains("player") { return true }
+        // 纯 15 位以上数字/字母编号：红果分享 ID
+        if q.range(of: "^[0-9]{15,}$", options: .regularExpression) != nil { return true }
+        return false
+    }
+
     public func runSearch(_ q: String) {
         searchQuery = q
         searchToken += 1
@@ -1513,6 +1580,30 @@ public final class AppState: ObservableObject {
             return
         }
         recordRecentSearch(query)
+        searchLoading = true
+        if Self.looksLikeShareLink(query) {
+            let catalog = self.catalog
+            Task.detached { [weak self] in
+                guard let self else { return }
+                let res = try? catalog.shareResolve(q: query)
+                let bookId = (res?.bookId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                await MainActor.run {
+                    guard token == self.searchToken else { return }
+                    if !bookId.isEmpty {
+                        self.searchLoading = false
+                        self.showNotice("已通过分享链接定位剧集")
+                        Task { await self.openSeries(id: bookId) }
+                    } else {
+                        self.beginKeywordSearch(query: query, token: token)
+                    }
+                }
+            }
+            return
+        }
+        beginKeywordSearch(query: query, token: token)
+    }
+
+    private func beginKeywordSearch(query: String, token: Int) {
         searchLoading = true
         searchCorePage = 1
         searchXifanPage = 1
@@ -1672,6 +1763,11 @@ public final class AppState: ObservableObject {
         menuConfig.comments = comments
         menuConfig.commentTotal = comments.count
         menuConfig.isLoggedIn = isLoggedIn
+        let skip = currentSkipSettings
+        menuConfig.skipIntroSeconds = skip.introSeconds
+        menuConfig.skipOutroSeconds = skip.outroSeconds
+        menuConfig.videoFitMode = prefs.videoFitMode
+        menuConfig.videoRotation = prefs.videoRotation
     }
 
     // MARK: - 关怀计时

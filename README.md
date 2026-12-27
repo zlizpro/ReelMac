@@ -12,9 +12,9 @@
 
 - **桌面短剧资料库**：首页推荐与轮播、8 个榜单、分类筛选、搜索、收藏、历史、预约、下载
 - **三源内容**：红果 / 西饭 / 河马，搜索与详情统一呈现
-- **原生播放器**：AVPlayer 播放、清晰度、倍速、选集、自动连播、弹幕、环境光、独立播放窗口
+- **原生播放器**：AVPlayer 播放、清晰度、倍速（0.25×–2.0×）、选集、自动连播、弹幕、环境光与独立播放窗口；画面适应/铺满/虚化氛围、90° 步进旋转、按剧记住片头/片尾跳过、长按空格 2×、卡顿看门狗与备用线路切换
 - **手机遥控**：同一 Wi‑Fi 下扫码打开网页遥控，支持搜索、选剧、选集、进度、收藏、设置；兼容果多 TV 遥控协议
-- **桌面体验**：左侧边栏导航、浅色/深色主题、全中文精简菜单栏、停靠栏菜单、原生窗口
+- **桌面体验**：左侧边栏导航、浅色/深色主题、全中文精简菜单栏、停靠栏菜单、原生窗口；支持粘贴分享链接/ID 直接定位剧集
 - **观看关怀**：观看时长提醒、休息锁屏
 - **自动更新**：Sparkle 2 应用更新；`lvguo-core` 独立热更新（Ed25519 签名 + 回退）
 - **本地优先**：观看进度、收藏、历史、下载都保存在本机，数据目录 `~/Library/Application Support/ReelMac/`
@@ -23,7 +23,7 @@
 
 从 [Releases](https://github.com/zlizpro/ReelMac/releases/latest) 下载 `ReelMac-<版本>.dmg`：
 
-1. 打开 DMG，把 **ReelMac.app**（中文系统显示为「幕客」）拖进「应用程序」
+1. 打开 DMG，把 **ReelMac.app** 拖进「应用程序」；中文系统安装脚本会命名为 **幕客.app**，其他语言为 **ReelMac.app**（`./scripts/install_local.sh`）
 2. 首次打开如果提示“无法验证开发者”，在「应用程序」里 **右键 → 打开**；或执行：
    ```bash
    xattr -dr com.apple.quarantine "/Applications/ReelMac.app"
@@ -39,7 +39,7 @@
 - **手机遥控**：菜单栏 **幕客 → 设置… → 手机遥控** 开启「允许手机遥控」并点「显示二维码」；手机和 Mac 连同一个 Wi‑Fi，用系统相机扫码即可。也可以从播放器 **菜单 → 更多 → 手机遥控** 打开二维码。
 - **遥控地址**：`设置 → 手机遥控` 里显示本机地址，形如 `http://<Mac 局域网 IP>:8765/#remote`。如果手机打不开，检查是否同一 Wi‑Fi、手机是否开了 VPN/代理、路由器是否开启 AP 隔离。
 - **独立播放窗口**：播放页点「独立窗口」可把视频放进单独窗口；点「收回」回到主窗口播放，关闭主窗口不会中断独立播放。
-- **数据目录**：`~/Library/Application Support/ReelMac/`（`library.json`、`page_cache/`、`remote-state.json` 等）
+- **数据目录**：`~/Library/Application Support/ReelMac/`（幕客状态 `app-state.json` 与备份 `.bak`、`page_cache/`、`remote-state.json`；`library.json` 为核心加密数据，勿混用）
 - **更新**：菜单栏 **幕客 → 检查更新…**，或设置页「更新」卡片
 
 ## 从源码构建
@@ -54,7 +54,9 @@
 ./scripts/fetch_sparkle.sh
 
 # 3. 构建并打包
-./scripts/package_app.sh          # -> dist/ReelMac.app（本地 ad-hoc 签名）
+./scripts/package_app.sh          # -> dist/ReelMac.app
+
+./scripts/install_local.sh        # 按系统语言安装到 /Applications（中文=幕客.app）
 
 # 4. 发行版（签名 + DMG + appcast）
 ./scripts/release.sh              # 自动优先 Developer ID，其次 ReelMac Signing

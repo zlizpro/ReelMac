@@ -1,17 +1,17 @@
 {
   "schema": 1,
   "abiVersion": 1,
-  "version": "1.5.3",
-  "notes": "verify hot update pipeline (version-only test build)",
-  "publishedAt": "2026-12-27T07:06:50Z",
+  "version": "1.5.2",
+  "notes": "ReelMac signed baseline core 1.5.2",
+  "publishedAt": "2026-12-27T07:04:40Z",
   "update": true,
   "artifacts": {
     "macos-aarch64": {
       "filename": "liblvguo_core.dylib",
-      "url": "https://zlizpro.github.io/ReelMac/core-v1.5.3/macos-aarch64/liblvguo_core.dylib",
-      "sha256": "b123e3903d749d39b715b89cacca2fb28654017f0b3c4a8287baf7857d28e39b",
+      "url": "https://zlizpro.github.io/ReelMac/core-v1.5.2/macos-aarch64/liblvguo_core.dylib",
+      "sha256": "55f9250b7932304cb2103d3f85a4bbc9881bbb5d724929cbd54ec4085c9e55bd",
       "size": 4221776,
-      "sig": "7XRLBrTuSoHxmbkU/Qm/eCUjaOc7u300rn2WaNXOyCTlbC/7twC2XDF5oyIeBqSLjx6iMsUugq7JqHM3M2BDBw=="
+      "sig": "6NQwfWMeA311z5P6m/5JQKlGZdzCOrJCL+Ir5pmlmh6ucxaAIpsXtR/iNKfXkP8ztIluJQyFuYRRCOTYbiGoCA=="
     }
   }
 }

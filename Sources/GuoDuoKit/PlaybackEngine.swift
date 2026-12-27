@@ -30,8 +30,12 @@ public final class PlaybackEngine: ObservableObject {
     private static let retryDelays: [TimeInterval] = [0.75, 1.5, 3, 6, 12, 20]
     private static let networkRetryLimit = 6
     private static let sourceRetryLimit = 2
+    private static let backupRetryLimit = 4
+    private static let stallTimeout: TimeInterval = 45
 
-    @Published public private(set) var state: State = .idle
+    @Published public private(set) var state: State = .idle {
+        didSet { updatePlaybackActivity() }
+    }
     @Published public private(set) var currentTime: Double = 0
     @Published public private(set) var duration: Double = 0
     @Published public private(set) var buffered: Double = 0
@@ -66,6 +70,13 @@ public final class PlaybackEngine: ObservableObject {
     private var retryTask: Task<Void, Never>?
     private var networkRetries = 0
     private var sourceRetries = 0
+    private var backupRetries = 0
+    private var backupIndex = 0
+    private var activeURLString: String?
+    private var lastProgressAt = Date()
+    private var lastObservedTime: Double = -1
+    private var stallTimer: Timer?
+    private var sleepActivity: NSObjectProtocol?
     private var lastProgressReport: Double = -1
     private var endObserver: NSObjectProtocol?
     private var loadToken = 0
@@ -112,6 +123,8 @@ public final class PlaybackEngine: ObservableObject {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         observations.removeAll()
         retryTask?.cancel()
+        stallTimer?.invalidate()
+        stallTimer = nil
         player.pause()
     }
 
@@ -121,8 +134,9 @@ public final class PlaybackEngine: ObservableObject {
     /// 载入指定清晰度并从 startAt 秒开始播放。
     /// resetRetries 为 false 用于内部失败重试/降档，避免重试次数被清零后无限循环。
     public func load(gear: Gear, startAt: Double = 0, autoPlay: Bool = true,
-                     meta: PlaybackMeta? = nil, gears: [Gear] = [], resetRetries: Bool = true) {
-        guard let urlString = gear.mainUrl, let url = URL(string: urlString) else {
+                     meta: PlaybackMeta? = nil, gears: [Gear] = [], resetRetries: Bool = true,
+                     urlOverride: String? = nil) {
+        guard let urlString = urlOverride ?? gear.mainUrl, let url = URL(string: urlString) else {
             fail("清晰度缺少有效播放地址: \(gear.label)")
             return
         }
@@ -143,8 +157,13 @@ public final class PlaybackEngine: ObservableObject {
         if resetRetries {
             networkRetries = 0
             sourceRetries = 0
+            backupRetries = 0
+            backupIndex = 0
         }
         lastProgressReport = -1
+        activeURLString = urlString
+        lastObservedTime = max(0, startAt)
+        lastProgressAt = Date()
 
         let item = AVPlayerItem(url: url)
         item.preferredForwardBufferDuration = 8
@@ -273,6 +292,10 @@ public final class PlaybackEngine: ObservableObject {
             Task { @MainActor in
                 guard let self, let item = self.currentItem else { return }
                 let sec = time.seconds.isFinite ? max(0, time.seconds) : 0
+                if abs(sec - self.lastObservedTime) > 0.05 {
+                    self.lastObservedTime = sec
+                    self.lastProgressAt = Date()
+                }
                 self.currentTime = sec
                 let dur = item.duration.seconds.isFinite ? item.duration.seconds : 0
                 if dur > 0 { self.duration = dur }
@@ -297,6 +320,9 @@ public final class PlaybackEngine: ObservableObject {
                 case .readyToPlay:
                     self.networkRetries = 0
                     self.sourceRetries = 0
+                    self.backupRetries = 0
+                    self.backupIndex = 0
+                    self.lastProgressAt = Date()
                     self.state = self.player.rate > 0 ? .playing : .paused
                 case .failed:
                     self.handleFailure(item.error)
@@ -350,6 +376,30 @@ public final class PlaybackEngine: ObservableObject {
             (ns?.underlyingErrors.contains { ($0 as NSError).domain == NSURLErrorDomain } ?? false) ||
             message.contains("网络") || message.contains("timed out")
 
+        // 先尝试同一清晰度的备用线路（backupUrl / backupUrls），成功前不降清晰度。
+        if let gear = currentGear {
+            var urls: [String] = []
+            if let u = gear.backupUrl, !u.isEmpty { urls.append(u) }
+            urls.append(contentsOf: (gear.backupUrls ?? []).filter { !$0.isEmpty })
+            var seen = Set<String>()
+            urls = urls.filter { u in u != activeURLString && seen.insert(u).inserted }
+            if !urls.isEmpty && backupRetries < Self.backupRetryLimit {
+                let next = urls[backupIndex % urls.count]
+                backupIndex += 1
+                backupRetries += 1
+                errorMessage = "\(message) → 切换备用线路 \(backupRetries)"
+                let pos = currentTime
+                retryTask?.cancel()
+                retryTask = Task { [weak self] in
+                    guard let self else { return }
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    guard !Task.isCancelled else { return }
+                    self.load(gear: gear, startAt: pos, autoPlay: true, resetRetries: false, urlOverride: next)
+                }
+                return
+            }
+        }
+
         // 先尝试降级清晰度（源/解码类故障，最多 2 次）
         if !isNetwork && sourceRetries < Self.sourceRetryLimit,
            let provider = fallbackGearProvider,
@@ -390,5 +440,48 @@ public final class PlaybackEngine: ObservableObject {
         player.pause()
         state = .failed
         errorMessage = message
+    }
+
+    // MARK: - 防休眠 + 卡顿看门狗
+
+    private func updatePlaybackActivity() {
+        let active = (state == .playing || state == .buffering)
+        if active {
+            if sleepActivity == nil {
+                sleepActivity = ProcessInfo.processInfo.beginActivity(
+                    options: [.userInitiated, .idleSystemSleepDisabled],
+                    reason: "幕客正在播放视频"
+                )
+            }
+            if stallTimer == nil {
+                lastProgressAt = Date()
+                let timer = Timer(timeInterval: 3, repeats: true) { [weak self] _ in
+                    Task { @MainActor in self?.checkPlaybackStall() }
+                }
+                RunLoop.main.add(timer, forMode: .common)
+                stallTimer = timer
+            }
+        } else {
+            endPlaybackActivity()
+            stallTimer?.invalidate()
+            stallTimer = nil
+        }
+    }
+
+    private func endPlaybackActivity() {
+        if let activity = sleepActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            sleepActivity = nil
+        }
+    }
+
+    private func checkPlaybackStall() {
+        guard state == .playing || state == .buffering else { return }
+        guard currentItem != nil, Date().timeIntervalSince(lastProgressAt) >= Self.stallTimeout else { return }
+        // 先重置计时，避免重试任务启动前重复触发。
+        lastProgressAt = Date()
+        let err = NSError(domain: "ReelMacPlayback", code: -1001,
+                          userInfo: [NSLocalizedDescriptionKey: "播放停滞超过 \(Int(Self.stallTimeout)) 秒"])
+        handleFailure(err)
     }
 }

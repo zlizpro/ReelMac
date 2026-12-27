@@ -1558,6 +1558,7 @@ public struct SeriesDetailView: View {
     @State private var commentDraft = ""
     @State private var showEmojiPicker = false
     @State private var showDownloadOptions = false
+    @State private var showEpisodePicker = false
 
     private var loading: Bool { state.detail?.id != seriesID }
 
@@ -1597,6 +1598,13 @@ public struct SeriesDetailView: View {
                 await state.openSeries(id: seriesID)
             }
             if state.isLoggedIn { state.loadReservations() }
+        }
+        .sheet(isPresented: $showEpisodePicker) {
+            if let d = state.detail, d.id == seriesID {
+                EpisodeDownloadPickerView(detail: d) { eps in
+                    state.addDownload(detail: d, episodes: eps)
+                }
+            }
         }
     }
 
@@ -1723,6 +1731,9 @@ public struct SeriesDetailView: View {
                                 Button("下载前 10 集") {
                                     state.addDownload(detail: d, episodes: Array(d.episodes.prefix(10)))
                                 }
+                            }
+                            Button("选择集数…") {
+                                showEpisodePicker = true
                             }
                             Button("取消", role: .cancel) {}
                         }
@@ -1932,6 +1943,7 @@ public struct PlayerContainerView: View {
                 ambientLevel: state.prefs.ambientLevel,
                 danmakuSettings: state.danmakuSettings,
                 onSelectGear: { state.selectGear($0) },
+                onSelectSpeed: { state.setSpeed($0) },
                 onPrev: state.engine.meta.episodeIndex > 0
                     ? { state.playEpisode(state.engine.meta.episodeIndex - 1, usePlaybackContext: true) } : nil,
                 onNext: state.engine.meta.episodeIndex + 1 < ((state.playbackDetail ?? state.detail)?.episodes.count ?? 0)
@@ -1951,10 +1963,26 @@ public struct PlayerContainerView: View {
                 onAttach: inIndependentWindow ? { state.attachPlayer() } : nil,
                 isAlwaysOnTop: state.playerWindowAlwaysOnTop,
                 onToggleAlwaysOnTop: inIndependentWindow
-                    ? { state.playerWindowAlwaysOnTop.toggle() } : nil
+                    ? { state.playerWindowAlwaysOnTop.toggle() } : nil,
+                videoFitMode: state.prefs.videoFitMode,
+                videoRotation: state.prefs.videoRotation,
+                onSelectFit: { v in
+                    state.updatePrefs { $0.videoFitMode = v }
+                    state.syncMenuConfig()
+                },
+                onRotate: { v in
+                    state.updatePrefs { $0.videoRotation = v }
+                    state.syncMenuConfig()
+                }
             )
             .onReceive(NotificationCenter.default.publisher(for: .guoduoRequestDetachPlayer)) { _ in
                 if !inIndependentWindow { detachPlayer() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .guoduoToggleAutoplay)) { _ in
+                let next = !state.prefs.autoplayNext
+                state.updatePrefs { $0.autoplayNext = next }
+                state.syncMenuConfig()
+                state.showNotice(next ? "已开启自动连播" : "已关闭自动连播", seconds: 1.5)
             }
 
             GlassMenu(isShowing: $glassShowing, config: $state.menuConfig)
@@ -1983,6 +2011,15 @@ public struct PlayerContainerView: View {
                     state.isPlayerDetached = false
                     let id = state.playbackDetail?.id ?? state.detail?.id ?? ""
                     state.path = [.detail(id)]
+                }
+                .onSkipSettings { intro, outro in state.updateSkipSettings(intro: intro, outro: outro) }
+                .onVideoFitMode { v in
+                    state.updatePrefs { $0.videoFitMode = v }
+                    state.syncMenuConfig()
+                }
+                .onVideoRotation { v in
+                    state.updatePrefs { $0.videoRotation = v }
+                    state.syncMenuConfig()
                 }
                 .padding(.top, 46)
 
@@ -2110,5 +2147,79 @@ public struct RemoteQRView: View {
         let image = NSImage(size: rep.size)
         image.addRepresentation(rep)
         return image
+    }
+}
+
+/// 详情页「选择集数下载」弹窗。
+private struct EpisodeDownloadPickerView: View {
+    let detail: Detail
+    let onAdd: ([DetailEpisode]) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: Set<Int>
+
+    init(detail: Detail, onAdd: @escaping ([DetailEpisode]) -> Void) {
+        self.detail = detail
+        self.onAdd = onAdd
+        _selected = State(initialValue: Set(detail.episodes.prefix(10).map { $0.index }))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("选择下载集数").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.rmText)
+                Spacer()
+                Button("全选") { selected = Set(detail.episodes.map { $0.index }) }
+                    .buttonStyle(RMGhostButtonStyle())
+                Button("前 10 集") { selected = Set(detail.episodes.prefix(10).map { $0.index }) }
+                    .buttonStyle(RMGhostButtonStyle())
+                Button("清空") { selected.removeAll() }
+                    .buttonStyle(RMGhostButtonStyle())
+            }
+            Text("共 \(detail.episodes.count) 集 · 已选 \(selected.count) 集")
+                .font(.system(size: 11)).foregroundStyle(Color.rmSecondary)
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    ForEach(detail.episodes) { ep in
+                        Button {
+                            if selected.contains(ep.index) { selected.remove(ep.index) }
+                            else { selected.insert(ep.index) }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: selected.contains(ep.index) ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(selected.contains(ep.index) ? Color.rmAccent : Color.rmSecondary)
+                                Text("第 \(ep.index) 集")
+                                    .font(.system(size: 13)).foregroundStyle(Color.rmText)
+                                if let d = ep.duration, d > 0 {
+                                    Text("\(d / 60) 分钟")
+                                        .font(.system(size: 11)).foregroundStyle(Color.rmMuted)
+                                }
+                                Spacer()
+                            }
+                            .padding(.vertical, 7).padding(.horizontal, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Divider().opacity(0.4)
+                    }
+                }
+            }
+            .frame(maxHeight: 360)
+            HStack {
+                Spacer()
+                Button("取消") { dismiss() }
+                    .buttonStyle(RMGhostButtonStyle())
+                Button("加入下载（\(selected.count) 集）") {
+                    let eps = detail.episodes.filter { selected.contains($0.index) }
+                    guard !eps.isEmpty else { return }
+                    onAdd(eps)
+                    dismiss()
+                }
+                .buttonStyle(RMPrimaryButtonStyle())
+                .disabled(selected.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 460, height: 520)
+        .background(Color.rmCanvas)
     }
 }
