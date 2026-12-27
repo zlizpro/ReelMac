@@ -21,7 +21,11 @@ public struct RootView: View {
             switch route {
             case .detail(let id):
                 let name = state.detail?.id == id ? state.detail?.title : state.playbackDetail?.title
-                return "幕客 · ReelMac · 详情" + (name.map { " · \($0)" } ?? "")
+                var title = "幕客 · ReelMac · 详情" + (name.map { " · \($0)" } ?? "")
+                if state.isPlayerDetached, state.playbackDetail?.id == id, state.nowPlayingEpisodeNo > 0 {
+                    title += " · 独立播放第 \(state.nowPlayingEpisodeNo) 集"
+                }
+                return title
             case .player:
                 let name = state.playbackDetail?.title ?? state.detail?.title ?? ""
                 return "幕客 · ReelMac · 播放" + (name.isEmpty ? "" : " · \(name)")
@@ -74,6 +78,7 @@ public struct RootView: View {
         .onChange(of: state.path) { _ in refreshMainWindowTitle() }
         .onChange(of: state.activeTab) { _ in refreshMainWindowTitle() }
         .onChange(of: state.detail?.title) { _ in refreshMainWindowTitle() }
+        .onChange(of: state.nowPlayingEpisodeNo) { _ in refreshMainWindowTitle() }
         .preferredColorScheme(state.isDark ? .dark : .light)
         .overlay(alignment: .bottom) { toastOverlay }
         .overlay {

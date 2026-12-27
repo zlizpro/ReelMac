@@ -56,6 +56,15 @@ struct IndependentPlayerView: View {
             .onReceive(NotificationCenter.default.publisher(for: .guoduoReopenMain)) { _ in
                 openWindow(id: "main")
             }
+            .onReceive(NotificationCenter.default.publisher(for: .guoduoFocusPlayerWindow)) { _ in
+                if let window {
+                    NSApp.unhide(nil)
+                    window.collectionBehavior.insert(.moveToActiveSpace)
+                    if window.isMiniaturized { window.deminiaturize(nil) }
+                    window.makeKeyAndOrderFront(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
                 guard let closing = note.object as? NSWindow, closing === window else { return }
                 if state.isPlayerDetached {

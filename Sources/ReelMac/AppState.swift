@@ -81,6 +81,7 @@ public final class AppState: ObservableObject {
     @Published public var feedItems: [Series] = []
     @Published public var detail: Detail?
     @Published public var playbackDetail: Detail?
+    @Published public var nowPlayingEpisodeNo: Int = 0
     @Published public var seasons: [Season] = []
     @Published public var gears: [Gear] = []
     @Published public var danmaku: [DanmakuItem] = []
@@ -1002,6 +1003,12 @@ public final class AppState: ObservableObject {
         isPlayerDetached = false
     }
 
+    /// 把独立播放器窗口提到前台。
+    public func focusPlayerWindow() {
+        guard isPlayerDetached else { return }
+        NotificationCenter.default.post(name: .guoduoFocusPlayerWindow, object: nil)
+    }
+
     /// 从首页“查看全部”等入口直达指定榜单。
     public func openRank(board: String) {
         rankBoard = board
@@ -1650,6 +1657,12 @@ public final class AppState: ObservableObject {
         menuConfig.clockMode = prefs.clockMode
         menuConfig.episodes = d?.episodes ?? []
         menuConfig.currentEpisodeIndex = engine.meta.episodeIndex
+        if let d, engine.meta.episodeIndex >= 0, engine.meta.episodeIndex < d.episodes.count {
+            let epNo = d.episodes[engine.meta.episodeIndex].index
+            if nowPlayingEpisodeNo != epNo { nowPlayingEpisodeNo = epNo }
+        } else if engine.meta.episodeNo > 0, nowPlayingEpisodeNo != engine.meta.episodeNo {
+            nowPlayingEpisodeNo = engine.meta.episodeNo
+        }
         menuConfig.gears = gears
         menuConfig.currentGear = engine.currentGear
         menuConfig.danmakuSettings = danmakuSettings

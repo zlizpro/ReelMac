@@ -1647,6 +1647,23 @@ public struct SeriesDetailView: View {
                         .foregroundStyle(Color.rmSecondary)
                 }
 
+                if state.isPlayerDetached, state.playbackDetail?.id == d.id {
+                    HStack(spacing: 10) {
+                        Image(systemName: "play.rectangle.fill")
+                        Text("独立播放器中正在播放 · 第 \(state.nowPlayingEpisodeNo) 集")
+                            .font(.system(size: 12, weight: .semibold))
+                        Button("显示播放器") { state.focusPlayerWindow() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(Color.rmSurface, in: Capsule())
+                            .overlay(Capsule().stroke(Color.rmAccent.opacity(0.35), lineWidth: 1))
+                    }
+                    .foregroundStyle(Color.rmAccentStrong)
+                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .background(Color.rmAccentSoft, in: RoundedRectangle(cornerRadius: 8))
+                }
+
                 HStack(spacing: 9) {
                     if !d.episodes.isEmpty {
                         Button {

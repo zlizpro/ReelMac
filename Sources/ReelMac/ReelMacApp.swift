@@ -4,6 +4,7 @@ import SwiftUI
 
 extension Notification.Name {
     static let guoduoReopenMain = Notification.Name("com.reelmac.reopen.main")
+    static let guoduoFocusPlayerWindow = Notification.Name("com.reelmac.focus.player")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -84,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let windows = windowList(sender)
         let menu = NSMenu()
+        menu.autoenablesItems = false
         let header = NSMenuItem(title: "窗口数量：\(windows.count) 个", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
@@ -92,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let item = NSMenuItem(title: w.title, action: #selector(dockSelectWindow(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = w
+            item.isEnabled = true
             if w.isKeyWindow { item.state = .on }
             menu.addItem(item)
         }
@@ -100,6 +103,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func dockSelectWindow(_ sender: NSMenuItem) {
         guard let w = sender.representedObject as? NSWindow else { return }
+        NSApp.unhide(nil)
+        w.collectionBehavior.insert(.moveToActiveSpace)
         if w.isMiniaturized { w.deminiaturize(nil) }
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
