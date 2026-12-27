@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>果多</string>
+    <string>幕客</string>
     <key>CFBundleDisplayName</key>
-    <string>果多</string>
+    <string>幕客</string>
     <key>CFBundleIdentifier</key>
-    <string>com.guoduomac.app</string>
+    <string>com.reelmac.app</string>
     <key>CFBundleExecutable</key>
-    <string>GuoDuoMac</string>
+    <string>ReelMac</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -21,7 +21,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>果多需要访问局域网，以便手机遥控和局域网设备发现。</string>
+    <string>幕客需要访问局域网，以便手机遥控和局域网设备发现。</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_guoduo._tcp</string>
@@ -33,7 +33,7 @@
     </dict>
     <!-- Sparkle 2 自动更新：发布时由 scripts/release.sh 注入正式 SUFeedURL -->
     <key>SUFeedURL</key>
-    <string>https://example.invalid/guoduomac/appcast.xml</string>
+    <string>https://example.invalid/reelmac/appcast.xml</string>
     <key>SUPublicEDKey</key>
     <string>U9qw/Rf/SXFZGTv0UP0yaykyZ1Utpq1elxuaF6d0e44=</string>
     <key>SUEnableAutomaticChecks</key>

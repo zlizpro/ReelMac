@@ -7,7 +7,7 @@ struct GuoDuoPlayerDemoApp: App {
     @StateObject private var model = DemoModel()
 
     var body: some Scene {
-        WindowGroup("GuoDuoMac · 播放验证") {
+        WindowGroup("ReelMac · 播放验证") {
             DemoRootView(model: model)
         }
         .windowStyle(.titleBar)
@@ -67,8 +67,7 @@ final class DemoModel: ObservableObject {
     func reload() {
         error = nil
         do {
-            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            let dataDir = support.appendingPathComponent("GuoDuoMac", isDirectory: true).path
+            let dataDir = AppPaths.supportDirectory().path
             try FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
             let catalog = try CatalogService(dataDir: dataDir)
             self.catalog = catalog

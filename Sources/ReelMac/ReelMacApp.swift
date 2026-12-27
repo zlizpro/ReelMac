@@ -34,7 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct GuoDuoMacApp: App {
+struct ReelMacApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var state = AppState()
     @StateObject private var updater = UpdateManager.shared
@@ -44,7 +44,7 @@ struct GuoDuoMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("果多") {
+        WindowGroup("幕客 · ReelMac") {
             RootView(state: state)
                 .frame(minWidth: 980, minHeight: 640)
         }
@@ -52,7 +52,7 @@ struct GuoDuoMacApp: App {
         .defaultSize(width: 1280, height: 820)
         .commands {
             CommandGroup(replacing: .newItem) {}
-            CommandMenu("果多") {
+            CommandMenu("幕客") {
                 Button("刷新首页") { Task { await state.refresh() } }
                 Button("手机遥控二维码") { state.path = [.remoteQR] }
                 Divider()

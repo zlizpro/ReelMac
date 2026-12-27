@@ -117,6 +117,25 @@ public struct AppPreferences: Codable, Sendable {
 }
 
 /// 本地收藏 / 历史 / 设置仓库：线程安全，原子落盘，权限 0600。
+/// 应用数据目录：首次启动时把旧名 GuoDuoMac 的数据整体迁移到 ReelMac，
+/// 保证收藏、历史、观看进度、遥控授权与核心数据不因改名丢失。
+public enum AppPaths {
+    public static let folderName = "ReelMac"
+    private static let legacyFolderName = "GuoDuoMac"
+
+    public static func supportDirectory() -> URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let newDir = support.appendingPathComponent(folderName, isDirectory: true)
+        let oldDir = support.appendingPathComponent(legacyFolderName, isDirectory: true)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: newDir.path), fm.fileExists(atPath: oldDir.path) {
+            try? fm.moveItem(at: oldDir, to: newDir)
+        }
+        try? fm.createDirectory(at: newDir, withIntermediateDirectories: true)
+        return newDir
+    }
+}
+
 public final class LocalStore {
     public static let shared = LocalStore()
 
@@ -135,8 +154,7 @@ public final class LocalStore {
         if let dataDir {
             base = URL(fileURLWithPath: dataDir, isDirectory: true)
         } else {
-            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            base = support.appendingPathComponent("GuoDuoMac", isDirectory: true)
+            base = AppPaths.supportDirectory()
         }
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         fileURL = base.appendingPathComponent("library.json")

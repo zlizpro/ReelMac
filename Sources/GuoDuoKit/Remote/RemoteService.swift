@@ -189,7 +189,7 @@ public final class RemoteService {
             return (200, "text/html; charset=utf-8", Data(page.utf8), nil)
         }
         if path == "/manifest.webmanifest" {
-            let m = "{\"name\":\"果多遥控\",\"short_name\":\"果多\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0f0f12\",\"theme_color\":\"#0f0f12\"}"
+            let m = "{\"name\":\"幕客遥控\",\"short_name\":\"幕客\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0f0f12\",\"theme_color\":\"#0f0f12\"}"
             return (200, "application/manifest+json", Data(m.utf8), nil)
         }
         if path == "/app-icon.png" || path == "/guoduo-icon.png" {

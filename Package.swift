@@ -5,7 +5,7 @@ let manifestPath = #filePath
 let vendor = String(manifestPath[..<manifestPath.lastIndex(of: "/")!]) + "/Vendor"
 
 let package = Package(
-    name: "GuoDuoMac",
+    name: "ReelMac",
     platforms: [.macOS(.v13)],
     targets: [
         .target(
@@ -34,7 +34,7 @@ let package = Package(
             dependencies: ["GuoDuoKit"]
         ),
         .executableTarget(
-            name: "GuoDuoMac",
+            name: "ReelMac",
             dependencies: ["GuoDuoKit"],
             swiftSettings: [
                 // 让 Swift 编译器能找到本地 vendored 的 Sparkle.framework module

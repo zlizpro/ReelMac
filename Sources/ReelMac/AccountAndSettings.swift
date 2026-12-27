@@ -24,7 +24,7 @@ public struct LoginView: View {
                 Spacer()
             }
 
-            Text("登录果多账号").font(.title2.bold())
+            Text("登录账号").font(.title2.bold())
             Text("登录后收藏与观看进度会与手机同步。").font(.subheadline).foregroundStyle(.secondary)
 
             Picker("登录方式", selection: $mode) {
@@ -348,7 +348,7 @@ public struct SettingsView: View {
                         ))
                         HStack {
                             Text("设备名称")
-                            TextField("果多TV", text: Binding(
+                            TextField("幕客", text: Binding(
                                 get: { state.auth.tvName },
                                 set: { state.auth.tvName = $0; state.remote.refreshServiceName() }
                             ))

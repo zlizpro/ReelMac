@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 构建 GuoDuoMac。
+# 构建 ReelMac。
 #
 # 注意：本机 CommandLineTools 自带 Swift 6.4.4 + MacOSX27.3.sdk，
 # 该 SDK 的 SwiftUI 把 @State 等属性包装器改成依赖外部宏 SwiftUIMacros，

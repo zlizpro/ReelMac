@@ -2,8 +2,7 @@ import AVFoundation
 import Foundation
 import GuoDuoKit
 
-let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-let dataDir = support.appendingPathComponent("GuoDuoMac", isDirectory: true).path
+let dataDir = AppPaths.supportDirectory().path
 try FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
 
 let done = DispatchSemaphore(value: 0)

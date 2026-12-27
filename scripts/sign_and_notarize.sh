@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# 给 GuoDuoMac.app 嵌入 Sparkle.framework、签名、打 DMG，并在具备 Developer ID 时提交 Apple 公证。
+# 给 ReelMac.app 嵌入 Sparkle.framework、签名、打 DMG，并在具备 Developer ID 时提交 Apple 公证。
 #
 # 本地开发（ad-hoc）：
 #   ./scripts/sign_and_notarize.sh
 # 正式发布：
-#   xcrun notarytool store-credentials "GuoDuoMac-Notary" --apple-id ... --team-id ... --password ...
+#   xcrun notarytool store-credentials "ReelMac-Notary" --apple-id ... --team-id ... --password ...
 #   SPARKLE_FEED_URL="https://your.domain/guoduomac/appcast.xml" \
 #   GUODUO_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 #   ./scripts/sign_and_notarize.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="${APP:-$ROOT/dist/GuoDuoMac.app}"
+APP="${APP:-$ROOT/dist/ReelMac.app}"
 SPARKLE_DIST="$ROOT/Vendor/SparkleDist"
-ENTITLEMENTS="$ROOT/Resources/GuoDuoMac.entitlements"
+ENTITLEMENTS="$ROOT/Resources/ReelMac.entitlements"
 INFO="$APP/Contents/Info.plist"
 RELEASE_DIR="${RELEASE_DIR:-$ROOT/dist/release}"
 
@@ -76,14 +76,14 @@ fi
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$INFO")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$INFO")"
 mkdir -p "$RELEASE_DIR"
-DMG="$RELEASE_DIR/GuoDuoMac-$VERSION.dmg"
+DMG="$RELEASE_DIR/ReelMac-$VERSION.dmg"
 rm -f "$DMG"
-hdiutil create -volname "果多 $VERSION" -srcfolder "$APP" -ov -format UDZO "$DMG"
+hdiutil create -volname "幕客 $VERSION" -srcfolder "$APP" -ov -format UDZO "$DMG"
 echo "DMG: $DMG (version=$VERSION build=$BUILD)"
 
 # 8. Apple 公证（仅 Developer ID 签名可做）
 if [ -n "$IDENTITY" ]; then
-    PROFILE="${NOTARY_PROFILE:-GuoDuoMac-Notary}"
+    PROFILE="${NOTARY_PROFILE:-ReelMac-Notary}"
     echo "NOTARIZE: submitting $DMG with keychain profile $PROFILE ..."
     xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait
     xcrun stapler staple "$DMG"
@@ -93,7 +93,7 @@ if [ -n "$IDENTITY" ]; then
 else
     echo "SKIP NOTARIZATION: 正式发布需 Developer ID Application 证书 + Apple 开发者账号"
     echo "  1) 导入证书到登录钥匙串"
-    echo "  2) xcrun notarytool store-credentials \"GuoDuoMac-Notary\" --apple-id <id> --team-id <team> --password <app-specific-password>"
+    echo "  2) xcrun notarytool store-credentials \"ReelMac-Notary\" --apple-id <id> --team-id <team> --password <app-specific-password>"
     echo "  3) 重跑本脚本"
 fi
 

@@ -9,9 +9,9 @@ public final class UpdateManager: NSObject, ObservableObject, SPUUpdaterDelegate
     public static let shared = UpdateManager()
 
     public enum DefaultsKey {
-        public static let feedURL = "guoduo.update.feedURL"
-        public static let autoCheck = "guoduo.update.autoCheck"
-        public static let autoDownload = "guoduo.update.autoDownload"
+        public static let feedURL = "reelmac.update.feedURL"
+        public static let autoCheck = "reelmac.update.autoCheck"
+        public static let autoDownload = "reelmac.update.autoDownload"
     }
 
     @Published public private(set) var statusText: String = "尚未检查更新"

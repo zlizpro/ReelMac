@@ -6,7 +6,7 @@ import Foundation
 /// - 总开关关闭时拒绝所有 `/api/*` 请求（App 本身照常使用）。
 /// - 设了密码时手机首次要输入密码；验证通过后发 HttpOnly Cookie 授权，
 ///   每次访问自动续期；改/清密码会换一把 HMAC 密钥，所有旧授权立即失效。
-/// - 状态持久化在 `~/Library/Application Support/GuoDuoMac/remote-state.json`（权限 0600），
+/// - 状态持久化在 `~/Library/Application Support/ReelMac/remote-state.json`（权限 0600），
 ///   避免未签名开发版访问系统钥匙串时弹出登录密码框；重启 app 后 tvId / 授权仍有效。
 public final class RemoteAuth {
     public static let shared = RemoteAuth()
@@ -16,7 +16,7 @@ public final class RemoteAuth {
 
     private struct State: Codable {
         var tvId: String = hex(randomBytes(10))
-        var tvName: String = "果多TV"
+        var tvName: String = "幕客"
         var remoteOn: Bool = true
         var pwdSalt: String?
         var pwdHash: String?
@@ -203,8 +203,7 @@ public final class RemoteAuth {
     }
 
     private static func stateFileURL() -> URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return support.appendingPathComponent("GuoDuoMac/remote-state.json")
+        return AppPaths.supportDirectory().appendingPathComponent("remote-state.json")
     }
 
     private func save() {

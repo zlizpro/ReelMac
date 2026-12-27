@@ -96,8 +96,7 @@ public final class AppState: ObservableObject {
     private var lastCareTick = Date()
 
     public init() {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dataDir = support.appendingPathComponent("GuoDuoMac", isDirectory: true).path
+        let dataDir = AppPaths.supportDirectory().path
         try? FileManager.default.createDirectory(atPath: dataDir, withIntermediateDirectories: true)
         do {
             catalog = try CatalogService(dataDir: dataDir)
