@@ -40,7 +40,10 @@ struct RMPlainTextField: NSViewRepresentable {
 
     func updateNSView(_ tf: NSTextField, context: Context) {
         context.coordinator.parent = self
-        if tf.stringValue != text {
+        // 焦点在输入框里时绝不回写 stringValue：否则快速输入/中文输入法组字时，
+        // SwiftUI 重绘触发的 updateNSView 会重置 field editor，导致丢字或候选中断。
+        let editing = context.coordinator.isEditing || tf.currentEditor() != nil
+        if !editing && tf.stringValue != text {
             tf.stringValue = text
             context.coordinator.latestText = text
         }
@@ -60,6 +63,7 @@ struct RMPlainTextField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: RMPlainTextField
         var latestText: String
+        var isEditing = false
         private var lastSubmitAt: TimeInterval = 0
 
         init(_ parent: RMPlainTextField) {
@@ -67,11 +71,26 @@ struct RMPlainTextField: NSViewRepresentable {
             self.latestText = parent.text
         }
 
+        func controlTextDidBeginEditing(_ obj: Notification) {
+            isEditing = true
+        }
+
+        func controlTextDidEndEditing(_ obj: Notification) {
+            isEditing = false
+            guard let tf = obj.object as? NSTextField else { return }
+            let value = tf.stringValue
+            latestText = value
+            if parent.text != value {
+                parent.text = value
+            }
+        }
+
         func controlTextDidChange(_ obj: Notification) {
             guard let tf = obj.object as? NSTextField else { return }
-            latestText = tf.stringValue
-            if parent.text != tf.stringValue {
-                parent.text = tf.stringValue
+            let current = tf.currentEditor()?.string ?? tf.stringValue
+            latestText = current
+            if parent.text != current {
+                parent.text = current
             }
         }
 
@@ -86,8 +105,9 @@ struct RMPlainTextField: NSViewRepresentable {
 
         // Enter 键在 NSTextField 上可能走 action 或 field editor 的 doCommandBy，两者都接住并去重。
         @objc func handleSubmit(_ sender: Any?) {
-            let raw = (sender as? NSTextField)?.stringValue ?? latestText
-            submit(raw.isEmpty ? latestText : raw)
+            let tf = sender as? NSTextField
+            let raw = tf?.currentEditor()?.string ?? (tf?.stringValue ?? latestText)
+            submit(raw)
         }
 
         func control(_ control: NSControl, textView: NSTextView,
