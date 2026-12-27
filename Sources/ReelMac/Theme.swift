@@ -166,6 +166,31 @@ struct RMCover: View {
     }
 }
 
+/// 通用分段选择器（预约页 / 设置页）
+struct RMSegmentedControl: View {
+    let labels: [String]
+    @Binding var index: Int
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
+                Button { index = i } label: {
+                    Text(label)
+                        .font(.system(size: 11, weight: i == index ? .semibold : .regular))
+                        .foregroundStyle(i == index ? Color.rmText : Color.rmSecondary)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(i == index ? Color.rmSurface : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .shadow(color: i == index ? Color.black.opacity(0.10) : .clear, radius: 2, y: 1)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
 /// 主按钮 / 次按钮 / 胶囊风格，供各页统一使用。
 struct RMPrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {

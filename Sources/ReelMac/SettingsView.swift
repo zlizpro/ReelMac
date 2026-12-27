@@ -236,6 +236,19 @@ public struct SettingsView: View {
                 .labelsHidden().pickerStyle(.menu).frame(width: 128)
             }
             divider()
+            row("定时停止", subtitle: state.prefs.sleepTimerMinutes == 0
+                ? "关闭" : "播放满 \(state.prefs.sleepTimerMinutes) 分钟后自动暂停") {
+                Picker("", selection: Binding(
+                    get: { state.prefs.sleepTimerMinutes },
+                    set: { v in state.updatePrefs { $0.sleepTimerMinutes = v } }
+                )) {
+                    ForEach([0, 15, 30, 45, 60, 90, 120], id: \.self) { m in
+                        Text(m == 0 ? "关闭" : "\(m) 分钟").tag(m)
+                    }
+                }
+                .labelsHidden().pickerStyle(.menu).frame(width: 110)
+            }
+            divider()
             row("休息时段", subtitle: WatchCare.rangeLabel(start: state.prefs.restStart, end: state.prefs.restEnd)) {
                 HStack(spacing: 4) {
                     Picker("", selection: Binding(

@@ -67,6 +67,16 @@ struct PosterCard: View {
                             .padding(7)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if let src = OtherSources.sourceLabel(forSeriesID: series.id) {
+                        Text(src)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Color.rmAccent.opacity(0.92), in: RoundedRectangle(cornerRadius: 4))
+                            .padding(7)
+                    }
+                }
                 .shadow(color: Color.black.opacity(hovering ? 0.18 : 0.10),
                         radius: hovering ? 12 : 5, x: 0, y: hovering ? 7 : 3)
                 .scaleEffect(hovering ? 1.012 : 1)
@@ -201,6 +211,9 @@ public struct HomeShelfView: View {
     @State private var heroIndex = 0
     @State private var hotItems: [Series] = []
     @State private var newItems: [Series] = []
+    @State private var xifanItems: [Series] = []
+    @State private var hemaItems: [Series] = []
+    @State private var upcomingItems: [Series] = []
     @State private var continueItems: [ContinueItem] = []
     private let timer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
 
@@ -240,6 +253,15 @@ public struct HomeShelfView: View {
                 cardRow("为你推荐", items: recommendItems, showAll: { state.selectTab(.rank) })
                 cardRow("今日热播", items: hotItems.isEmpty ? state.rankItems : hotItems, showAll: { state.selectTab(.rank) })
                 cardRow("新剧上线", items: newItems, showAll: { state.selectTab(.rank) })
+                if !xifanItems.isEmpty {
+                    cardRow("西饭 · 都市热播", items: xifanItems, showAll: { state.selectTab(.search) })
+                }
+                if !hemaItems.isEmpty {
+                    cardRow("河马 · 免费短剧", items: hemaItems, showAll: { state.selectTab(.search) })
+                }
+                if !upcomingItems.isEmpty {
+                    cardRow("即将上线", items: upcomingItems, showAll: { state.selectTab(.appointments) })
+                }
             }
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
@@ -404,10 +426,23 @@ public struct HomeShelfView: View {
 
     private func loadBoards() async {
         let c = state.catalog
-        let hot = await Task.detached { (try? c.rank(board: "ranklist_hot_play_sc").items) ?? [] }.value
-        let fresh = await Task.detached { (try? c.rank(board: "ranklist_new_rank_sc").items) ?? [] }.value
+        async let hotTask = Task.detached { (try? c.rank(board: "ranklist_hot_play_sc").items) ?? [] }.value
+        async let newTask = Task.detached { (try? c.rank(board: "ranklist_new_rank_sc").items) ?? [] }.value
+        async let upcomingTask = Task.detached { (try? c.rank(board: "ranklist_subscribe").items) ?? [] }.value
+        async let xfTask: OtherSources.OtherPage? = try? OtherSources.shared.browse(
+            source: OtherSourceKind.xifan.rawValue, genre: "", page: 1)
+        async let hmTask: OtherSources.OtherPage? = try? OtherSources.shared.browse(
+            source: OtherSourceKind.hema.rawValue, genre: "", page: 1)
+        let hot = await hotTask
+        let fresh = await newTask
+        let upcoming = await upcomingTask
+        let xf = await xfTask
+        let hm = await hmTask
         hotItems = hot
         newItems = fresh
+        upcomingItems = upcoming
+        xifanItems = xf?.items ?? []
+        hemaItems = hm?.items ?? []
     }
 }
 
@@ -675,7 +710,7 @@ public struct SearchPageView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                pageHeader("搜索")
+                pageHeader("搜索", subtitle: "三源合并：红果 · 西饭 · 河马")
                 HStack(spacing: 10) {
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundStyle(Color.rmMuted)
@@ -707,6 +742,81 @@ public struct SearchPageView: View {
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
         .background(Color.rmCanvas)
+    }
+}
+
+// MARK: - 我的预约
+
+public struct ReservationsPageView: View {
+    @ObservedObject public var state: AppState
+    @State private var tab = 0   // 0 待上线 / 1 已上线
+
+    private var items: [ReservationItem] {
+        tab == 0 ? state.upcomingReservations : state.onlineReservations
+    }
+
+    public var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                pageHeader("预约", subtitle: "新季上线提醒 · 待上线 / 已上线")
+                if !state.isLoggedIn {
+                    VStack(spacing: 10) {
+                        Image(systemName: "calendar.badge.clock")
+                            .font(.system(size: 38, weight: .light)).foregroundStyle(Color.rmMuted)
+                        Text("登录后可查看预约上线提醒")
+                            .font(.system(size: 14, weight: .medium)).foregroundStyle(Color.rmText)
+                        Button("登录") { state.path = [.login] }
+                            .buttonStyle(RMPrimaryButtonStyle())
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 60)
+                } else {
+                    RMSegmentedControl(labels: ["待上线 \(state.upcomingReservations.count)",
+                                                "已上线 \(state.onlineReservations.count)"],
+                                       index: $tab)
+                        .frame(maxWidth: 280, alignment: .leading)
+
+                    if items.isEmpty {
+                        Text(tab == 0 ? "还没有预约的待上线剧集" : "暂无已上线预约")
+                            .font(.system(size: 13)).foregroundStyle(Color.rmSecondary)
+                            .padding(.vertical, 40).frame(maxWidth: .infinity)
+                    } else {
+                        LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                            ForEach(items) { item in
+                                Button {
+                                    Task { await state.openSeries(id: item.seriesId) }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 7) {
+                                        ZStack(alignment: .bottomTrailing) {
+                                            RMCover(urlString: item.cover, title: item.title ?? "未上线剧集")
+                                                .aspectRatio(3 / 4, contentMode: .fit)
+                                            if let pub = item.publishText, !pub.isEmpty {
+                                                Text(pub)
+                                                    .font(.system(size: 10, weight: .medium))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                                    .background(Color.black.opacity(0.58), in: RoundedRectangle(cornerRadius: 4))
+                                                    .padding(7)
+                                            }
+                                        }
+                                        Text(item.title ?? "未命名")
+                                            .font(.system(size: 12, weight: .medium))
+                                            .foregroundStyle(Color.rmText).lineLimit(1)
+                                        if let cnt = item.episodeCount, cnt > 0 {
+                                            Text("全 \(cnt) 集").font(.system(size: 10))
+                                                .foregroundStyle(Color.rmSecondary)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
+        }
+        .background(Color.rmCanvas)
+        .task { state.loadReservations() }
     }
 }
 
@@ -823,6 +933,7 @@ public struct SeriesDetailView: View {
     @ObservedObject public var state: AppState
     public let seriesID: String
     @State private var commentDraft = ""
+    @State private var showEmojiPicker = false
 
     private var loading: Bool { state.detail?.id != seriesID }
 
@@ -837,8 +948,7 @@ public struct SeriesDetailView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Button { state.goBack() } label: {
-                    Label("返回", systemImage: "chevron.left")
+                Button { state.goBack() } label: {                    Label("返回", systemImage: "chevron.left")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.rmText)
                         .padding(.horizontal, 10).frame(height: 28)
@@ -862,6 +972,7 @@ public struct SeriesDetailView: View {
             if state.detail?.id != seriesID {
                 await state.openSeries(id: seriesID)
             }
+            if state.isLoggedIn { state.loadReservations() }
         }
     }
 
@@ -887,6 +998,10 @@ public struct SeriesDetailView: View {
                     if let plays = d.plays, plays > 0 { Text("· \(formatPlays(plays))") }
                     if let r = d.rating, !r.isEmpty { Text("· 评分 \(r)") }
                     if let tag = d.tag, !tag.isEmpty { Text("· \(tag)") }
+                    if let reserved = state.upcomingReservations.first(where: { $0.seriesId == d.id }),
+                       let pub = reserved.publishText, !pub.isEmpty {
+                        Text("· \(pub)")
+                    }
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(Color.rmSecondary)
@@ -909,20 +1024,39 @@ public struct SeriesDetailView: View {
                 }
 
                 HStack(spacing: 9) {
-                    Button {
-                        state.playEpisode(0)
-                    } label: {
-                        Label("播放第 1 集", systemImage: "play.fill")
-                    }
-                    .buttonStyle(RMPrimaryButtonStyle())
-
-                    if let resume, resume.episodeIndex > 0 {
+                    if !d.episodes.isEmpty {
                         Button {
-                            state.playEpisode(resume.episodeIndex - 1, startAtMs: Int64(resume.positionMs))
+                            state.playEpisode(0)
                         } label: {
-                            Label("续播第 \(resume.episodeIndex) 集", systemImage: "clock.arrow.circlepath")
+                            Label("播放第 1 集", systemImage: "play.fill")
+                        }
+                        .buttonStyle(RMPrimaryButtonStyle())
+
+                        if let resume, resume.episodeIndex > 0 {
+                            Button {
+                                state.playEpisode(resume.episodeIndex - 1, startAtMs: Int64(resume.positionMs))
+                            } label: {
+                                Label("续播第 \(resume.episodeIndex) 集", systemImage: "clock.arrow.circlepath")
+                            }
+                            .buttonStyle(RMGhostButtonStyle())
+                        }
+                    } else if OtherSources.isOther(d.id) {
+                        Text("暂无可免费播放的分集")
+                            .font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+                    } else if state.isReserved(d.id) {
+                        Button {
+                            state.setReservation(seriesId: d.id, add: false)
+                        } label: {
+                            Label("已预约", systemImage: "checkmark.circle.fill")
                         }
                         .buttonStyle(RMGhostButtonStyle())
+                    } else {
+                        Button {
+                            state.setReservation(seriesId: d.id, add: true)
+                        } label: {
+                            Label("预约上线", systemImage: "calendar.badge.plus")
+                        }
+                        .buttonStyle(RMPrimaryButtonStyle())
                     }
 
                     Button {
@@ -933,12 +1067,14 @@ public struct SeriesDetailView: View {
                     }
                     .buttonStyle(RMGhostButtonStyle())
 
-                    Button {
-                        state.showNotice("下载剧集将在 Phase 3 接入")
-                    } label: {
-                        Label("下载剧集", systemImage: "arrow.down.circle")
+                    if !OtherSources.isOther(d.id) {
+                        Button {
+                            state.showNotice("下载剧集将在 Phase 3 接入")
+                        } label: {
+                            Label("下载剧集", systemImage: "arrow.down.circle")
+                        }
+                        .buttonStyle(RMGhostButtonStyle())
                     }
-                    .buttonStyle(RMGhostButtonStyle())
                 }
                 .padding(.top, 4)
             }
@@ -969,26 +1105,28 @@ public struct SeriesDetailView: View {
             }
         }
 
-        VStack(alignment: .leading, spacing: 10) {
-            Text("选集 \(d.episodeCount) 集")
-                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
-            LazyVGrid(columns: episodeColumns, spacing: 7) {
-                ForEach(d.episodes) { ep in
-                    let current = state.detail?.id == d.id && state.engine.meta.episodeIndex == ep.index - 1
-                    let watched = (state.store.watched(d.id)?.episodeIndex ?? 0) >= ep.index
-                    Button {
-                        state.playEpisode(ep.index - 1)
-                    } label: {
-                        Text("\(ep.index)")
-                            .font(.system(size: 11, weight: current ? .semibold : .regular))
-                            .foregroundStyle(current ? .white : (watched ? Color.rmMuted : Color.rmText))
-                            .frame(maxWidth: .infinity, minHeight: 32)
-                            .background(current ? Color.rmAccent : (watched ? Color.rmSurface2 : Color.rmSurface),
-                                        in: RoundedRectangle(cornerRadius: 6))
-                            .overlay(RoundedRectangle(cornerRadius: 6)
-                                .stroke(current ? Color.clear : Color.rmBorder, lineWidth: 1))
+        if !d.episodes.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("选集 \(d.episodeCount) 集")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
+                LazyVGrid(columns: episodeColumns, spacing: 7) {
+                    ForEach(d.episodes) { ep in
+                        let current = state.detail?.id == d.id && state.engine.meta.episodeIndex == ep.index - 1
+                        let watched = (state.store.watched(d.id)?.episodeIndex ?? 0) >= ep.index
+                        Button {
+                            state.playEpisode(ep.index - 1)
+                        } label: {
+                            Text("\(ep.index)")
+                                .font(.system(size: 11, weight: current ? .semibold : .regular))
+                                .foregroundStyle(current ? .white : (watched ? Color.rmMuted : Color.rmText))
+                                .frame(maxWidth: .infinity, minHeight: 32)
+                                .background(current ? Color.rmAccent : (watched ? Color.rmSurface2 : Color.rmSurface),
+                                            in: RoundedRectangle(cornerRadius: 6))
+                                .overlay(RoundedRectangle(cornerRadius: 6)
+                                    .stroke(current ? Color.clear : Color.rmBorder, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
@@ -1007,7 +1145,7 @@ public struct SeriesDetailView: View {
                             .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(c.user ?? "观众").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.rmText)
-                            Text(c.text ?? "").font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+                            Text(CommentEmoji.render(c.text ?? "")).font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
                         }
                         Spacer(minLength: 0)
                     }
@@ -1016,22 +1154,44 @@ public struct SeriesDetailView: View {
                         Rectangle().fill(Color.rmBorder).frame(height: 1)
                     }
                 }
+                let commentsDisabled = !state.isLoggedIn || OtherSources.isOther(d.id)
                 HStack(spacing: 8) {
-                    TextField(state.isLoggedIn ? "写评论…" : "登录后可发表评论", text: $commentDraft)
+                    Button {
+                        showEmojiPicker.toggle()
+                    } label: {
+                        Text("😀").font(.system(size: 17))
+                            .frame(width: 30, height: 30)
+                            .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 7))
+                            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.rmBorder, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(commentsDisabled)
+                    .help("插入表情")
+                    .popover(isPresented: $showEmojiPicker) {
+                        EmojiPickerView { token in
+                            commentDraft += token
+                            showEmojiPicker = false
+                        }
+                    }
+
+                    TextField(OtherSources.isOther(d.id) ? "当前片源暂不支持评论"
+                              : (state.isLoggedIn ? "写评论…" : "登录后可发表评论"),
+                              text: $commentDraft)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.rmText)
                         .padding(.horizontal, 10).frame(height: 32)
                         .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 7))
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color.rmBorder, lineWidth: 1))
-                        .disabled(!state.isLoggedIn)
+                        .disabled(commentsDisabled)
                     Button("发送") {
                         let text = commentDraft
                         commentDraft = ""
+                        showEmojiPicker = false
                         state.sendComment(text)
                     }
                     .buttonStyle(RMPrimaryButtonStyle())
-                    .disabled(!state.isLoggedIn)
+                    .disabled(commentsDisabled)
                 }
                 .padding(.top, 10)
             }

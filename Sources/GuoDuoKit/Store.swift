@@ -112,8 +112,46 @@ public struct AppPreferences: Codable, Sendable {
     public var speedLocked: Bool = false           // 换集保持倍速
     public var playSpeed: Float = 1.0
     public var playbackSpeed: Float = 1.0
+    public var sleepTimerMinutes: Int = 0          // 定时停止（0 关闭）
+    public var usageConsent: Bool = false          // 首次使用须知同意门
+
+    enum CodingKeys: String, CodingKey {
+        case quality, autoplayNext, themeMode, homePreview, ambientLevel
+        case danmakuEnabled, danmakuSpeedIndex, danmakuSizeIndex, danmakuAlphaIndex
+        case danmakuLineIndex, danmakuPositionIndex
+        case careRemindOn, clockMode, restOn, restStart, restEnd, restWarnSeconds
+        case speedLocked, playSpeed, playbackSpeed
+        case sleepTimerMinutes, usageConsent
+    }
 
     public init() {}
+
+    /// 旧版 library.json 没有新字段时使用默认值，避免整份设置解码失败。
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        quality = (try? c.decodeIfPresent(String.self, forKey: .quality)) ?? "720p"
+        autoplayNext = (try? c.decodeIfPresent(Bool.self, forKey: .autoplayNext)) ?? true
+        themeMode = (try? c.decodeIfPresent(Int.self, forKey: .themeMode)) ?? 1
+        homePreview = (try? c.decodeIfPresent(Bool.self, forKey: .homePreview)) ?? true
+        ambientLevel = (try? c.decodeIfPresent(Int.self, forKey: .ambientLevel)) ?? 0
+        danmakuEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .danmakuEnabled)) ?? true
+        danmakuSpeedIndex = (try? c.decodeIfPresent(Int.self, forKey: .danmakuSpeedIndex)) ?? 1
+        danmakuSizeIndex = (try? c.decodeIfPresent(Int.self, forKey: .danmakuSizeIndex)) ?? 1
+        danmakuAlphaIndex = (try? c.decodeIfPresent(Int.self, forKey: .danmakuAlphaIndex)) ?? 2
+        danmakuLineIndex = (try? c.decodeIfPresent(Int.self, forKey: .danmakuLineIndex)) ?? 0
+        danmakuPositionIndex = (try? c.decodeIfPresent(Int.self, forKey: .danmakuPositionIndex)) ?? 0
+        careRemindOn = (try? c.decodeIfPresent(Bool.self, forKey: .careRemindOn)) ?? true
+        clockMode = (try? c.decodeIfPresent(Int.self, forKey: .clockMode)) ?? 0
+        restOn = (try? c.decodeIfPresent(Bool.self, forKey: .restOn)) ?? false
+        restStart = (try? c.decodeIfPresent(Int.self, forKey: .restStart)) ?? (23 * 60 + 30)
+        restEnd = (try? c.decodeIfPresent(Int.self, forKey: .restEnd)) ?? (7 * 60)
+        restWarnSeconds = (try? c.decodeIfPresent(Int.self, forKey: .restWarnSeconds)) ?? 60
+        speedLocked = (try? c.decodeIfPresent(Bool.self, forKey: .speedLocked)) ?? false
+        playSpeed = (try? c.decodeIfPresent(Float.self, forKey: .playSpeed)) ?? 1.0
+        playbackSpeed = (try? c.decodeIfPresent(Float.self, forKey: .playbackSpeed)) ?? 1.0
+        sleepTimerMinutes = (try? c.decodeIfPresent(Int.self, forKey: .sleepTimerMinutes)) ?? 0
+        usageConsent = (try? c.decodeIfPresent(Bool.self, forKey: .usageConsent)) ?? false
+    }
 }
 
 /// 本地收藏 / 历史 / 设置仓库：线程安全，原子落盘，权限 0600。

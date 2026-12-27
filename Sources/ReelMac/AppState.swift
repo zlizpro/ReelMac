@@ -87,6 +87,8 @@ public final class AppState: ObservableObject {
     @Published public var clockOverlay: String?
     @Published public var restSecondsLeft: Int?
     @Published public var menuConfig = GlassMenu.Configuration()
+    @Published public var onlineReservations: [ReservationItem] = []
+    @Published public var upcomingReservations: [ReservationItem] = []
 
     public let catalog: CatalogService
     public let media: MediaService
@@ -102,6 +104,7 @@ public final class AppState: ObservableObject {
     private var careTimer: Timer?
     private var noticeTask: Task<Void, Never>?
     private var lastCareTick = Date()
+    private var sleepAccumMs: Double = 0
 
     public init() {
         let dataDir = AppPaths.supportDirectory().path
@@ -129,7 +132,7 @@ public final class AppState: ObservableObject {
         }
         engine.onEpisodeEnd = { [weak self] in
             guard let self, self.prefs.autoplayNext else { return }
-            Task { @MainActor in self.playEpisode(self.engine.meta.episodeIndex + 1) }
+            Task { @MainActor in self.advanceToNextEpisode() }
         }
         engine.onProgressMs = { [weak self] ms in
             guard let self, let detail = self.detail,
@@ -168,6 +171,7 @@ public final class AppState: ObservableObject {
     // MARK: - 启动 / 停止
 
     public func start() async {
+        guard prefs.usageConsent else { return }
         guard !started else { return }
         started = true
         status = .loading
@@ -232,15 +236,24 @@ public final class AppState: ObservableObject {
             let me = try? c.me()
             var favs: [LibraryEntry] = []
             var hist: [LibraryEntry] = []
+            var onlineRes: [ReservationItem] = []
+            var upcomingRes: [ReservationItem] = []
             if me?.loggedIn == true {
                 favs = (try? c.favoritesList()) ?? []
                 hist = (try? c.historyList(limit: 200)) ?? []
+                onlineRes = (try? c.reservations(online: true)) ?? []
+                upcomingRes = (try? c.reservations(online: false)) ?? []
             }
             await MainActor.run {
                 self.meInfo = me
                 if me?.loggedIn == true {
                     self.store.replaceCloudFavorites(favs)
                     self.store.replaceCloudHistory(hist)
+                    self.onlineReservations = onlineRes
+                    self.upcomingReservations = upcomingRes
+                } else {
+                    self.onlineReservations = []
+                    self.upcomingReservations = []
                 }
                 self.favorites = self.store.favorites()
                 self.historyItems = self.store.history()
@@ -252,7 +265,56 @@ public final class AppState: ObservableObject {
     public func logout() {
         catalog.logout()
         meInfo = nil
+        onlineReservations = []
+        upcomingReservations = []
         showNotice("已退出登录")
+    }
+
+    // MARK: - 预约（Phase 2）
+
+    public func isReserved(_ seriesId: String) -> Bool {
+        upcomingReservations.contains { $0.seriesId == seriesId }
+    }
+
+    public func loadReservations() {
+        guard isLoggedIn else {
+            onlineReservations = []
+            upcomingReservations = []
+            return
+        }
+        let c = catalog
+        Task.detached { [weak self] in
+            let on = (try? c.reservations(online: true)) ?? []
+            let off = (try? c.reservations(online: false)) ?? []
+            await MainActor.run {
+                self?.onlineReservations = on
+                self?.upcomingReservations = off
+            }
+        }
+    }
+
+    public func setReservation(seriesId: String, add: Bool) {
+        guard isLoggedIn else {
+            showNotice("请先登录后预约上线提醒")
+            return
+        }
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                try c.setReservation(seriesId: seriesId, add: add)
+                let on = (try? c.reservations(online: true)) ?? []
+                let off = (try? c.reservations(online: false)) ?? []
+                await MainActor.run {
+                    self?.onlineReservations = on
+                    self?.upcomingReservations = off
+                    self?.showNotice(add ? "已预约" : "已取消预约")
+                }
+            } catch {
+                await MainActor.run {
+                    self?.showNotice("预约失败：\(error.localizedDescription)")
+                }
+            }
+        }
     }
 
     public func toggleFavorite(_ id: String, enabled: Bool? = nil) {
@@ -279,7 +341,7 @@ public final class AppState: ObservableObject {
     }
 
     private func pushFavoriteToCloud(_ id: String, add: Bool) {
-        guard isLoggedIn else { return }
+        guard isLoggedIn, !OtherSources.isOther(id) else { return }
         let c = catalog
         Task.detached {
             try? c.favoriteSet(seriesId: id, add: add)
@@ -314,6 +376,23 @@ public final class AppState: ObservableObject {
         let previewPos = preview.previewPosition(seriesId: id)
         preview.cancel()
         let startAt = resumeAtMs ?? previewPos ?? 0
+
+        if OtherSources.isOther(id) {
+            do {
+                let d = try await OtherSources.shared.detail(seriesId: id)
+                detail = d
+                seasons = []
+                gears = []
+                danmaku = []
+                comments = []
+                path = [.detail(id)]
+                if startAt > 0 { showNotice("从上次观看位置继续") }
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            return
+        }
+
         do {
             let c = catalog
             let d = try await Task.detached { try c.detail(id: id) }.value
@@ -347,6 +426,31 @@ public final class AppState: ObservableObject {
         let resume = startAtMs > 0 ? startAtMs : Int64((store.resumePosition(seriesID)?.positionMs ?? 0))
         Task.detached { [weak self] in
             guard let self else { return }
+            if OtherSources.isOther(seriesID) {
+                do {
+                    let list = try await OtherSources.shared.play(seriesId: seriesID, vid: epVid)
+                    await MainActor.run {
+                        self.gears = list
+                        self.danmaku = []
+                        self.comments = []
+                        guard let picked = list.first else {
+                            self.errorMessage = "这一集暂无可播放地址"
+                            return
+                        }
+                        self.engine.setRate(self.prefs.playbackSpeed)
+                        self.engine.load(gear: picked, startAt: Double(resume) / 1000.0, autoPlay: true,
+                                         meta: PlaybackMeta(seriesId: seriesID, title: seriesTitle,
+                                                            cover: seriesCover,
+                                                            episodeIndex: clamped, episodeNo: epNo),
+                                         gears: list)
+                        self.path = [.detail(seriesID), .player(seriesID)]
+                        self.syncMenuConfig()
+                    }
+                } catch {
+                    await MainActor.run { self.errorMessage = error.localizedDescription }
+                }
+                return
+            }
             do {
                 let list = try media.gears(for: epVid)
                 let picked = media.pickGear(list, prefer: quality)
@@ -373,6 +477,23 @@ public final class AppState: ObservableObject {
         }
     }
 
+    /// 自动连播：本季下一集；播完最后一集时切到下一季第 1 集。
+    public func advanceToNextEpisode() {
+        guard let d = detail else { return }
+        let next = engine.meta.episodeIndex + 1
+        if next < d.episodes.count {
+            playEpisode(next)
+            return
+        }
+        guard let i = seasons.firstIndex(where: { $0.id == d.id }), i + 1 < seasons.count else { return }
+        let nextSeason = seasons[i + 1]
+        Task { @MainActor in
+            await openSeries(id: nextSeason.id)
+            guard detail?.id == nextSeason.id else { return }
+            playEpisode(0)
+        }
+    }
+
     public func selectGear(_ gear: Gear) {
         engine.switchGear(to: gear)
         updatePrefs { $0.quality = gear.definition ?? $0.quality }
@@ -388,6 +509,7 @@ public final class AppState: ObservableObject {
     public func updatePrefs(_ mutate: (inout AppPreferences) -> Void) {
         store.updatePrefs(mutate)
         prefs = store.prefs
+        if prefs.sleepTimerMinutes == 0 { sleepAccumMs = 0 }
         if let mode = ThemeMode(rawValue: prefs.themeMode) { themeMode = mode }
         syncMenuConfig()
     }
@@ -407,16 +529,25 @@ public final class AppState: ObservableObject {
     public func runSearch(_ q: String) {
         searchQuery = q
         guard !q.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { searchResults = []; return }
+        let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        let c = catalog
         Task.detached { [weak self] in
             guard let self else { return }
+            var coreItems: [Series] = []
+            var coreError: String?
             do {
-                let res = try self.catalog.searchWithFallback(q: q)
-                await MainActor.run { self.searchResults = res.items }
+                coreItems = try c.searchWithFallback(q: query).items
             } catch {
-                await MainActor.run {
-                    self.searchResults = (try? self.catalog.suggest(q: q).series) ?? []
-                    self.errorMessage = error.localizedDescription
-                }
+                coreError = error.localizedDescription
+                coreItems = (try? c.suggest(q: query).series) ?? []
+            }
+            let other = await OtherSources.shared.searchOtherSources(keyword: query, page: 1)
+            let combined = coreItems + other.filter { o in !coreItems.contains(where: { $0.id == o.id }) }
+            await MainActor.run {
+                self.searchResults = combined
+                if coreItems.isEmpty && !other.isEmpty { self.errorMessage = nil }
+                else if let coreError, combined.isEmpty { self.errorMessage = coreError }
+                else { self.errorMessage = nil }
             }
         }
     }
@@ -484,11 +615,32 @@ public final class AppState: ObservableObject {
     }
 
     private func careTick() {
-        guard engine.state == .playing else { return }
         let now = Date()
+        if isResting {
+            if engine.state == .playing { engine.pause() }
+            lastCareTick = now
+            restSecondsLeft = 0
+            return
+        }
+        guard engine.state == .playing else {
+            lastCareTick = now
+            return
+        }
         let delta = now.timeIntervalSince(lastCareTick)
         lastCareTick = now
         guard delta < 10 else { return }   // 暂停或后台回来不补算
+
+        // 定时停止：只累计真正播放的时间
+        if prefs.sleepTimerMinutes > 0 {
+            sleepAccumMs += delta * 1000
+            if sleepAccumMs >= Double(prefs.sleepTimerMinutes) * 60_000 {
+                sleepAccumMs = 0
+                engine.pause()
+                showNotice("定时停止：已暂停播放")
+            }
+        } else {
+            sleepAccumMs = 0
+        }
 
         if let minutes = care.onWatching(remindOn: prefs.careRemindOn, now: now) {
             careMessage = "已连续观看 \(WatchCare.durationLabel(minutes))，休息一下吧"

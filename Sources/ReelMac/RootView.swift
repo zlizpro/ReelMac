@@ -40,6 +40,16 @@ public struct RootView: View {
         .background(Color.rmCanvas)
         .preferredColorScheme(state.isDark ? .dark : .light)
         .overlay(alignment: .bottom) { toastOverlay }
+        .overlay {
+            if !state.prefs.usageConsent {
+                UsageConsentView(state: state)
+            }
+        }
+        .overlay {
+            if state.prefs.usageConsent && state.isResting {
+                RestModeView(state: state)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .guoduoRemoteKey)) { note in
             guard let key = note.userInfo?["key"] as? String,
                   let phase = note.userInfo?["phase"] as? String else { return }
@@ -320,10 +330,7 @@ public struct RootView: View {
             case .history:
                 LibraryPageView(state: state, kind: .history)
             case .appointments:
-                PlaceholderPageView(state: state, title: "预约",
-                                    subtitle: "新季预约即将上线",
-                                    detail: "Phase 2 接入 lvguo-core 1.5.2 的 reservation.set 后启用。",
-                                    symbol: "calendar")
+                ReservationsPageView(state: state)
             case .downloads:
                 PlaceholderPageView(state: state, title: "下载",
                                     subtitle: "离线缓存即将上线",
