@@ -88,6 +88,7 @@ public struct PlayerView: View {
     public var onNext: (() -> Void)?
     public var onBack: (() -> Void)?
     public var onRevealMenu: (() -> Void)?
+    public var onShowDiagnostics: (() -> Void)? = nil
 
     public init(engine: PlaybackEngine,
                 title: String? = nil,
@@ -100,7 +101,8 @@ public struct PlayerView: View {
                 onPrev: (() -> Void)? = nil,
                 onNext: (() -> Void)? = nil,
                 onBack: (() -> Void)? = nil,
-                onRevealMenu: (() -> Void)? = nil) {
+                onRevealMenu: (() -> Void)? = nil,
+                onShowDiagnostics: (() -> Void)? = nil) {
         self.engine = engine
         self.title = title
         self.coverURL = coverURL
@@ -113,6 +115,7 @@ public struct PlayerView: View {
         self.onNext = onNext
         self.onBack = onBack
         self.onRevealMenu = onRevealMenu
+        self.onShowDiagnostics = onShowDiagnostics
     }
 
     public var body: some View {
@@ -146,8 +149,17 @@ public struct PlayerView: View {
 
             VStack {
                 if let onRevealMenu {
-                    HStack {
+                    HStack(spacing: 8) {
                         Spacer()
+                        if let onShowDiagnostics {
+                            Button(action: onShowDiagnostics) {
+                                Label("诊断", systemImage: "stethoscope")
+                                    .font(.subheadline).foregroundStyle(.white)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                        }
                         Button(action: onRevealMenu) {
                             Label("菜单", systemImage: "slider.horizontal.3")
                                 .font(.subheadline).foregroundStyle(.white)
@@ -155,8 +167,8 @@ public struct PlayerView: View {
                         .buttonStyle(.plain)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.trailing, 20)
                     }
+                    .padding(.trailing, 20)
                 }
                 if let title, let onBack {
                     HStack {

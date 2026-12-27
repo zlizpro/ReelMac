@@ -6,6 +6,7 @@ public struct RootView: View {
     @ObservedObject public var state: AppState
     @AppStorage("reelmac.sidebarCollapsed") private var sidebarCollapsed = false
     @State private var hoveringSidebarToggle = false
+    @State private var showDiagnostics = false
 
     public init(state: AppState) {
         self.state = state
@@ -56,6 +57,9 @@ public struct RootView: View {
             handleRemoteKey(key, phase: phase)
         }
         .task { await state.start() }
+        .sheet(isPresented: $showDiagnostics) {
+            PlaybackDiagnosticsView(state: state)
+        }
     }
 
     // MARK: - 侧边栏
@@ -259,6 +263,20 @@ public struct RootView: View {
             Spacer(minLength: 8)
 
             HStack(spacing: 8) {
+                Button {
+                    showDiagnostics = true
+                } label: {
+                    Label("诊断", systemImage: "stethoscope")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Color.rmSecondary)
+                        .padding(.horizontal, 10).frame(height: 30)
+                        .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.rmBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("播放诊断面板")
+
                 Button {
                     state.path.append(.remoteQR)
                 } label: {

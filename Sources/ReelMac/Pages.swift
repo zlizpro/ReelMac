@@ -1385,6 +1385,7 @@ public struct SeriesDetailView: View {
 public struct PlayerContainerView: View {
     @ObservedObject public var state: AppState
     @State private var glassShowing = false
+    @State private var showDiagnostics = false
 
     public var body: some View {
         ZStack(alignment: .top) {
@@ -1401,7 +1402,8 @@ public struct PlayerContainerView: View {
                 onPrev: { state.playEpisode(state.engine.meta.episodeIndex - 1) },
                 onNext: { state.playEpisode(state.engine.meta.episodeIndex + 1) },
                 onBack: { state.goBack() },
-                onRevealMenu: { glassShowing = true; state.syncMenuConfig() }
+                onRevealMenu: { glassShowing = true; state.syncMenuConfig() },
+                onShowDiagnostics: { showDiagnostics = true }
             )
 
             GlassMenu(isShowing: $glassShowing, config: $state.menuConfig)
@@ -1452,6 +1454,9 @@ public struct PlayerContainerView: View {
             .allowsHitTesting(false)
         }
         .onAppear { state.syncMenuConfig() }
+        .sheet(isPresented: $showDiagnostics) {
+            PlaybackDiagnosticsView(state: state)
+        }
     }
 }
 

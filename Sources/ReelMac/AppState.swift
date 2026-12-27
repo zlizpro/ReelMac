@@ -677,6 +677,20 @@ public final class AppState: ObservableObject {
         syncMenuConfig()
     }
 
+    /// 播放诊断面板的「重试」：刷新取流并重载当前集（保留当前进度）。
+    public func retryCurrentPlayback() {
+        guard let d = detail, !d.episodes.isEmpty else {
+            showNotice("当前没有可重试的剧集")
+            return
+        }
+        let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
+        let vid = d.episodes[idx].vid
+        if !OtherSources.isOther(d.id) { media.invalidate(vid) }
+        let pos = Int64(max(0, engine.currentTime) * 1000)
+        showNotice("正在重试第 \(d.episodes[idx].index) 集…")
+        playEpisode(idx, startAtMs: pos)
+    }
+
     public func updatePrefs(_ mutate: (inout AppPreferences) -> Void) {
         store.updatePrefs(mutate)
         prefs = store.prefs
