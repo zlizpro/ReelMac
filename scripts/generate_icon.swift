@@ -22,7 +22,7 @@ func roundRect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ r: CGFl
 }
 
 // 以 1024 基准坐标绘制图标（top-left 原点）
-// 方案 3「幕中 Mac」：描边 Mac 窗口 + 顶部三小点 + 窗内大 M（幕客首字母）+ 底座
+// 方案 C「折幕 M」：去掉设备外框，两笔圆润折线暗示「幕 / M」+ 一道基线
 func drawIcon(_ cg: CGContext, size: CGFloat) {
     let s = size / 1024.0
     cg.saveGState()
@@ -35,49 +35,27 @@ func drawIcon(_ cg: CGContext, size: CGFloat) {
     cg.setFillColor(bg)
     cg.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
 
-    // Mac 窗口描边（实心厚线，16px 下仍清晰）
-    cg.setStrokeColor(frame)
-    cg.setLineWidth(32)
+    // 两笔折线构成抽象 M（幕客 / Muke 首字母，亦如幕布折痕）
+    cg.setStrokeColor(light)
+    cg.setLineWidth(104)
+    cg.setLineCap(.round)
     cg.setLineJoin(.round)
-    cg.addPath(roundRect(166, 206, 692, 516, 56))
+    let m = CGMutablePath()
+    m.move(to: CGPoint(x: 236, y: 748))
+    m.addLine(to: CGPoint(x: 236, y: 288))
+    m.addLine(to: CGPoint(x: 512, y: 604))
+    m.addLine(to: CGPoint(x: 788, y: 288))
+    m.addLine(to: CGPoint(x: 788, y: 748))
+    cg.addPath(m)
     cg.strokePath()
 
-    // 顶部三个 Mac 窗口点（在上边框上以负形挖出，避免与粗边框同色融合）
-    cg.setFillColor(bg)
-    for cx in [242.0, 282.0, 322.0] {
-        cg.addPath(CGPath(ellipseIn: CGRect(x: cx - 10, y: 196, width: 20, height: 20), transform: nil))
-        cg.fillPath()
-    }
-
-    // 窗内大 M（「幕客 / Muke」首字母，与 Mac 构成 M-in-Mac）
-    let m = CGMutablePath()
-    m.move(to: CGPoint(x: 286, y: 616))
-    m.addLine(to: CGPoint(x: 286, y: 308))
-    m.addLine(to: CGPoint(x: 356, y: 308))
-    m.addLine(to: CGPoint(x: 512, y: 508))
-    m.addLine(to: CGPoint(x: 668, y: 308))
-    m.addLine(to: CGPoint(x: 738, y: 308))
-    m.addLine(to: CGPoint(x: 738, y: 616))
-    m.addLine(to: CGPoint(x: 672, y: 616))
-    m.addLine(to: CGPoint(x: 672, y: 424))
-    m.addLine(to: CGPoint(x: 540, y: 598))
-    m.addLine(to: CGPoint(x: 484, y: 598))
-    m.addLine(to: CGPoint(x: 352, y: 424))
-    m.addLine(to: CGPoint(x: 352, y: 616))
-    m.closeSubpath()
-    cg.setFillColor(light)
-    cg.setStrokeColor(light)
-    cg.setLineWidth(16)
-    cg.setLineJoin(.round)
-    cg.addPath(m)
-    cg.drawPath(using: .fillStroke)
-
-    // Mac 支架与底座
-    cg.setFillColor(frame)
-    cg.addPath(roundRect(458, 738, 108, 54, 8))
-    cg.fillPath()
-    cg.addPath(roundRect(382, 792, 260, 40, 18))
-    cg.fillPath()
+    // 底部基线（幕台 / 地平线）
+    cg.setStrokeColor(frame)
+    cg.setLineWidth(36)
+    cg.setLineCap(.round)
+    cg.move(to: CGPoint(x: 404, y: 856))
+    cg.addLine(to: CGPoint(x: 620, y: 856))
+    cg.strokePath()
 
     cg.restoreGState()
 }
