@@ -4,6 +4,7 @@ import SwiftUI
 
 public struct RootView: View {
     @ObservedObject public var state: AppState
+    @AppStorage("reelmac.sidebarCollapsed") private var sidebarCollapsed = false
 
     public init(state: AppState) {
         self.state = state
@@ -51,22 +52,35 @@ public struct RootView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 9) {
-                Text("幕")
-                    .font(.system(size: 16, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .background(
-                        LinearGradient(colors: [Color.rmAccent, Color(red: 0.12, green: 0.42, blue: 0.23)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("幕客").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.rmText)
-                    Text("REELMAC").font(.system(size: 9, weight: .medium)).tracking(1.2)
-                        .foregroundStyle(Color.rmMuted)
+                Image(nsImage: RMAppIcon.image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 32, height: 32)
+                if !sidebarCollapsed {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("幕客").font(.system(size: 16, weight: .bold)).foregroundStyle(Color.rmText)
+                        Text("REELMAC").font(.system(size: 9, weight: .medium)).tracking(1.2)
+                            .foregroundStyle(Color.rmMuted)
+                    }
+                    Spacer(minLength: 0)
+                    Button { toggleSidebar() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.rmSecondary)
+                            .frame(width: 22, height: 22)
+                            .background(Color.rmSurface.opacity(0.72),
+                                        in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .stroke(Color.rmBorder, lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .help("收起侧边栏")
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 18).padding(.bottom, 14)
+            .padding(.horizontal, sidebarCollapsed ? 0 : 16)
+            .frame(maxWidth: .infinity, alignment: sidebarCollapsed ? .center : .leading)
+            .padding(.top, 18).padding(.bottom, 14)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
@@ -87,16 +101,32 @@ public struct RootView: View {
 
             accountArea
         }
-        .frame(width: 214)
-        .background(Color.rmSidebar)
+        .frame(width: sidebarCollapsed ? 68 : 214)
+        .background(RMSidebarMaterial())
+        .clipped()
+        .animation(.easeInOut(duration: 0.18), value: sidebarCollapsed)
     }
 
+    private func toggleSidebar() {
+        withAnimation(.easeInOut(duration: 0.18)) {
+            sidebarCollapsed.toggle()
+        }
+    }
+
+    @ViewBuilder
     private func navLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 10, weight: .medium))
-            .foregroundStyle(Color.rmMuted)
-            .padding(.horizontal, 10)
-            .padding(.top, 10).padding(.bottom, 5)
+        if sidebarCollapsed {
+            Rectangle().fill(Color.rmBorder.opacity(0.7))
+                .frame(height: 1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+        } else {
+            Text(text)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Color.rmMuted)
+                .padding(.horizontal, 10)
+                .padding(.top, 10).padding(.bottom, 5)
+        }
     }
 
     private func navButton(_ tab: MainTab) -> some View {
@@ -104,58 +134,81 @@ public struct RootView: View {
         return Button {
             state.selectTab(tab)
         } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: sidebarCollapsed ? 0 : 9) {
                 Image(systemName: tab.symbol)
-                    .font(.system(size: 13, weight: .regular))
+                    .symbolVariant(selected ? .fill : .none)
+                    .symbolRenderingMode(.monochrome)
+                    .font(.system(size: 14, weight: .medium))
                     .frame(width: 17)
-                    .opacity(selected ? 1 : 0.78)
-                Text(tab.rawValue)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
-                Spacer(minLength: 0)
+                    .opacity(selected ? 1 : 0.82)
+                if !sidebarCollapsed {
+                    Text(tab.rawValue)
+                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    Spacer(minLength: 0)
+                }
             }
             .foregroundStyle(selected ? Color.rmAccentStrong : Color.rmText)
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, sidebarCollapsed ? 0 : 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity)
             .background(selected ? Color.rmAccentSoft : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(tab.rawValue)
     }
 
     @ViewBuilder
     private var accountArea: some View {
         VStack(alignment: .leading, spacing: 8) {
             Rectangle().fill(Color.rmBorder).frame(height: 1)
-            HStack(spacing: 8) {
-                Text(state.isLoggedIn ? "已" : "未")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.rmMuted)
-                    .frame(width: 28, height: 28)
-                    .background(Color.rmSurface, in: Circle())
-                    .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(state.isLoggedIn ? (state.meInfo?.accountId ?? "已登录") : "未登录")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.rmText).lineLimit(1)
-                    Text(state.isLoggedIn ? "收藏与进度可同步" : "登录以同步追剧")
-                        .font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+            if sidebarCollapsed {
+                Button {
+                    if state.isLoggedIn { state.logout() } else { state.path = [.login] }
+                } label: {
+                    Image(systemName: state.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle")
+                        .font(.system(size: 21, weight: .medium))
+                        .foregroundStyle(state.isLoggedIn ? Color.rmAccent : Color.rmMuted)
+                        .frame(width: 34, height: 34)
+                        .background(Color.rmSurface, in: Circle())
+                        .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
                 }
-                Spacer(minLength: 0)
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .help(state.isLoggedIn ? "退出登录" : "登录")
+            } else {
+                HStack(spacing: 8) {
+                    Text(state.isLoggedIn ? "已" : "未")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.rmMuted)
+                        .frame(width: 28, height: 28)
+                        .background(Color.rmSurface, in: Circle())
+                        .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(state.isLoggedIn ? (state.meInfo?.accountId ?? "已登录") : "未登录")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color.rmText).lineLimit(1)
+                        Text(state.isLoggedIn ? "收藏与进度可同步" : "登录以同步追剧")
+                            .font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                    }
+                    Spacer(minLength: 0)
+                }
+                Button {
+                    if state.isLoggedIn { state.logout() } else { state.path = [.login] }
+                } label: {
+                    Text(state.isLoggedIn ? "退出登录" : "登录")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(state.isLoggedIn ? Color.rmText : .white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(state.isLoggedIn ? Color.rmSurface : Color.rmAccent,
+                                    in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(state.isLoggedIn ? Color.rmBorder : Color.clear, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
-            Button {
-                if state.isLoggedIn { state.logout() } else { state.path = [.login] }
-            } label: {
-                Text(state.isLoggedIn ? "退出登录" : "登录")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(state.isLoggedIn ? Color.rmText : .white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-                    .background(state.isLoggedIn ? Color.rmSurface : Color.rmAccent,
-                                in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .stroke(state.isLoggedIn ? Color.rmBorder : Color.clear, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
         }
         .padding(.horizontal, 12).padding(.bottom, 12)
     }
@@ -164,6 +217,18 @@ public struct RootView: View {
 
     private var topBar: some View {
         HStack(spacing: 14) {
+            Button { toggleSidebar() } label: {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.rmSecondary)
+                    .frame(width: 28, height: 28)
+                    .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .stroke(Color.rmBorder, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .help(sidebarCollapsed ? "展开侧边栏" : "收起侧边栏")
+
             Text(pageTitle)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Color.rmText)

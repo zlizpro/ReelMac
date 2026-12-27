@@ -1,6 +1,37 @@
 import AppKit
 import SwiftUI
 
+/// 主程序 AppIcon（侧边栏品牌区使用真实应用图标，而不是文字占位 Logo）。
+enum RMAppIcon {
+    static var image: NSImage {
+        if let icon = NSApp.applicationIconImage, icon.size.width > 0 {
+            return icon
+        }
+        if let url = Bundle.main.url(forResource: "app-icon", withExtension: "png"),
+           let img = NSImage(contentsOf: url) {
+            return img
+        }
+        return NSImage()
+    }
+}
+
+/// 原生侧边栏材质（NSVisualEffectView .sidebar）。
+struct RMSidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .withinWindow
+        view.state = .active
+        view.isEmphasized = false
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = .sidebar
+        nsView.state = .active
+    }
+}
+
 /// 桌面草图对应的语义色：浅色为 macOS 资料库质感，深色沿用原 ReelMac 深色观感。
 extension Color {
     private static func dynamic(light: NSColor, dark: NSColor) -> Color {
