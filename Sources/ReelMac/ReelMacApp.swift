@@ -7,10 +7,14 @@ extension Notification.Name {
     static let guoduoFocusPlayerWindow = Notification.Name("com.reelmac.focus.player")
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var keyMonitor: Any?
     private var windowObservers: [NSObjectProtocol] = []
+    private var mainMenu: NSMenu?
+    private var menuGuardTimer: Timer?
     var onTerminate: (() -> Void)?
+    var onCommand: ((String) -> Void)?
+    var isPlayerActive: (() -> Bool)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         StartupTrace.mark("appLaunch")
@@ -53,16 +57,119 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
             windowObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 self?.refreshDockBadge()
+                self?.installMainMenu()
             })
         }
+        windowObservers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification,
+                                                 object: nil, queue: .main) { [weak self] _ in
+            self?.installMainMenu()
+        })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.installMainMenu() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.installMainMenu() }
+        menuGuardTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if let m = NSApp.mainMenu, !m.items.contains(where: { $0.title == "播放" }) {
+                self.installMainMenu()
+            }
+        }
+        if let menuGuardTimer { RunLoop.main.add(menuGuardTimer, forMode: .common) }
         refreshDockBadge()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        windowObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        for item in windowObservers { NotificationCenter.default.removeObserver(item) }
         windowObservers.removeAll()
+        menuGuardTimer?.invalidate()
+        menuGuardTimer = nil
         onTerminate?()
+    }
+
+    // MARK: - 中文精简菜单栏
+
+    private func makeItem(_ title: String, action: Selector?, key: String = "",
+                          mods: NSEvent.ModifierFlags = [.command], target: AnyObject? = nil) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = mods
+        item.target = target
+        return item
+    }
+
+    func installMainMenu() {
+        guard let root = NSApp.mainMenu else { return }
+        if root.items.contains(where: { $0.title == "播放" }) { return }
+        root.removeAllItems()
+
+        // 幕客（应用菜单）
+        let appItem = NSMenuItem(title: "幕客", action: nil, keyEquivalent: "")
+        let appMenu = NSMenu(title: "幕客")
+        appMenu.addItem(makeItem("关于幕客", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), target: NSApp))
+        appMenu.addItem(.separator())
+        appMenu.addItem(makeItem("设置…", action: #selector(menuOpenSettings(_:)), key: ",", target: self))
+        appMenu.addItem(makeItem("检查更新…", action: #selector(menuCheckUpdate(_:)), target: self))
+        appMenu.addItem(.separator())
+        appMenu.addItem(makeItem("隐藏幕客", action: #selector(NSApplication.hide(_:)), key: "h", target: NSApp))
+        appMenu.addItem(makeItem("隐藏其他", action: #selector(NSApplication.hideOtherApplications(_:)),
+                                 key: "h", mods: [.command, .option], target: NSApp))
+        appMenu.addItem(makeItem("全部显示", action: #selector(NSApplication.unhideAllApplications(_:)), target: NSApp))
+        appMenu.addItem(.separator())
+        appMenu.addItem(makeItem("退出幕客", action: #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
+        appItem.submenu = appMenu
+        root.addItem(appItem)
+
+        // 播放
+        let playItem = NSMenuItem(title: "播放", action: nil, keyEquivalent: "")
+        let playMenu = NSMenu(title: "播放")
+        playMenu.addItem(makeItem("播放 / 暂停", action: #selector(menuPlayPause(_:)), target: self))
+        playMenu.addItem(makeItem("上一集", action: #selector(menuPrevEpisode(_:)), target: self))
+        playMenu.addItem(makeItem("下一集", action: #selector(menuNextEpisode(_:)), target: self))
+        playMenu.addItem(.separator())
+        playMenu.addItem(makeItem("手机遥控二维码", action: #selector(menuRemoteQR(_:)), target: self))
+        playMenu.addItem(makeItem("刷新首页", action: #selector(menuRefreshHome(_:)), key: "r", target: self))
+        playMenu.addItem(makeItem("切换深浅主题", action: #selector(menuToggleTheme(_:)), target: self))
+        playItem.submenu = playMenu
+        root.addItem(playItem)
+
+        // 编辑（保留文本输入的标准快捷键）
+        let editItem = NSMenuItem(title: "编辑", action: nil, keyEquivalent: "")
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(makeItem("撤销", action: #selector(menuUndo(_:)), key: "z", target: self))
+        editMenu.addItem(makeItem("重做", action: #selector(menuRedo(_:)), key: "z", mods: [.command, .shift], target: self))
+        editMenu.addItem(.separator())
+        editMenu.addItem(makeItem("剪切", action: Selector(("cut:")), key: "x"))
+        editMenu.addItem(makeItem("复制", action: Selector(("copy:")), key: "c"))
+        editMenu.addItem(makeItem("粘贴", action: Selector(("paste:")), key: "v"))
+        editMenu.addItem(makeItem("全选", action: Selector(("selectAll:")), key: "a"))
+        editItem.submenu = editMenu
+        root.addItem(editItem)
+
+        mainMenu = root
+    }
+
+    @objc private func menuUndo(_ sender: Any?) {
+        NSApp.sendAction(Selector(("undo:")), to: nil, from: sender)
+    }
+
+    @objc private func menuRedo(_ sender: Any?) {
+        NSApp.sendAction(Selector(("redo:")), to: nil, from: sender)
+    }
+
+    @objc private func menuOpenSettings(_ sender: Any?) { onCommand?("settings") }
+    @objc private func menuCheckUpdate(_ sender: Any?) { onCommand?("update") }
+    @objc private func menuPlayPause(_ sender: Any?) { onCommand?("playpause") }
+    @objc private func menuPrevEpisode(_ sender: Any?) { onCommand?("prev") }
+    @objc private func menuNextEpisode(_ sender: Any?) { onCommand?("next") }
+    @objc private func menuRemoteQR(_ sender: Any?) { onCommand?("remoteQR") }
+    @objc private func menuRefreshHome(_ sender: Any?) { onCommand?("refresh") }
+    @objc private func menuToggleTheme(_ sender: Any?) { onCommand?("theme") }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(menuPlayPause(_:)), #selector(menuPrevEpisode(_:)), #selector(menuNextEpisode(_:)):
+            return isPlayerActive?() ?? false
+        default:
+            return true
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -133,29 +240,45 @@ struct ReelMacApp: App {
                 .onAppear {
                     let appState = state
                     appDelegate.onTerminate = { [weak appState] in appState?.stop() }
+                    appDelegate.onCommand = { [weak appState] command in
+                        guard let appState else { return }
+                        switch command {
+                        case "settings":
+                            appState.selectTab(.settings)
+                        case "update":
+                            UpdateManager.shared.checkForUpdates()
+                        case "playpause":
+                            appState.engine.togglePlayPause()
+                        case "prev", "next":
+                            let delta = command == "prev" ? -1 : 1
+                            let idx = appState.engine.meta.episodeIndex + delta
+                            appState.playEpisode(idx, usePlaybackContext: true)
+                        case "remoteQR":
+                            appState.path.append(.remoteQR)
+                        case "refresh":
+                            Task { await appState.refresh() }
+                        case "theme":
+                            appState.themeMode = appState.isDark ? .light : .dark
+                        default:
+                            break
+                        }
+                    }
+                    appDelegate.isPlayerActive = { [weak appState] in
+                        guard let appState else { return false }
+                        return appState.path.last?.isPlayer == true || appState.isPlayerDetached
+                    }
+                    DispatchQueue.main.async { appDelegate.installMainMenu() }
                 }
         }
         .windowStyle(.titleBar)
         .defaultSize(width: 1360, height: 860)
-        .commands {
-            CommandGroup(replacing: .newItem) {}
-            CommandMenu("幕客") {
-                Button("刷新首页") { Task { await state.refresh() } }
-                Button("手机遥控二维码") { state.path = [.remoteQR] }
-                Divider()
-                Button("切换深浅主题") {
-                    state.themeMode = state.isDark ? .light : .dark
-                }
-                Divider()
-                Button("检查更新…") { updater.checkForUpdates() }
-                    .disabled(updater.updateInProgress)
-            }
-        }
+        .commandsRemoved()
 
         Window("幕客 · 独立播放器", id: "player") {
             IndependentPlayerView(state: state)
         }
         .windowStyle(.titleBar)
         .defaultSize(width: 420, height: 760)
+        .commandsRemoved()
     }
 }
