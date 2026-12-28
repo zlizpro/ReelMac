@@ -135,6 +135,9 @@ public final class AppState: ObservableObject {
     @Published public var onlineReservations: [ReservationItem] = []
     @Published public var upcomingReservations: [ReservationItem] = []
     @Published public var downloadTasks: [DownloadTaskItem] = []
+    private var lastDownloadStatuses: [String: String] = [:]
+    private var lastTimeBasedDark: Bool?
+    private var downloadPollTicks = 0
     @Published public var downloadSettings = DownloadSettings()
     @Published public var coreUpdateStatus: CoreUpdateStatus?
     @Published public var coreUpdateBusy = false
@@ -354,6 +357,8 @@ public final class AppState: ObservableObject {
         self.accounts = (try? catalog.accountsList())?.accounts ?? []
         self.pendingSyncCount = PendingSyncStore.shared.count(for: self.meInfo?.accountId ?? "")
         configureNowPlaying()
+        installThemeObservers()
+        lastTimeBasedDark = isDark
         StartupTrace.mark("stateInitEnd")
     }
 
@@ -363,9 +368,32 @@ public final class AppState: ObservableObject {
         case .dark: return true
         case .system: return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         case .timeBased:
-            let m = Calendar.current.component(.hour, from: Date()) * 60 +
-                    Calendar.current.component(.minute, from: Date())
+            let now = Date()
+            let m = Calendar.current.component(.hour, from: now) * 60 +
+                    Calendar.current.component(.minute, from: now)
             return m >= 19 * 60 || m < 7 * 60
+        }
+    }
+
+    /// 跟随系统 / 按时间段主题需要在外部变化时重绘根视图。
+    private func installThemeObservers() {
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.themeMode == .system else { return }
+                self.objectWillChange.send()
+            }
+        }
+    }
+
+    public func refreshTimeBasedThemeIfNeeded() {
+        guard themeMode == .timeBased else { return }
+        let dark = isDark
+        if lastTimeBasedDark != dark {
+            lastTimeBasedDark = dark
+            objectWillChange.send()
         }
     }
 
@@ -420,7 +448,7 @@ public final class AppState: ObservableObject {
             await MainActor.run {
                 guard let self else { return }
                 self.downloadSettings = ds
-                if self.downloadTasks != tasks { self.downloadTasks = tasks }
+                self.applyDownloadTasks(tasks, notify: false)
             }
         }
         await loadAccount()
@@ -958,6 +986,28 @@ public final class AppState: ObservableObject {
 
     // MARK: - 离线下载（Phase 3）
 
+    private func applyDownloadTasks(_ items: [DownloadTaskItem], notify: Bool) {
+        if notify, downloadSettings.notifyOnComplete {
+            for t in items {
+                let new = t.status ?? ""
+                guard let old = lastDownloadStatuses[t.id], old != new,
+                      new == "completed" || new == "failed" || new == "canceled" else { continue }
+                let ep = (t.episodeIndex ?? 0) > 0 ? "第 \(t.episodeIndex ?? 0) 集" : ""
+                let name = "\((t.seriesTitle ?? "离线下载")) \(ep)".trimmingCharacters(in: .whitespaces)
+                let msg: String
+                if new == "completed" { msg = "下载完成：\(name)" }
+                else if new == "failed" { msg = "下载失败：\(name)" }
+                else { msg = "下载已取消：\(name)" }
+                showNotice(msg, seconds: 4)
+                if new == "completed" || new == "failed" {
+                    NSApp.requestUserAttention(.informationalRequest)
+                }
+            }
+        }
+        lastDownloadStatuses = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.status ?? "") })
+        if downloadTasks != items { downloadTasks = items }
+    }
+
     public func refreshDownloads() {
         guard !downloadPollInFlight else { return }
         downloadPollInFlight = true
@@ -967,7 +1017,7 @@ public final class AppState: ObservableObject {
             await MainActor.run {
                 guard let self else { return }
                 self.downloadPollInFlight = false
-                if self.downloadTasks != items { self.downloadTasks = items }
+                self.applyDownloadTasks(items, notify: true)
             }
         }
     }
@@ -1680,7 +1730,7 @@ public final class AppState: ObservableObject {
     }
 
     private func preloadNextEpisodeIfNeeded(currentIndex: Int) {
-        guard prefs.gaplessPlayback, prefs.autoplayNext else { return }
+        guard prefs.gaplessPlayback, prefs.autoplayNext, !prefs.singleLoop else { return }
         guard let d = playbackDetail ?? detail, currentIndex + 1 < d.episodes.count else { return }
         let nextEp = d.episodes[currentIndex + 1]
         let seriesID = d.id
@@ -1693,7 +1743,7 @@ public final class AppState: ObservableObject {
                 guard let list = try? await OtherSources.shared.play(seriesId: seriesID, vid: nextEp.vid),
                       let gear = list.first else { return }
                 await MainActor.run {
-                    guard let self, self.prefs.gaplessPlayback, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
+                    guard let self, self.prefs.gaplessPlayback, self.prefs.autoplayNext, !self.prefs.singleLoop, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
                           self.engine.meta.episodeIndex == currentIndex else { return }
                     let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
                                             episodeIndex: nextIndex, episodeNo: nextEp.index)
@@ -1706,7 +1756,7 @@ public final class AppState: ObservableObject {
                 guard let list = try? media.gears(for: nextEp.vid),
                       let gear = media.pickGear(list, prefer: quality) else { return }
                 await MainActor.run {
-                    guard let self, self.prefs.gaplessPlayback, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
+                    guard let self, self.prefs.gaplessPlayback, self.prefs.autoplayNext, !self.prefs.singleLoop, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
                           self.engine.meta.episodeIndex == currentIndex else { return }
                     let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
                                             episodeIndex: nextIndex, episodeNo: nextEp.index)
@@ -1717,6 +1767,10 @@ public final class AppState: ObservableObject {
     }
 
     private func handleGaplessAdvance(meta: PlaybackMeta, gears: [Gear]) {
+        if prefs.singleLoop {
+            playEpisode(max(0, meta.episodeIndex - 1), startAtMs: 0, usePlaybackContext: true)
+            return
+        }
         guard let d = playbackDetail ?? detail, d.id == meta.seriesId else { return }
         self.gears = gears
         if abs(engine.rate - effectivePlaybackSpeed) > 0.001 {
@@ -1853,6 +1907,7 @@ public final class AppState: ObservableObject {
     }
 
     public func updatePrefs(_ mutate: (inout AppPreferences) -> Void) {
+        let old = prefs
         store.updatePrefs(mutate)
         prefs = store.prefs
         if prefs.sleepTimerMinutes == 0 { sleepAccumMs = 0 }
@@ -1862,6 +1917,39 @@ public final class AppState: ObservableObject {
             autoRestartTask = nil
             autoRestartCountdown = nil
         }
+        // 遥控 / 恢复默认等只改 prefs 的路径，也要同步到播放器实际读取的弹幕设置副本
+        let syncedDanmaku = DanmakuSettings(
+            enabled: prefs.danmakuEnabled,
+            speedIndex: prefs.danmakuSpeedIndex,
+            sizeIndex: prefs.danmakuSizeIndex,
+            alphaIndex: prefs.danmakuAlphaIndex,
+            lineIndex: prefs.danmakuLineIndex,
+            placeIndex: prefs.danmakuPositionIndex,
+            maxOnScreen: danmakuSettings.maxOnScreen
+        )
+        if syncedDanmaku != danmakuSettings { danmakuSettings = syncedDanmaku }
+        // 单集循环 / 无缝连播 / 自动连播互相影响：已经预加载的下一集要清掉，避免盖过单集循环
+        if old.singleLoop != prefs.singleLoop || old.gaplessPlayback != prefs.gaplessPlayback || old.autoplayNext != prefs.autoplayNext {
+            if prefs.singleLoop || !prefs.gaplessPlayback || !prefs.autoplayNext {
+                engine.clearQueuedNext()
+            } else if engine.state == .playing || engine.state == .paused || engine.state == .buffering {
+                preloadNextEpisodeIfNeeded(currentIndex: engine.meta.episodeIndex)
+            }
+        }
+        // 换集保持倍速 / 取消保持倍速：立即影响当前播放速度
+        if old.speedLocked != prefs.speedLocked {
+            let target: Float = prefs.speedLocked ? prefs.playbackSpeed : 1.0
+            if abs(engine.rate - target) > 0.001 { engine.setRate(target) }
+        }
+        // 默认清晰度：正在播放时立即切到对应档位（当前档位相同则跳过）
+        if old.quality != prefs.quality,
+           [PlaybackEngine.State.playing, .paused, .buffering, .loading].contains(engine.state),
+           let targetGear = gears.first(where: { ($0.definition ?? "").lowercased() == prefs.quality.lowercased() }),
+           (engine.currentGear?.definition ?? "").lowercased() != (targetGear.definition ?? "").lowercased() {
+            engine.switchGear(to: targetGear)
+            preloadNextEpisodeIfNeeded(currentIndex: engine.meta.episodeIndex)
+        }
+        if old.homePreview && !prefs.homePreview { preview.cancel() }
         syncMenuConfig()
     }
 
@@ -2619,6 +2707,12 @@ public final class AppState: ObservableObject {
 
     private func careTick() {
         let now = Date()
+        refreshTimeBasedThemeIfNeeded()
+        downloadPollTicks += 1
+        if downloadPollTicks % 2 == 0,
+           downloadTasks.contains(where: { let s = $0.status ?? ""; return s == "downloading" || s == "queued" }) {
+            refreshDownloads()
+        }
         if isResting {
             if engine.state == .playing { engine.pause() }
             lastCareTick = now
@@ -2943,7 +3037,7 @@ extension AppState: RemoteControlDelegate {
                     try c.downloadAction(id: id, action: action, removeFile: action == "delete" || action == "cancel")
                     let items = (try? c.downloadList()) ?? []
                     await MainActor.run {
-                        self?.downloadTasks = items
+                        self?.applyDownloadTasks(items, notify: true)
                         cont.resume(returning: ["ok": true])
                     }
                 } catch {
@@ -2984,7 +3078,7 @@ extension AppState: RemoteControlDelegate {
                     let count = try c.downloadAddBatch(items: items)
                     let list = (try? c.downloadList()) ?? []
                     await MainActor.run {
-                        self?.downloadTasks = list
+                        self?.applyDownloadTasks(list, notify: true)
                         if count > 0 { self?.showNotice("已加入下载队列：\(count) 集") }
                         cont.resume(returning: ["ok": true, "count": count, "items": self?.remoteDownloads() ?? []])
                     }
@@ -3005,7 +3099,7 @@ extension AppState: RemoteControlDelegate {
                     let list = (try? c.downloadList()) ?? []
                     let path = (res["outputPath"] as? String) ?? ""
                     await MainActor.run {
-                        self?.downloadTasks = list
+                        self?.applyDownloadTasks(list, notify: true)
                         self?.showNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)")
                         cont.resume(returning: ["ok": true, "path": path, "result": res])
                     }
@@ -3261,7 +3355,7 @@ extension AppState: RemoteControlDelegate {
     public func remoteSpeedLocked() -> Bool { prefs.speedLocked }
 
     public func remoteSettingsAll() -> [String: Any] {
-        let qual = ["1080p", "720p", "540p", "480p"]
+        let qual = ["1080p", "720p", "540p", "480p", "360p"]
         let qIdx = qual.firstIndex(of: prefs.quality) ?? 1
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.1"
         func item(_ key: String, _ type: String, _ title: String, extra: [String: Any] = [:]) -> [String: Any] {
@@ -3336,7 +3430,7 @@ extension AppState: RemoteControlDelegate {
     }
 
     public func remoteSettingsSet(key: String, value: Any) -> [String: Any] {
-        let qual = ["1080p", "720p", "540p", "480p"]
+        let qual = ["1080p", "720p", "540p", "480p", "360p"]
         switch key {
         case "remoteOn":
             if let v = value as? Bool { auth.remoteOn = v }

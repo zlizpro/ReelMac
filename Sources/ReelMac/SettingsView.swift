@@ -99,6 +99,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 public struct SettingsView: View {
     @ObservedObject public var state: AppState
     @ObservedObject public var updater = UpdateManager.shared
+    @ObservedObject private var auth = RemoteAuth.shared
 
     @State private var selectedSection: SettingsSection = .playback
     @State private var showShortcuts = false
@@ -543,13 +544,13 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             card("连接") {
                 row("允许手机遥控", subtitle: "局域网 · 端口 8765") {
-                    toggle(switchBinding({ state.auth.remoteOn }, { v in state.auth.remoteOn = v }))
+                    toggle(switchBinding({ auth.remoteOn }, { v in auth.remoteOn = v }))
                 }
                 divider()
                 row("设备名称") {
                     TextField("幕客", text: Binding(
-                        get: { state.auth.tvName },
-                        set: { state.auth.tvName = $0; state.remote.refreshServiceName() }
+                        get: { auth.tvName },
+                        set: { auth.tvName = $0; state.remote.refreshServiceName() }
                     ))
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 13))
@@ -575,9 +576,9 @@ public struct SettingsView: View {
                             .font(.system(size: 13))
                             .frame(width: 130)
                         ghostButton("保存") { saveRemotePassword() }
-                        if state.auth.hasPassword {
+                        if auth.hasPassword {
                             ghostButton("清除") {
-                                state.auth.clearPassword()
+                                auth.clearPassword()
                                 passwordInput = ""
                                 passwordError = ""
                                 state.showNotice("遥控密码已清除")
@@ -599,7 +600,7 @@ public struct SettingsView: View {
         let value = passwordInput.trimmingCharacters(in: .whitespacesAndNewlines)
         passwordError = ""
         if value.isEmpty {
-            state.auth.clearPassword()
+            auth.clearPassword()
             passwordInput = ""
             state.showNotice("遥控密码已清除")
             return
@@ -609,7 +610,7 @@ public struct SettingsView: View {
             return
         }
         do {
-            try state.auth.setPassword(value)
+            try auth.setPassword(value)
             passwordInput = ""
             state.showNotice("遥控密码已更新")
         } catch {
@@ -653,7 +654,7 @@ public struct SettingsView: View {
                                          { v in state.mutateDownloadSettings { $0.autoResumeOnStart = v } }))
                 }
                 divider()
-                row("完成后通知", subtitle: "任务完成时发送系统通知") {
+                row("完成后提醒", subtitle: "任务完成或失败时在应用内提醒") {
                     toggle(switchBinding({ state.downloadSettings.notifyOnComplete },
                                          { v in state.mutateDownloadSettings { $0.notifyOnComplete = v } }))
                 }

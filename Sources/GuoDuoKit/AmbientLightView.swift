@@ -4,8 +4,9 @@ import SwiftUI
 /// 必须严格用 GeometryReader 固定为播放器可用尺寸；resizable + scaleEffect 若不钉住尺寸，
 /// 会把上层 ZStack 撑大，导致视频放大、控制条和菜单被挤出可视区域。
 public struct AmbientLightView: View {
-    public static let labels = ["关闭", "亮", "中", "暗"]
-    private static let gains: [Double] = [0, 0.5, 0.38, 0.26]
+    public static let labels = ["关闭", "弱", "中", "强"]
+    /// 0 关闭 / 1 弱 / 2 中 / 3 强，指数和 UI 文案方向一致（越大越亮）
+    private static let gains: [Double] = [0, 0.26, 0.38, 0.5]
 
     public let coverURL: String?
     public let level: Int

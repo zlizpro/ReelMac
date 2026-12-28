@@ -208,6 +208,13 @@ public final class PlaybackEngine: ObservableObject {
         queuedNext = (item, gear, meta, gears)
     }
 
+    /// 取消已预加载的下一集（关闭无缝连播 / 开启单集循环 / 关闭自动连播时调用）。
+    public func clearQueuedNext() {
+        if let old = queuedNext?.item { player.remove(old) }
+        queuedNext = nil
+        if state == .ended { state = .ended }
+    }
+
     /// 切换清晰度，尽量保持当前进度和播放状态。
     public func switchGear(to gear: Gear) {
         let pos = currentTime

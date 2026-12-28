@@ -1,3 +1,4 @@
+import Combine
 import CryptoKit
 import Foundation
 
@@ -8,7 +9,7 @@ import Foundation
 ///   每次访问自动续期；改/清密码会换一把 HMAC 密钥，所有旧授权立即失效。
 /// - 状态持久化在 `~/Library/Application Support/ReelMac/remote-state.json`（权限 0600），
 ///   避免未签名开发版访问系统钥匙串时弹出登录密码框；重启 app 后 tvId / 授权仍有效。
-public final class RemoteAuth {
+public final class RemoteAuth: ObservableObject {
     public static let shared = RemoteAuth()
     public static let cookieName = "reelmac_remote"
     private static let legacyCookieNames = ["lvguo_remote"]
@@ -44,11 +45,11 @@ public final class RemoteAuth {
     public var tvId: String { state.tvId }
     public var tvName: String {
         get { state.tvName }
-        set { state.tvName = newValue; save() }
+        set { state.tvName = newValue; save(); objectWillChange.send() }
     }
     public var remoteOn: Bool {
         get { state.remoteOn }
-        set { state.remoteOn = newValue; save() }
+        set { state.remoteOn = newValue; save(); objectWillChange.send() }
     }
     public var hasPassword: Bool { state.pwdHash != nil && !(state.pwdHash?.isEmpty ?? true) }
 
@@ -63,6 +64,7 @@ public final class RemoteAuth {
         state.secret = Self.hex(Self.randomBytes(32))
         save()
         lock.lock(); failures = 0; lockedUntil = .distantPast; lock.unlock()
+        objectWillChange.send()
     }
 
     public func clearPassword() {
@@ -71,6 +73,7 @@ public final class RemoteAuth {
         state.secret = Self.hex(Self.randomBytes(32))
         save()
         lock.lock(); failures = 0; lockedUntil = .distantPast; lock.unlock()
+        objectWillChange.send()
     }
 
     public static func validFormat(_ pwd: String) -> Bool {
