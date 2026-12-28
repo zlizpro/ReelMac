@@ -189,7 +189,7 @@ public struct GlassMenu: View {
         VStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.system(size: 20, weight: .medium))
-            Text(label)
+            Text(L10n.t(label))
                 .font(.system(size: 10, weight: .medium))
                 .lineLimit(1)
         }
@@ -230,7 +230,7 @@ public struct GlassMenu: View {
     private func sheetPanel(_ target: Sheet) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(target.title).font(.headline).foregroundStyle(.white)
+                Text(L10n.t(target.title)).font(.headline).foregroundStyle(.white)
                 Spacer()
                 Button { withAnimation(.easeOut(duration: 0.16)) { sheet = nil; poke() } } label: {
                     Image(systemName: "xmark").font(.caption).foregroundStyle(.white)
@@ -375,12 +375,12 @@ public struct GlassMenu: View {
 
     private func stepperRow(_ title: String, labels: [String], index: Binding<Int>) -> some View {
         HStack {
-            Text(title).frame(width: 56, alignment: .leading)
+            Text(L10n.t(title)).frame(width: 56, alignment: .leading)
             Spacer()
             Button { index.wrappedValue = max(0, index.wrappedValue - 1) } label: {
                 Image(systemName: "minus.circle")
             }.buttonStyle(.plain)
-            Text(labels[min(max(0, index.wrappedValue), labels.count - 1)])
+            Text(L10n.t(labels[min(max(0, index.wrappedValue), labels.count - 1)]))
                 .frame(minWidth: 56)
             Button { index.wrappedValue = min(labels.count - 1, index.wrappedValue + 1) } label: {
                 Image(systemName: "plus.circle")
@@ -454,7 +454,7 @@ public struct GlassMenu: View {
                 set: { onClockMode?($0); poke() }
             )) {
                 ForEach(Array(WatchCare.clockModeLabels.enumerated()), id: \.offset) { idx, label in
-                    Text(label).tag(idx)
+                    Text(L10n.t(label)).tag(idx)
                 }
             }
             Picker("画面适配", selection: Binding(
@@ -527,7 +527,7 @@ public struct GlassMenu: View {
 
     private func skipStepperRow(_ title: String, value: Double, onChange: @escaping (Double) -> Void) -> some View {
         HStack {
-            Text(title).frame(width: 40, alignment: .leading)
+            Text(L10n.t(title)).frame(width: 40, alignment: .leading)
             Spacer()
             Button { onChange(max(0, value - 5)); poke() } label: {
                 Image(systemName: "minus.circle")

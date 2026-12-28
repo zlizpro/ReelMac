@@ -20,7 +20,7 @@ for arg in "$@"; do
   fi
 done
 if [ "$UNIVERSAL" = "1" ]; then
-  swift build --disable-sandbox --arch arm64 --arch x86_64 --scratch-path .build-universal "${ARGS[@]}"
+  swift build --disable-sandbox --arch arm64 --arch x86_64 --scratch-path .build-universal ${ARGS[@]+"${ARGS[@]}"}
 else
-  swift build --disable-sandbox "${ARGS[@]}"
+  swift build --disable-sandbox ${ARGS[@]+"${ARGS[@]}"}
 fi

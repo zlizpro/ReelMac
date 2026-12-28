@@ -495,13 +495,13 @@ public struct PlayerView: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.white)
-                        Text(title).font(.headline).foregroundStyle(.white)
+                        Text(L10n.t(title)).font(.headline).foregroundStyle(.white)
                         Spacer()
                     }
                     .padding(.horizontal, 20).padding(.top, 16)
                 } else if let title {
                     HStack {
-                        Text(title).font(.headline).foregroundStyle(.white)
+                        Text(L10n.t(title)).font(.headline).foregroundStyle(.white)
                         Spacer()
                     }
                     .padding(.horizontal, 20).padding(.top, 16)

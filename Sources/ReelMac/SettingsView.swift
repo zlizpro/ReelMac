@@ -15,7 +15,7 @@ private struct RMSegmented: View {
                 Button {
                     index = i
                 } label: {
-                    Text(label)
+                    Text(L10n.t(label))
                         .font(.system(size: 11, weight: i == index ? .semibold : .regular))
                         .foregroundStyle(i == index ? Color.rmText : Color.rmSecondary)
                         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -45,7 +45,7 @@ private struct RMIndexSlider: View {
             ), in: 0...Double(max(1, labels.count - 1)), step: 1)
             .frame(width: 110)
             .tint(Color.rmAccent)
-            Text(labels[max(0, min(index, labels.count - 1))])
+            Text(L10n.t(labels[max(0, min(index, labels.count - 1))]))
                 .font(.system(size: 11))
                 .foregroundStyle(Color.rmSecondary)
                 .frame(width: 38, alignment: .trailing)
@@ -111,7 +111,7 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 RoundedRectangle(cornerRadius: 2).fill(Color.rmAccent).frame(width: 3, height: 13)
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.rmText)
+                Text(L10n.t(title)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.rmText)
             }
             .padding(.bottom, 10)
             content()
@@ -126,9 +126,9 @@ public struct SettingsView: View {
                                    @ViewBuilder trailing: () -> Content) -> some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(label).font(.system(size: 12)).foregroundStyle(Color.rmText)
+                Text(L10n.t(label)).font(.system(size: 12)).foregroundStyle(Color.rmText)
                 if let subtitle {
-                    Text(subtitle).font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                    Text(L10n.t(subtitle)).font(.system(size: 10)).foregroundStyle(Color.rmMuted)
                 }
             }
             Spacer(minLength: 8)
@@ -149,7 +149,7 @@ public struct SettingsView: View {
                     get: { state.themeMode },
                     set: { m in state.themeMode = m; state.updatePrefs { $0.themeMode = m.rawValue } }
                 )) {
-                    ForEach(ThemeMode.allCases) { Text($0.label).tag($0) }
+                    ForEach(ThemeMode.allCases) { Text(L10n.t($0.label)).tag($0) }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
@@ -283,7 +283,7 @@ public struct SettingsView: View {
                     set: { v in state.updatePrefs { $0.clockMode = v } }
                 )) {
                     ForEach(Array(WatchCare.clockModeLabels.enumerated()), id: \.offset) { i, label in
-                        Text(label).tag(i)
+                        Text(L10n.t(label)).tag(i)
                     }
                 }
                 .labelsHidden().pickerStyle(.menu).frame(width: 128)

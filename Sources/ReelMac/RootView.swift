@@ -21,20 +21,20 @@ public struct RootView: View {
             switch route {
             case .detail(let id):
                 let name = state.detail?.id == id ? state.detail?.title : state.playbackDetail?.title
-                var title = "幕客 · ReelMac · 详情" + (name.map { " · \($0)" } ?? "")
+                var title = "幕客 · ReelMac · " + L10n.t("详情") + (name.map { " · \($0)" } ?? "")
                 if state.isPlayerDetached, state.playbackDetail?.id == id, state.nowPlayingEpisodeNo > 0 {
                     title += " · 独立播放第 \(state.nowPlayingEpisodeNo) 集"
                 }
                 return title
             case .player:
                 let name = state.playbackDetail?.title ?? state.detail?.title ?? ""
-                return "幕客 · ReelMac · 播放" + (name.isEmpty ? "" : " · \(name)")
-            case .settings: return "幕客 · ReelMac · 设置"
-            case .remoteQR: return "幕客 · ReelMac · 手机遥控"
-            case .login: return "幕客 · ReelMac · 登录"
+                return "幕客 · ReelMac · " + L10n.t("播放") + (name.isEmpty ? "" : " · \(name)")
+            case .settings: return "幕客 · ReelMac · " + L10n.t("设置")
+            case .remoteQR: return "幕客 · ReelMac · " + L10n.t("手机遥控")
+            case .login: return "幕客 · ReelMac · " + L10n.t("登录")
             }
         }
-        return "幕客 · ReelMac · \(state.activeTab.rawValue)"
+        return "幕客 · ReelMac · \(L10n.t(state.activeTab.rawValue))"
     }
 
     private func refreshMainWindowTitle() {
@@ -46,14 +46,14 @@ public struct RootView: View {
     private var pageTitle: String {
         if let route = state.path.last {
             switch route {
-            case .detail: return "详情"
-            case .player: return "播放"
-            case .settings: return "设置"
-            case .remoteQR: return "手机遥控"
-            case .login: return "登录"
+            case .detail: return L10n.t("详情")
+            case .player: return L10n.t("播放")
+            case .settings: return L10n.t("设置")
+            case .remoteQR: return L10n.t("手机遥控")
+            case .login: return L10n.t("登录")
             }
         }
-        return state.activeTab.rawValue
+        return L10n.t(state.activeTab.rawValue)
     }
 
     public var body: some View {
@@ -209,7 +209,7 @@ public struct RootView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
         } else {
-            Text(text)
+            Text(L10n.t(text))
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(Color.rmMuted)
                 .padding(.horizontal, 10)
@@ -230,7 +230,7 @@ public struct RootView: View {
                     .frame(width: 17)
                     .opacity(selected ? 1 : 0.82)
                 if !sidebarCollapsed {
-                    Text(tab.rawValue)
+                    Text(L10n.t(tab.rawValue))
                         .font(.system(size: 13, weight: selected ? .semibold : .regular))
                     Spacer(minLength: 0)
                 }
@@ -244,7 +244,7 @@ public struct RootView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(tab.rawValue)
+        .help(L10n.t(tab.rawValue))
     }
 
     @ViewBuilder
@@ -264,20 +264,20 @@ public struct RootView: View {
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
-                .help(state.isLoggedIn ? "退出登录" : "登录")
+                .help(L10n.t(state.isLoggedIn ? "退出登录" : "登录"))
             } else {
                 HStack(spacing: 8) {
-                    Text(state.isLoggedIn ? "已" : "未")
+                    Text(L10n.t(state.isLoggedIn ? "已" : "未"))
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Color.rmMuted)
                         .frame(width: 28, height: 28)
                         .background(Color.rmSurface, in: Circle())
                         .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(state.isLoggedIn ? (state.meInfo?.accountId ?? "已登录") : "未登录")
+                        Text(state.isLoggedIn ? (state.meInfo?.accountId ?? L10n.t("已登录")) : L10n.t("未登录"))
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Color.rmText).lineLimit(1)
-                        Text(state.isLoggedIn ? "收藏与进度可同步" : "登录以同步追剧")
+                        Text(L10n.t(state.isLoggedIn ? "收藏与进度可同步" : "登录以同步追剧"))
                             .font(.system(size: 10)).foregroundStyle(Color.rmMuted)
                     }
                     Spacer(minLength: 0)
@@ -285,7 +285,7 @@ public struct RootView: View {
                 Button {
                     if state.isLoggedIn { state.logout() } else { state.path = [.login] }
                 } label: {
-                    Text(state.isLoggedIn ? "退出登录" : "登录")
+                    Text(L10n.t(state.isLoggedIn ? "退出登录" : "登录"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(state.isLoggedIn ? Color.rmText : .white)
                         .frame(maxWidth: .infinity)
@@ -482,7 +482,7 @@ private struct TopSearchField: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12))
                 .foregroundStyle(Color.rmMuted)
-            RMPlainTextField(text: $text, placeholder: "搜索剧名、演员或关键词...",
+            RMPlainTextField(text: $text, placeholder: L10n.t("搜索剧名、演员或关键词..."),
                              fontSize: 12, focusRequest: focusRequest) { value in onSubmit(value) }
                 .frame(maxWidth: .infinity)
                 .frame(height: 18)

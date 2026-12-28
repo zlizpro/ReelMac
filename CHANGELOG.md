@@ -18,6 +18,7 @@
 - 本地存储：接入 SQLite WAL（`reelmac.sqlite3`，`kv` 表保存 `app_state`/`pending_sync`）；启动优先读 SQLite，JSON 镜像/备份缺失或损坏时自动修复；JSON 双文件都损坏时仍可从 SQLite 恢复
 - 离线进度队列：`progress.report` 返回 `localOnly` 时入队，联网/登录后补报；播放成功上报自动移除该剧待同步进度
 - Universal 二进制：App 可执行文件、`liblvguo_core.dylib`、Sparkle 均同时包含 arm64 + x86_64；`package_app.sh` 默认走 `build.sh --universal`，`build_core.sh` 构建双架构核心库
+- 本地化：新增 `L10n.t` 与 `Resources/en.lproj` / `Resources/zh-Hant.lproj` 的 `Localizable.strings`（372 条主界面字符串），设置/播放器/玻璃菜单/侧边栏/首页等随系统语言切换；`Info.plist` 增加 `zh-Hant`；修复 `build.sh` 无参数时 bash 3.2 空数组展开错误
 
 ## 0.1.0 (build 1) — 2026-12-27
 

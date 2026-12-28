@@ -88,3 +88,5 @@
 ## 构建（Universal）
 
 `./scripts/package_app.sh` 默认用 `scripts/build.sh --universal` 构建 arm64 + x86_64 通用包，核心库 `scripts/build_core.sh` 也会经 lipo 合成 arm64 + x86_64（需要先 `rustup target add x86_64-apple-darwin`）。日常开发可用 `./scripts/build.sh` 只构建本机 arm64（更快）。
+
+- 界面本地化：系统语言为英文显示 English，繁体中文显示 繁體中文（`Resources/en.lproj`、`Resources/zh-Hant.lproj` 的 `Localizable.strings`，372 条主界面字符串；动态插值文案与手机遥控网页仍以中文为主）。
