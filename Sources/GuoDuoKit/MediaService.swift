@@ -12,9 +12,10 @@ public final class MediaService {
     }
 
     /// 获取某集可用清晰度；URL 指向核心 media_server（边下边解 + Range 直通）。
-    public func gears(for vid: String, fresh: Bool = false) throws -> [Gear] {
+    /// fresh=true 会强制核心刷新播放模型并失效 media_server 缓存；online=true 强制绕过本地离线缓存。
+    public func gears(for vid: String, fresh: Bool = false, online: Bool = false) throws -> [Gear] {
         guard !vid.isEmpty else { return [] }
-        if !fresh {
+        if !fresh && !online {
             lock.lock()
             if let hit = cache[vid], Date().timeIntervalSince(hit.at) < ttl {
                 lock.unlock()
@@ -26,8 +27,9 @@ public final class MediaService {
         let resp = try catalog.play(vid: vid, fresh: fresh)
         var out: [Gear] = resp.gears.map { g in
             var copy = g
+            copy.mainUrl = Self.buildMediaURL(base: catalog.mediaBaseURL, vid: vid, definition: g.definition, online: online)
             if copy.mainUrl == nil || copy.mainUrl?.isEmpty == true {
-                copy.mainUrl = Self.buildMediaURL(base: catalog.mediaBaseURL, vid: vid, definition: g.definition)
+                copy.mainUrl = Self.buildMediaURL(base: catalog.mediaBaseURL, vid: vid, definition: g.definition, online: online)
             }
             return copy
         }
@@ -41,9 +43,11 @@ public final class MediaService {
             if a.codecRank != b.codecRank { return a.codecRank < b.codecRank }
             return a.shortSide > b.shortSide
         }
-        lock.lock()
-        cache[vid] = (out, Date())
-        lock.unlock()
+        if !online {
+            lock.lock()
+            cache[vid] = (out, Date())
+            lock.unlock()
+        }
         return out
     }
 
@@ -75,9 +79,9 @@ public final class MediaService {
         return 0
     }
 
-    public static func buildMediaURL(base: String, vid: String, definition: String) -> String? {
+    public static func buildMediaURL(base: String, vid: String, definition: String, online: Bool = false) -> String? {
         guard !base.isEmpty else { return nil }
         let q = definition.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? definition
-        return "\(base)/media/\(vid).mp4?q=\(q)"
+        return "\(base)/media/\(vid).mp4?q=\(q)\(online ? "&online=1" : "")"
     }
 }

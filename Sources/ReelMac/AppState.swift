@@ -165,6 +165,9 @@ public final class AppState: ObservableObject {
     private var careTimer: Timer?
     private var noticeTask: Task<Void, Never>?
     private var errorDismissTask: Task<Void, Never>?
+    private var playbackRecoveryAttempts = 0
+    private var playbackRecoveryTask: Task<Void, Never>?
+    private let maxPlaybackRecoveryAttempts = 4
     private var lastCareTick = Date()
     private var sleepAccumMs: Double = 0
     private var coreUpdateTimer: Timer?
@@ -285,6 +288,14 @@ public final class AppState: ObservableObject {
         engine.onGaplessAdvance = { [weak self] meta, gears in
             guard let self else { return }
             Task { @MainActor in self.handleGaplessAdvance(meta: meta, gears: gears) }
+        }
+        // 参考绿果 PC / 果多 TV 的失败恢复：本地流式代理失败先刷新播放模型（fresh=1），
+        // 再逐级降档/换在线线路，而不是对同一个已失效地址做长时间退避重试。
+        engine.onRecoverableFailure = { [weak self] message in
+            Task { @MainActor in self?.recoverFromPlaybackFailure(reason: message) }
+        }
+        engine.onFinalFailure = { [weak self] message in
+            Task { @MainActor in self?.recoverFromPlaybackFailure(reason: message) }
         }
         engine.onProgressMs = { [weak self] ms in
             guard let self, let detail = self.playbackDetail ?? self.detail,
@@ -1568,7 +1579,7 @@ public final class AppState: ObservableObject {
         }
     }
 
-    public func playEpisode(_ index: Int, startAtMs: Int64? = nil, usePlaybackContext: Bool = false) {
+    public func playEpisode(_ index: Int, startAtMs: Int64? = nil, usePlaybackContext: Bool = false, forceFresh: Bool = false) {
         let chosen = usePlaybackContext ? (playbackDetail ?? detail) : detail
         guard let detail = chosen else { return }
         guard index >= 0, index < detail.episodes.count else { return }
@@ -1578,6 +1589,9 @@ public final class AppState: ObservableObject {
         let clamped = index
         playRequestToken += 1
         let token = playRequestToken
+        playbackRecoveryTask?.cancel()
+        playbackRecoveryTask = nil
+        playbackRecoveryAttempts = 0
         let ep = detail.episodes[clamped]
         let seriesID = detail.id
         let seriesTitle = detail.title
@@ -1632,15 +1646,20 @@ public final class AppState: ObservableObject {
                 return
             }
             do {
-                let list = try media.gears(for: epVid)
+                let list: [Gear]
+                do {
+                    list = try media.gears(for: epVid, fresh: forceFresh)
+                } catch {
+                    if forceFresh { throw error }
+                    media.invalidate(epVid)
+                    list = try media.gears(for: epVid, fresh: true, online: true)
+                }
                 let picked = media.pickGear(list, prefer: quality)
-                let dm = try? catalog.danmaku(id: seriesID, vid: epVid, durationSec: epDuration)
-                let cm = try? catalog.comments(id: seriesID, vid: epVid)
                 await MainActor.run {
                     guard self.playRequestToken == token else { return }
                     self.gears = list
-                    self.danmaku = dm?.items ?? []
-                    self.comments = cm?.items ?? []
+                    self.danmaku = []
+                    self.comments = []
                     if let picked {
                         self.engine.setRate(self.effectivePlaybackSpeed)
                         self.engine.load(gear: picked, startAt: Double(effectiveResume) / 1000.0, autoPlay: true,
@@ -1652,6 +1671,10 @@ public final class AppState: ObservableObject {
                         if !self.isPlayerDetached { self.path = [.detail(seriesID), .player(seriesID)] }
                         self.syncMenuConfig()
                         self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
+                        // 参考绿果 PC：不要在首帧前阻塞等待弹幕/评论请求，避免抢占连接触发上游风控
+                        self.refreshEngagement(seriesID: seriesID, vid: epVid,
+                                               episodeIndex: clamped, duration: epDuration, token: token,
+                                               expectedSeriesID: seriesID)
                     } else {
                         self.setErrorMessage("这一集暂无可播放清晰度")
                     }
@@ -1729,6 +1752,24 @@ public final class AppState: ObservableObject {
         }
     }
 
+    private func refreshEngagement(seriesID: String, vid: String, episodeIndex: Int,
+                                   duration: Int, token: Int, expectedSeriesID: String? = nil) {
+        if OtherSources.isOther(seriesID) { return }
+        let c = catalog
+        Task.detached { [weak self] in
+            let dm = try? c.danmaku(id: seriesID, vid: vid, durationSec: duration)
+            let cm = try? c.comments(id: seriesID, vid: vid)
+            await MainActor.run {
+                guard let self, self.playRequestToken == token,
+                      self.engine.meta.episodeIndex == episodeIndex else { return }
+                if let expected = expectedSeriesID, (self.playbackDetail?.id ?? self.detail?.id) != expected { return }
+                self.danmaku = dm?.items ?? []
+                self.comments = cm?.items ?? []
+                self.syncMenuConfig()
+            }
+        }
+    }
+
     private func preloadNextEpisodeIfNeeded(currentIndex: Int) {
         guard prefs.gaplessPlayback, prefs.autoplayNext, !prefs.singleLoop else { return }
         guard let d = playbackDetail ?? detail, currentIndex + 1 < d.episodes.count else { return }
@@ -1767,6 +1808,9 @@ public final class AppState: ObservableObject {
     }
 
     private func handleGaplessAdvance(meta: PlaybackMeta, gears: [Gear]) {
+        playbackRecoveryTask?.cancel()
+        playbackRecoveryTask = nil
+        playbackRecoveryAttempts = 0
         if prefs.singleLoop {
             playEpisode(max(0, meta.episodeIndex - 1), startAtMs: 0, usePlaybackContext: true)
             return
@@ -1817,7 +1861,7 @@ public final class AppState: ObservableObject {
         syncMenuConfig()
     }
 
-    /// 播放诊断面板的「重试」：刷新取流并重载当前集（保留当前进度）。
+    /// 播放诊断面板的「重试」：强制刷新播放模型（fresh=1）并重载当前集（保留当前进度）。
     public func retryCurrentPlayback() {
         guard let d = playbackDetail ?? detail, !d.episodes.isEmpty else {
             showNotice("当前没有可重试的剧集")
@@ -1825,10 +1869,87 @@ public final class AppState: ObservableObject {
         }
         let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
         let vid = d.episodes[idx].vid
+        playbackRecoveryTask?.cancel()
+        playbackRecoveryTask = nil
+        playbackRecoveryAttempts = 0
         if !OtherSources.isOther(d.id) { media.invalidate(vid) }
         let pos = Int64(max(0, engine.currentTime) * 1000)
         showNotice("正在重试第 \(d.episodes[idx].index) 集…")
-        playEpisode(idx, startAtMs: pos, usePlaybackContext: true)
+        playEpisode(idx, startAtMs: pos, usePlaybackContext: true, forceFresh: true)
+    }
+
+    /// 自动恢复：本地流式代理 502 / 最终播放失败时，强制 fresh=1 拉新播放模型并重载。
+    /// 先同清晰度重试，之后按 1080→720→540→480→360 逐级降档；同时加 online=1 绕过异常离线文件。
+    private func recoverFromPlaybackFailure(reason: String) {
+        guard let d = playbackDetail ?? detail, !d.episodes.isEmpty else { return }
+        guard playbackRecoveryAttempts < maxPlaybackRecoveryAttempts else {
+            let friendly = "本集暂无可用播放源（已自动刷新 \(playbackRecoveryAttempts) 次）。可换一集、切换清晰度或稍后重试。"
+            if engine.errorMessage != friendly { engine.surfaceFailure(friendly) }
+            return
+        }
+        let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
+        guard idx >= 0, idx < d.episodes.count else { return }
+        playbackRecoveryAttempts += 1
+        let attempt = playbackRecoveryAttempts
+        let token = playRequestToken
+        let ep = d.episodes[idx]
+        let seriesID = d.id
+        let pos = max(0, engine.currentTime)
+        let previousSide = engine.currentGear?.shortSide ?? 1080
+        let lowerSide = media.nextLowerQuality(currentShortSide: previousSide)
+        let prefer: String? = attempt <= 1 ? prefs.quality : (lowerSide > 0 ? "\(lowerSide)p" : nil)
+        let maxSide = attempt <= 1 ? 1080 : max(360, lowerSide)
+        let meta = PlaybackMeta(seriesId: seriesID, title: d.title, cover: d.cover ?? "",
+                                episodeIndex: idx, episodeNo: ep.index)
+        showNotice("播放源暂时不可用，正在刷新（\(attempt)/\(maxPlaybackRecoveryAttempts)）…", seconds: 2.4)
+        let media = self.media
+        playbackRecoveryTask?.cancel()
+        playbackRecoveryTask = Task.detached { [weak self] in
+            guard let self else { return }
+            var nextList: [Gear]?
+            var errText: String?
+            do {
+                if OtherSources.isOther(seriesID) {
+                    nextList = try await OtherSources.shared.play(seriesId: seriesID, vid: ep.vid)
+                } else {
+                    media.invalidate(ep.vid)
+                    nextList = try media.gears(for: ep.vid, fresh: true, online: attempt > 1)
+                }
+            } catch {
+                errText = error.localizedDescription
+            }
+            await MainActor.run { [weak self] in
+                guard let self, self.playRequestToken == token else { return }
+                if let list = nextList, !list.isEmpty,
+                   let gear = media.pickGear(list, prefer: prefer, maxShortSide: maxSide) {
+                    self.gears = list
+                    let useMeta = self.engine.meta.seriesId == seriesID ? self.engine.meta : meta
+                    self.engine.load(gear: gear, startAt: pos, autoPlay: true,
+                                     meta: useMeta, gears: list)
+                    self.syncMenuConfig()
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard let self, self.playRequestToken == token,
+                              self.engine.state == .playing else { return }
+                        self.playbackRecoveryAttempts = 0
+                    }
+                } else {
+                    self.scheduleNextPlaybackRecovery(reason: errText ?? "没有可用播放清晰度")
+                }
+            }
+        }
+    }
+
+    private func scheduleNextPlaybackRecovery(reason: String) {
+        guard playbackRecoveryAttempts < maxPlaybackRecoveryAttempts else {
+            engine.surfaceFailure("本集暂无可用播放源（已自动刷新 \(playbackRecoveryAttempts) 次）。可换一集、切换清晰度或稍后重试。")
+            return
+        }
+        playbackRecoveryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard let self, !Task.isCancelled else { return }
+            self.recoverFromPlaybackFailure(reason: reason)
+        }
     }
 
     /// 确定性一键自动修复：刷新取流 → 换清晰度 → 换备用线路，逐步实测是否恢复播放。

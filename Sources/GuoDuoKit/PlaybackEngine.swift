@@ -59,6 +59,10 @@ public final class PlaybackEngine: ObservableObject {
     public var onEpisodeEnd: (() -> Void)?
     /// 队列自动切到预加载的下一集后回调（无缝连播）。
     public var onGaplessAdvance: ((PlaybackMeta, [Gear]) -> Void)?
+    /// 本地流式代理失败（多为上游取流/解密失败返回 502），由宿主刷新播放模型后重载。
+    public var onRecoverableFailure: ((String) -> Void)?
+    /// 最终失败回调（网络重试耗尽/其他片源失败），供宿主统一做自动恢复。
+    public var onFinalFailure: ((String) -> Void)?
     /// 每 ~0.5 秒回报一次播放进度（毫秒），供核心 progress.report 使用。
     public var onProgressMs: ((Int64) -> Void)?
 
@@ -383,6 +387,15 @@ public final class PlaybackEngine: ObservableObject {
             (ns?.underlyingErrors.contains { ($0 as NSError).domain == NSURLErrorDomain } ?? false) ||
             message.contains("网络") || message.contains("timed out")
 
+        // 本地 media_server 是流式解密代理，AVPlayer 只看到 502，真正的上游错误在代理响应体里。
+        // 交给宿主强制刷新播放模型（fresh=1）/降档重载，不要在这里对同一个坏地址做 40 秒退避重试。
+        if (activeURLString?.contains("127.0.0.1") == true || activeURLString?.contains("localhost") == true),
+           let recover = onRecoverableFailure {
+            retryTask?.cancel()
+            recover(message)
+            return
+        }
+
         // 先尝试同一清晰度的备用线路（backupUrl / backupUrls），成功前不降清晰度。
         if let gear = currentGear {
             var urls: [String] = []
@@ -447,6 +460,12 @@ public final class PlaybackEngine: ObservableObject {
         player.pause()
         state = .failed
         errorMessage = message
+        onFinalFailure?(message)
+    }
+
+    /// 宿主在自动恢复耗尽后，把可读的最终错误显示到播放器覆盖层。
+    public func surfaceFailure(_ message: String) {
+        fail(message)
     }
 
     // MARK: - 防休眠 + 卡顿看门狗
