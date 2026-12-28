@@ -3,39 +3,41 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.2.0</title>
-            <pubDate>Mon, 28 Dec 2026 10:14:02 +0800</pubDate>
-            <sparkle:version>2</sparkle:version>
-            <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
+            <title>0.3.0</title>
+            <pubDate>Mon, 28 Dec 2026 10:56:31 +0800</pubDate>
+            <sparkle:version>3</sparkle:version>
+            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.2.0
+            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.3.0
 
-自 0.1.0 以来的功能与稳定性大版本；Universal（Apple Silicon + Intel）通用二进制。
+账号管理与多账号支持版本。
 
-### 播放器
-- 在线「多集合一」：本季合并为连续时间轴，进度条可跨集拖动，标题与合集胶囊显示集数
-- 系统画中画（PiP，顶部「画中画」/ `I`）、Now Playing 控制中心信息与媒体键
-- 当前画面 PNG 截图到 `~/Downloads/幕客截图/`
-- 画面适应 / 铺满裁切 / 虚化氛围、0°/90°/180°/270° 旋转
-- 倍速 0.25×–2.0×（滑块 + S/D、[ / ]）、长按空格 350ms 纯净 2×、A 自动连播
-- 按剧记忆跳过片头/片尾；45 秒卡顿看门狗与备用线路轮换；防休眠
-- 播放诊断「一键自动修复」：刷新取流 → 换清晰度 → 备用线路，展示修复记录
-- 分享链接 / 剧集 ID 粘贴即可搜索定位
+### 账号与切换
+- 侧边栏显示当前红果账号真实头像与昵称（不再显示 `default`）
+- 新增「账号与切换」弹窗：当前账号卡片、绿色「当前」徽标、浅绿激活态
+- 账号卡片显示 UID、剩余天数、VIP 徽标、非当前账号上次使用时间
+- 绿色主按钮「切换其他账号（添加新号）」：进入添加新账号登录页，登录成功后自动回到账号弹窗
+- 红色「退出当前账号」：二次确认；有待同步变更时明确提示会丢失
+- 非当前账号 `⋯` 菜单：切换到此账号 / 移除已保存账号（确认后仅移除本机保存）
+- 登录失效自动提示「登录已失效」，提供「重新登录」
+- 弹窗底部显示「待同步 N 条」
 
-### 数据与同步
-- SQLite WAL 主存储（`reelmac.sqlite3`），JSON 镜像/备份自动修复；JSON 双文件损坏仍可从 SQLite 恢复
-- 离线待同步队列（收藏、历史删除、观看进度）：未登录或云端失败入队，启动/登录/每 60 秒回放
-- 修复幕客状态与 lvguo-core `library.json` 同名互相覆盖
+### 多账号数据隔离
+- 离线同步队列（收藏、历史删除、观看进度）按账号存储与回放
+- 切换账号前先同步当前账号队列；未清空则中止切换并提示
+- 播放进度上报绑定账号；切号时暂停播放并回到首页，避免串号
+- 切换/退出账号清理本地收藏与历史缓存
 
-### 安全 / 片源 / 手机遥控
-- 西饭 / 河马片源策略改为 Ed25519 签名 JSON：内置签名 v1 + 本地/远程更新 + `.bak` 回滚；设置页「片源策略」卡片
-- 手机遥控：同步电视搜索框、操作电视弹窗（使用须知/更新提示/休息屏）、预约上线接口
-- 手机遥控页按浏览器语言切换 English / 繁體中文
+### 接口与数据
+- 接入 core `accounts.list / accounts.switch / accounts.remove`
+- `me` 解析账号资料（昵称、头像、UID、VIP、观看统计）
+- 二维码/手机号登录支持 `addAccount`
+- `/api/profile` 返回真实昵称、头像、UID、剩余天数、签名、VIP、观看统计
+- English / 繁體中文文案同步补齐
 
-### 本地化与桌面
-- English / 繁體中文界面：侧边栏、设置、播放器、玻璃菜单、登录、诊断、首页/搜索/收藏与动态文案（Episode N / 合集 N 集等）
-- Universal 通用二进制：arm64 + x86_64（App、lvguo-core、Sparkle）
-- 中文系统安装名「幕客.app」，英文/繁体系统显示 ReelMac
+### 兼容
+- Universal 通用二进制（Apple Silicon + Intel）
+- 官方 Core 渠道 1.5.2 签名基线
 
 ### 安装说明
 - 要求 macOS 13 及以上（Apple Silicon 或 Intel）
@@ -44,11 +46,8 @@
   xattr -dr com.apple.quarantine "/Applications/ReelMac.app"
   ```
 - 首次打开后后续版本通过 Sparkle 自动更新
-- 官方 Core 渠道为 1.5.2 签名基线
-
-完整更新记录见仓库 `CHANGELOG.md`。
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.2.0/ReelMac-0.2.0.dmg" length="12526514" type="application/octet-stream" sparkle:edSignature="2Gjwdg6LbhrwhFauzAKscygv7SChziEWqgtSzuhgFdrl4oz/bCn2Ilog+mR1g8E7f4w8UBsw29HbU0QqxnKKDQ=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.0/ReelMac-0.3.0.dmg" length="12797187" type="application/octet-stream" sparkle:edSignature="/beXSE1sG9aVjt8/5dqldRI3nhe1QVBIWVLPM4kxkCo/RNo/q9Zvvg2SAA0upi0qwzCyTLNBQHv+j4AVVHVmCw=="/>
         </item>
     </channel>
 </rss>
