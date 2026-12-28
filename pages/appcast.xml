@@ -3,23 +3,32 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.1</title>
-            <pubDate>Mon, 28 Dec 2026 11:17:25 +0800</pubDate>
-            <sparkle:version>4</sparkle:version>
-            <sparkle:shortVersionString>0.3.1</sparkle:shortVersionString>
+            <title>0.3.2</title>
+            <pubDate>Mon, 28 Dec 2026 16:03:41 +0800</pubDate>
+            <sparkle:version>5</sparkle:version>
+            <sparkle:shortVersionString>0.3.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.3.1
+            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.3.2
 
-海报卡片布局修复版。
+下载目录与品牌清理版本。
 
-### 修复
-- 修复搜索、榜单、分类、首页等网格中的海报卡片参差不齐
-- `PosterCard` 封面统一使用固定 3:4 画幅（覆盖层 + 圆角裁切），不再被不同来源封面比例撑开
-- 标题与副标题固定行高，缺副标题的卡片不再变矮
-- 修复后同一行卡片宽度、高度、间距与角标位置全部对齐
+### 下载保存目录
+- 设置 → 下载新增「选择…」按钮，使用系统文件夹选择器（NSOpenPanel）选择保存目录，选定后立即保存
+- 默认下载目录改为 `~/Downloads/幕客`
+- 启动时自动迁移旧的 `~/Downloads/Lvguo`、`~/Downloads/lvguo`、`~/Downloads/muke`、`~/Downloads/Muke`、`~/Downloads/GuoDuo`、`~/Downloads/guoduo` 路径
+- 保存空路径自动回退到默认目录；保留「打开」按钮
+
+### 品牌清理
+- 设置与 Core 更新提示中的 `lvguo-core` 改为「幕客内核」
+- 手机遥控页图标路径改为 `/reelmac-icon.png`（保留旧 `/guoduo-icon.png` 服务端别名兼容缓存页面）
+- 遥控诊断文件改为 `reelmac-diagnostics-*.json`
+- 遥控授权 Cookie 改为 `reelmac_remote`，兼容读取旧 `lvguo_remote`，续期时迁移
+- 手机遥控页 localStorage 改为 `reelmac.*` / `reelmac_usage_consent`，兼容旧键迁移
+- README 注明内核上游归属；清理残留注释
+- 保留：上游 GPL 核心归属、旧数据迁移兼容、果多 TV 遥控协议兼容标识（`_guoduo._tcp`）、内容源名称 红果/西饭/河马
 
 ### 其他
-- 功能与 0.3.0 一致：账号与切换、多账号数据隔离、Universal 通用二进制、SQLite WAL、本地化、系统画中画等
+- 功能与 0.3.1 一致：统一 3:4 海报卡片网格、账号与切换、多账号数据隔离、Universal 通用二进制、English / 繁體中文
 - 官方 Core 渠道 1.5.2 签名基线
 
 ### 安装说明
@@ -28,9 +37,9 @@
   ```bash
   xattr -dr com.apple.quarantine "/Applications/ReelMac.app"
   ```
-- 已在 0.3.0 及更早版本的用户可通过 Sparkle 自动更新
+- 已在 0.3.1 及更早版本的用户可通过 Sparkle 自动更新
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.1/ReelMac-0.3.1.dmg" length="12792102" type="application/octet-stream" sparkle:edSignature="ixIy/+1WyZGE8+v4yslB2vd6+Ljruiyo8vYceEMG8cNaGWDyraBK91nUm7e9HmQ0LkR43+/xVMKJ699cp0QqCg=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.2/ReelMac-0.3.2.dmg" length="12783901" type="application/octet-stream" sparkle:edSignature="QCQtpuplrkNWBRUHFno47zydF3SywJ3zkQoDiDmK99xhlSWQXaIPbg8XUAqd9zoUcHZNpZy/vr/Lt2pDxu4DCw=="/>
         </item>
     </channel>
 </rss>
