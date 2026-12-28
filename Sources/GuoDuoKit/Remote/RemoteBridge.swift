@@ -37,6 +37,7 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteDownloads() -> [[String: Any]]
     func remoteDownloadAction(id: String, action: String) async -> [String: Any]
     func remoteSendComment(id: String, vid: String, text: String) async -> [String: Any]
+    func remoteSendDanmaku(id: String, vid: String, text: String, offsetMs: Int64) async -> [String: Any]
 }
 
 public extension RemoteControlDelegate {
@@ -66,6 +67,7 @@ public extension RemoteControlDelegate {
     func remoteDownloads() -> [[String: Any]] { [] }
     func remoteDownloadAction(id: String, action: String) async -> [String: Any] { ["ok": false, "error": "下载控制不可用"] }
     func remoteSendComment(id: String, vid: String, text: String) async -> [String: Any] { ["ok": false, "error": "评论不可用"] }
+    func remoteSendDanmaku(id: String, vid: String, text: String, offsetMs: Int64) async -> [String: Any] { ["ok": false, "error": "弹幕不可用"] }
 }
 
 /// 默认桥接：直接操作 PlaybackEngine，并用 CoreAudio 读写系统输出音量。

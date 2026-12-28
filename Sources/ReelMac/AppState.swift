@@ -2650,6 +2650,12 @@ extension AppState: RemoteControlDelegate {
         } else {
             s["episode"] = engine.meta.episodeNo > 0 ? engine.meta.episodeNo : engine.meta.episodeIndex + 1
         }
+        let epIdx = engine.meta.episodeIndex
+        if let d = playbackDetail, d.episodes.indices.contains(epIdx) {
+            s["vid"] = d.episodes[epIdx].vid
+        } else {
+            s["vid"] = ""
+        }
         s["rest"] = remoteResting()
         return s
     }
@@ -2933,6 +2939,28 @@ extension AppState: RemoteControlDelegate {
                         self?.comments = res.items
                         self?.showNotice("评论已发送")
                         self?.syncMenuConfig()
+                        cont.resume(returning: ["ok": true])
+                    }
+                } catch {
+                    await MainActor.run { cont.resume(returning: ["ok": false, "error": error.localizedDescription]) }
+                }
+            }
+        }
+    }
+
+    public func remoteSendDanmaku(id: String, vid: String, text: String, offsetMs: Int64) async -> [String: Any] {
+        guard isLoggedIn else { return ["ok": false, "error": "请先登录后发送弹幕"] }
+        guard !OtherSources.isOther(id) else { return ["ok": false, "error": "其他片源暂不支持弹幕"] }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ["ok": false, "error": "弹幕内容不能为空"] }
+        guard trimmed.count <= 100 else { return ["ok": false, "error": "弹幕最多 100 字"] }
+        let c = catalog
+        return await withCheckedContinuation { cont in
+            Task.detached { [weak self] in
+                do {
+                    _ = try c.danmakuSend(id: id, vid: vid, text: trimmed, offsetMs: max(0, offsetMs))
+                    await MainActor.run {
+                        self?.showNotice("弹幕已发送")
                         cont.resume(returning: ["ok": true])
                     }
                 } catch {

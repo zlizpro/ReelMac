@@ -1749,13 +1749,17 @@ function RemotePage(){
   favAction.onclick=async()=>{const id=S.tv.id;if(!id)return;favAction.disabled=true;try{let cur=lastFav;if(cur==null){if(isOtherID(id))cur=false;else{const d=await getDetail(id);cur=!!d.favorite}}lastFav=await setFavorite({id,title:S.tv.title,cover:S.tv.cover},!cur);paintFav()}catch(e){toast(e.message)}finally{favAction.disabled=false}};
   function paintFav(){favAction.classList.toggle('on',!!lastFav);favIcon.querySelector('use').setAttribute('href',lastFav?'#i-star-fill':'#i-star');favAction.setAttribute('aria-label',lastFav?'取消追剧':'追剧')}
   function moreSheet(){
+    const dmInput=h('textarea',{placeholder:'发一条弹幕…',rows:1,style:'flex:1;min-width:0;border:1px solid var(--sep);border-radius:10px;background:var(--fill-2);color:var(--t1);padding:8px 10px;font-size:13px;resize:none'});
+    const dmBtn=h('button',{class:'btn btn-primary',text:'发弹幕'});
+    dmBtn.onclick=async()=>{const txt=dmInput.value.trim();if(!txt){toast('请输入弹幕内容');return}dmBtn.disabled=true;try{await api('/api/danmaku/send',{id:S.tv.id,vid:S.tv.vid||'',text:txt,offsetMs:Math.round(Number(S.tv.position)||0)});dmInput.value='';toast('弹幕已发送')}catch(e){toast(e.message)}finally{dmBtn.disabled=false}};
+    const dmRow=h('div',{style:'display:flex;gap:8px;align-items:center;padding:10px 14px'},dmInput,dmBtn);
     const auto=h('button',{class:'switch',role:'switch','aria-checked':String(!!S.tv.autoplay),'aria-label':'自动连播'});
     const lock=h('button',{class:'switch',role:'switch','aria-checked':String(!!S.tv.speedLocked),'aria-label':'换集保持倍速'});
     auto.onclick=async()=>{if(await command('autoplay',{enabled:!S.tv.autoplay}))auto.setAttribute('aria-checked',String(!!S.tv.autoplay))};
     lock.onclick=async()=>{if(await command('speedLock',{enabled:!S.tv.speedLocked}))lock.setAttribute('aria-checked',String(!!S.tv.speedLocked))};
     const quality=String(S.tv.quality||'清晰度').split(' ')[0];
     openSheet({title:'更多',body:h('div',{},
-      h('div',{class:'option'},h('span',{text:'自动连播下一集'}),auto),h('div',{class:'option'},h('span',{text:'换集保持倍速'}),lock),
+      dmRow,h('div',{class:'option'},h('span',{text:'自动连播下一集'}),auto),h('div',{class:'option'},h('span',{text:'换集保持倍速'}),lock),
       h('button',{class:'option',onclick:()=>{history.back();setTimeout(qualitySheet,380)}},h('span',{text:'清晰度'}),h('span',{class:'opt-val',text:quality}),icon('chev','chev')),
       h('button',{class:'option',onclick:()=>{history.back();setTimeout(diagnostics,380)}},h('span',{text:'播放诊断'}),icon('chev','chev')))});
   }

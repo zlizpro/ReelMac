@@ -196,7 +196,7 @@ public final class RemoteService {
             return (200, "text/html; charset=utf-8", Data(page.utf8), nil)
         }
         if path == "/manifest.webmanifest" {
-            let m = "{\"name\":\"幕客遥控\",\"short_name\":\"幕客\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0f0f12\",\"theme_color\":\"#0f0f12\"}"
+            let m = "{\"name\":\"幕客遥控\",\"short_name\":\"幕客\",\"start_url\":\"/\",\"display\":\"standalone\",\"background_color\":\"#0f0f12\",\"theme_color\":\"#0f0f12\",\"icons\":[{\"src\":\"/reelmac-icon.png\",\"sizes\":\"512x512\",\"type\":\"image/png\",\"purpose\":\"any\"}]}"
             return (200, "application/manifest+json", Data(m.utf8), nil)
         }
         // 评论表情（与 Android 版同一套资源）
@@ -233,7 +233,7 @@ public final class RemoteService {
             let r: [String: Any] = [
                 "app": "guoduo-tv", "api": 1,
                 "id": auth.tvId, "name": auth.tvName,
-                "model": "Mac", "version": "1.0.0", "port": port,
+                "model": "Mac", "version": (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0", "port": port,
                 "remoteOn": auth.remoteOn, "needPassword": auth.hasPassword,
                 "bound": auth.allowed(cookieHeader: cookie, authorization: authorization),
             ]

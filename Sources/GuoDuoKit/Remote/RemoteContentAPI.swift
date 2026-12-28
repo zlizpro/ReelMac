@@ -195,6 +195,16 @@ public enum RemoteContentAPI {
                 if (r["ok"] as? Bool) == false { throw remoteError(r["error"] as? String ?? "评论发送失败") }
                 return (200, r)
 
+            case "/api/danmaku/send" where method == "POST":
+                guard let id = validID(body["id"] as? String) else { throw remoteError("剧集编号无效") }
+                let vid = (body["vid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !vid.isEmpty else { throw remoteError("当前分集编号无效") }
+                let text = body["text"] as? String ?? ""
+                let offset = Int64(body["offsetMs"] as? Int ?? 0)
+                let r = await bridge.remoteSendDanmaku(id: id, vid: vid, text: text, offsetMs: offset)
+                if (r["ok"] as? Bool) == false { throw remoteError(r["error"] as? String ?? "弹幕发送失败") }
+                return (200, r)
+
             case "/api/library":
                 let kind = query["kind"] ?? "history"
                 guard kind == "history" || kind == "favorites" else { throw remoteError("书架分类不存在") }
