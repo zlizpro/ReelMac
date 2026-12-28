@@ -268,7 +268,15 @@ public final class AppState: ObservableObject {
             return self.media.pickGear(self.gears, maxShortSide: self.media.nextLowerQuality(currentShortSide: side))
         }
         engine.onEpisodeEnd = { [weak self] in
-            guard let self, self.prefs.autoplayNext else { return }
+            guard let self else { return }
+            if self.prefs.singleLoop {
+                Task { @MainActor in
+                    self.engine.seek(to: 0)
+                    self.engine.play()
+                }
+                return
+            }
+            guard self.prefs.autoplayNext else { return }
             Task { @MainActor in self.advanceToNextEpisode() }
         }
         engine.onGaplessAdvance = { [weak self] meta, gears in
@@ -3268,6 +3276,7 @@ extension AppState: RemoteControlDelegate {
             group("播放", [
                 item("quality", "choice", "画质", extra: ["options": qual, "value": qIdx, "hint": ""]),
                 item("autoplay", "toggle", "自动连播下一集", extra: ["value": prefs.autoplayNext, "hint": ""]),
+                item("single_loop", "toggle", "单集循环", extra: ["value": prefs.singleLoop, "hint": ""]),
                 item("speedlock", "toggle", "倍速锁定", extra: ["value": prefs.speedLocked, "hint": ""]),
                 item("home_preview", "toggle", "首页自动预览", extra: ["value": prefs.homePreview, "hint": ""]),
             ]),
@@ -3345,6 +3354,8 @@ extension AppState: RemoteControlDelegate {
             }
         case "autoplay", "autoplay_next":
             if let v = value as? Bool { updatePrefs { $0.autoplayNext = v } }
+        case "single_loop":
+            if let v = value as? Bool { updatePrefs { $0.singleLoop = v } }
         case "speedlock", "speedLock":
             if let v = value as? Bool { updatePrefs { $0.speedLocked = v } }
         case "dm_on", "danmaku":

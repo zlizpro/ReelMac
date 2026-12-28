@@ -85,6 +85,9 @@ public struct RootView: View {
                 state.reopenAccountSwitcherAfterLogin = false
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.reelmac.showDiagnostics"))) { _ in
+            showDiagnostics = true
+        }
         .onChange(of: state.activeTab) { _ in
             RemoteFocusNavigator.shared.clear()
             refreshMainWindowTitle()

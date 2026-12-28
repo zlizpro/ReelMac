@@ -105,6 +105,7 @@ public struct EpisodeSkipSettings: Codable, Equatable, Sendable {
 public struct AppPreferences: Codable, Sendable {
     public var quality: String = "720p"
     public var autoplayNext: Bool = true
+    public var singleLoop: Bool = false
     public var themeMode: Int = 1                  // 0 跟随系统 / 1 浅色 / 2 深色 / 3 按时间段
     public var homePreview: Bool = true            // 专辑架静音预告
     public var ambientLevel: Int = 0               // 0 关闭 / 1 弱 / 2 中 / 3 强（桌面端默认关）
@@ -134,7 +135,7 @@ public struct AppPreferences: Codable, Sendable {
     public var mergeEpisodes: Bool = false          // 多集合一：本季连续时间轴连播
 
     enum CodingKeys: String, CodingKey {
-        case quality, autoplayNext, themeMode, homePreview, ambientLevel
+        case quality, autoplayNext, singleLoop, themeMode, homePreview, ambientLevel
         case danmakuEnabled, danmakuSpeedIndex, danmakuSizeIndex, danmakuAlphaIndex
         case danmakuLineIndex, danmakuPositionIndex
         case careRemindOn, clockMode, restOn, restStart, restEnd, restWarnSeconds
@@ -152,6 +153,7 @@ public struct AppPreferences: Codable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         quality = (try? c.decodeIfPresent(String.self, forKey: .quality)) ?? "720p"
         autoplayNext = (try? c.decodeIfPresent(Bool.self, forKey: .autoplayNext)) ?? true
+        singleLoop = (try? c.decodeIfPresent(Bool.self, forKey: .singleLoop)) ?? false
         themeMode = (try? c.decodeIfPresent(Int.self, forKey: .themeMode)) ?? 1
         homePreview = (try? c.decodeIfPresent(Bool.self, forKey: .homePreview)) ?? true
         ambientLevel = (try? c.decodeIfPresent(Int.self, forKey: .ambientLevel)) ?? 0
