@@ -623,7 +623,7 @@ public final class AppState: ObservableObject {
     }
 
     public func showNotice(_ text: String, seconds: Double = 2.6) {
-        notice = text
+        notice = L10n.t(text)
         noticeTask?.cancel()
         noticeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))

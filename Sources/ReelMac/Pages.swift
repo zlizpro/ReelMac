@@ -1933,11 +1933,11 @@ public struct PlayerContainerView: View {
 
     private var playerTitle: String {
         let name = state.playbackDetail?.title ?? state.detail?.title ?? ""
-        let ep = state.currentEpisodeLabel
+        let epText = L10n.format("第 %@ 集", state.currentEpisodeLabel)
         if state.prefs.mergeEpisodes, let plan = state.mergedPlan, plan.totalDuration > 0 {
-            return "\(name) · 合集 \(plan.episodeNumbers.count) 集 · 第 \(ep) 集"
+            return "\(name) · " + L10n.format("合集 %d 集", plan.episodeNumbers.count) + " · " + epText
         }
-        return "\(name) · 第 \(ep) 集"
+        return "\(name) · " + epText
     }
 
     private var mergedUIEnabled: Bool {

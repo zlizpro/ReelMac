@@ -548,7 +548,7 @@ public struct PlayerView: View {
                 Text(Self.formatTime(timelineDuration))
                     .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
                 if mergedEnabled && mergedEpisodeCount > 0 {
-                    Text("合集 \(mergedEpisodeCount) 集")
+                    Text(L10n.format("合集 %d 集", mergedEpisodeCount))
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.white.opacity(0.9))
                         .padding(.horizontal, 6).padding(.vertical, 2)

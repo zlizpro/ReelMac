@@ -8,4 +8,9 @@ public enum L10n {
         guard !key.isEmpty else { return key }
         return Bundle.main.localizedString(forKey: key, value: key, table: "Localizable")
     }
+
+    /// 动态文案：key 用 %d / %@ 占位；翻译缺失时回退到格式化后的中文原文。
+    public static func format(_ key: String, _ args: CVarArg...) -> String {
+        String(format: t(key), arguments: args)
+    }
 }

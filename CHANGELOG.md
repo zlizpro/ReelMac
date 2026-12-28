@@ -19,6 +19,7 @@
 - 离线进度队列：`progress.report` 返回 `localOnly` 时入队，联网/登录后补报；播放成功上报自动移除该剧待同步进度
 - Universal 二进制：App 可执行文件、`liblvguo_core.dylib`、Sparkle 均同时包含 arm64 + x86_64；`package_app.sh` 默认走 `build.sh --universal`，`build_core.sh` 构建双架构核心库
 - 本地化：新增 `L10n.t` 与 `Resources/en.lproj` / `Resources/zh-Hant.lproj` 的 `Localizable.strings`（372 条主界面字符串），设置/播放器/玻璃菜单/侧边栏/首页等随系统语言切换；`Info.plist` 增加 `zh-Hant`；修复 `build.sh` 无参数时 bash 3.2 空数组展开错误
+- 本地化补全：`L10n.format` 动态格式串（Episode N / 合集 N 集 / 已看第 N 集 等）与 SwiftUI `%lld` 自动格式键；toast 提示静态文案本地化；手机遥控页内置运行时 DOM 翻译（English / 繁體，244 条短语 + 16 条动态规则）；移除线上 1.5.3 test core 产物
 
 ## 0.1.0 (build 1) — 2026-12-27
 
