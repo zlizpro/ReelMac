@@ -27,6 +27,7 @@ public struct LoginView: View {
             HStack {
                 Button {
                     state.loginAddAccount = false
+                    state.reopenAccountSwitcherAfterLogin = false
                     state.goBack()
                 } label: { Label("返回", systemImage: "chevron.left") }
                     .buttonStyle(.plain)
@@ -243,11 +244,24 @@ struct RMAccountAvatar: View {
     }
 }
 
+private enum AccountAlert: Identifiable {
+    case logout
+    case remove(AccountSummary)
+
+    var id: String {
+        switch self {
+        case .logout: return "logout"
+        case .remove(let acc): return "remove-\(acc.id)"
+        }
+    }
+}
+
 public struct AccountSwitcherView: View {
     @ObservedObject public var state: AppState
     @Environment(\.dismiss) private var dismiss
-    @State private var confirmLogout = false
+    @State private var activeAlert: AccountAlert?
     @State private var errorMessage: String?
+    @State private var expiredIds: Set<String> = []
 
     public init(state: AppState) {
         self.state = state
@@ -261,7 +275,9 @@ public struct AccountSwitcherView: View {
                                    name: state.accountDisplayName,
                                    avatar: state.accountAvatarURL,
                                    vip: state.meInfo?.profile?.vip,
-                                   loggedIn: true, active: true)]
+                                   loggedIn: true,
+                                   daysLeft: state.meInfo?.daysLeft,
+                                   active: true)]
         }
         return []
     }
@@ -270,6 +286,23 @@ public struct AccountSwitcherView: View {
         if acc.active == true { return true }
         if let active = state.accounts.first(where: { $0.active == true }) { return active.id == acc.id }
         return acc.id == state.meInfo?.accountId
+    }
+
+    private func isExpired(_ acc: AccountSummary) -> Bool {
+        expiredIds.contains(acc.id)
+    }
+
+    private static let lastUsedFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f
+    }()
+
+    private var logoutMessage: String {
+        if state.pendingSyncCount > 0 {
+            return L10n.format("当前有 %d 条未同步变更，退出后将丢失。其他已保存账号不受影响。", state.pendingSyncCount)
+        }
+        return L10n.t("退出后将切换到未登录状态，其他已保存账号不受影响。")
     }
 
     public var body: some View {
@@ -290,7 +323,16 @@ public struct AccountSwitcherView: View {
                     }
                 }
             }
-            .frame(maxHeight: 280)
+            .frame(maxHeight: 320)
+
+            if state.pendingSyncCount > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
+                    Text(L10n.format("待同步 %d 条", state.pendingSyncCount))
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.orange)
+            }
 
             if let errorMessage {
                 Text(errorMessage)
@@ -300,6 +342,7 @@ public struct AccountSwitcherView: View {
             }
 
             Button {
+                state.reopenAccountSwitcherAfterLogin = true
                 dismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                     state.beginLogin(addAccount: true)
@@ -316,7 +359,7 @@ public struct AccountSwitcherView: View {
             .disabled(state.accountSwitchingId != nil || state.isLoggedIn == false)
 
             Button {
-                confirmLogout = true
+                activeAlert = .logout
             } label: {
                 Text(L10n.t("退出当前账号"))
                     .font(.system(size: 14, weight: .semibold))
@@ -344,66 +387,164 @@ public struct AccountSwitcherView: View {
             .buttonStyle(.plain)
         }
         .padding(26)
-        .frame(width: 440)
+        .frame(width: 460)
         .background(Color(NSColor.windowBackgroundColor))
-        .onAppear { state.refreshAccounts() }
-        .alert(L10n.t("退出当前账号？"), isPresented: $confirmLogout) {
-            Button(L10n.t("取消"), role: .cancel) {}
-            Button(L10n.t("退出当前账号"), role: .destructive) {
-                errorMessage = nil
-                state.logoutCurrentAccount {
-                    dismiss()
-                }
+        .onAppear {
+            state.refreshAccounts()
+            state.refreshPendingSyncCount()
+        }
+        .alert(item: $activeAlert) { item in
+            switch item {
+            case .logout:
+                return Alert(
+                    title: Text(L10n.t("退出当前账号？")),
+                    message: Text(logoutMessage),
+                    primaryButton: .destructive(Text(L10n.t("退出当前账号"))) {
+                        errorMessage = nil
+                        state.logoutCurrentAccount { dismiss() }
+                    },
+                    secondaryButton: .cancel(Text(L10n.t("取消")))
+                )
+            case .remove(let acc):
+                let name = (acc.name?.isEmpty == false) ? acc.name! : L10n.t("红果用户")
+                return Alert(
+                    title: Text(L10n.t("移除已保存账号？")),
+                    message: Text(L10n.format("将从本机移除「%@」，不影响云端数据。", name)),
+                    primaryButton: .destructive(Text(L10n.t("移除账号"))) {
+                        errorMessage = nil
+                        state.removeAccount(acc.id) { err in
+                            if let err { errorMessage = L10n.format("移除失败：%@", err) }
+                        }
+                    },
+                    secondaryButton: .cancel(Text(L10n.t("取消")))
+                )
             }
-        } message: {
-            Text(L10n.t("退出后将切换到未登录状态，其他已保存账号不受影响。"))
+        }
+    }
+
+    private func relogin(_ acc: AccountSummary) {
+        errorMessage = nil
+        state.reopenAccountSwitcherAfterLogin = true
+        dismiss()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            state.beginLogin(addAccount: true)
         }
     }
 
     private func accountRow(_ acc: AccountSummary) -> some View {
         let active = isActive(acc)
+        let expired = isExpired(acc)
         let switching = state.accountSwitchingId == acc.id
         let name = (acc.name?.isEmpty == false) ? acc.name! : L10n.t("红果用户")
-        return Button {
-            guard !active, state.accountSwitchingId == nil else { return }
-            errorMessage = nil
-            state.switchAccount(acc.id) { err in
-                if let err {
-                    errorMessage = L10n.format("切换失败：%@", err)
-                } else {
-                    dismiss()
-                }
-            }
-        } label: {
-            HStack(spacing: 12) {
-                RMAccountAvatar(urlString: acc.avatar ?? "", name: name, size: 42)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(name)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Color.rmText)
-                    Text(L10n.t(active ? "当前使用中" : "点击切换"))
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.rmMuted)
-                }
-                Spacer(minLength: 8)
-                if switching {
-                    ProgressView().controlSize(.small)
-                } else if active {
-                    Text(L10n.t("当前"))
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10).padding(.vertical, 3)
-                        .background(Color.rmAccent, in: Capsule())
-                }
-            }
-            .padding(12)
-            .background(active ? Color.rmAccentSoft : Color.rmSurface,
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(active ? Color.rmAccent : Color.rmBorder, lineWidth: active ? 1.5 : 1))
-            .contentShape(Rectangle())
+        let uid = acc.uid ?? ""
+        let days = acc.daysLeft ?? 0
+        var metaParts: [String] = [L10n.t(expired ? "登录已失效" : (active ? "当前使用中" : "点击切换"))]
+        if !uid.isEmpty { metaParts.append("UID " + uid) }
+        if days > 0 { metaParts.append(L10n.format("剩余 %d 天", days)) }
+        if !active, !expired, let last = acc.lastUsedAt, last > 0 {
+            let d = Date(timeIntervalSince1970: TimeInterval(last))
+            metaParts.append(L10n.format("上次使用 %@", Self.lastUsedFormatter.string(from: d)))
         }
-        .buttonStyle(.plain)
+        let metaText = metaParts.joined(separator: " · ")
+        return HStack(spacing: 0) {
+            Button {
+                guard state.accountSwitchingId == nil else { return }
+                errorMessage = nil
+                if expired {
+                    relogin(acc)
+                    return
+                }
+                guard !active else { return }
+                state.switchAccount(acc.id) { err in
+                    if let err {
+                        if err.contains("失效") || err.contains("重新登录") {
+                            expiredIds.insert(acc.id)
+                        }
+                        errorMessage = L10n.format("切换失败：%@", err)
+                    } else {
+                        dismiss()
+                    }
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    RMAccountAvatar(urlString: acc.avatar ?? "", name: name, size: 42)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(name)
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.rmText)
+                                .lineLimit(1)
+                            if acc.vip == true {
+                                Text("VIP")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Color.orange, in: Capsule())
+                            }
+                        }
+                        Text(metaText)
+                            .font(.system(size: 10))
+                            .foregroundStyle(expired ? Color.red : Color.rmMuted)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if switching {
+                        ProgressView().controlSize(.small)
+                    } else if expired {
+                        Text(L10n.t("重新登录"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.rmAccent)
+                    } else if active {
+                        Text(L10n.t("当前"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10).padding(.vertical, 3)
+                            .background(Color.rmAccent, in: Capsule())
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if !active {
+                Menu {
+                    Button(L10n.t("切换到此账号")) {
+                        guard state.accountSwitchingId == nil else { return }
+                        errorMessage = nil
+                        state.switchAccount(acc.id) { err in
+                            if let err {
+                                if err.contains("失效") || err.contains("重新登录") {
+                                    expiredIds.insert(acc.id)
+                                }
+                                errorMessage = L10n.format("切换失败：%@", err)
+                            } else {
+                                dismiss()
+                            }
+                        }
+                    }
+                    Button(L10n.t("移除已保存账号"), role: .destructive) {
+                        activeAlert = .remove(acc)
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.rmMuted)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .padding(.trailing, 8)
+            }
+        }
+        .background(active ? Color.rmAccentSoft : Color.rmSurface,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .stroke(active ? Color.rmAccent : (expired ? Color.red.opacity(0.6) : Color.rmBorder),
+                    lineWidth: active ? 1.5 : 1))
         .disabled(state.accountSwitchingId != nil)
     }
 }

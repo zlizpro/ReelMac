@@ -7,6 +7,7 @@ public struct PendingSyncOp: Codable, Equatable, Sendable, Identifiable {
     public var seriesId: String
     public var add: Bool?
     public var timestamp: Double
+    public var accountId: String?   // 所属红果账号；nil 表示未登录/旧版遗留（首次登录后归属当前账号）
     // 仅 progress 使用
     public var vid: String?
     public var episodeIndex: Int?
@@ -17,6 +18,7 @@ public struct PendingSyncOp: Codable, Equatable, Sendable, Identifiable {
 
     public init(id: String = UUID().uuidString, kind: String, seriesId: String,
                 add: Bool? = nil, timestamp: Double = Date().timeIntervalSince1970,
+                accountId: String? = nil,
                 vid: String? = nil, episodeIndex: Int? = nil, positionMs: Int? = nil,
                 title: String? = nil, cover: String? = nil, episodeCount: Int? = nil) {
         self.id = id
@@ -24,6 +26,7 @@ public struct PendingSyncOp: Codable, Equatable, Sendable, Identifiable {
         self.seriesId = seriesId
         self.add = add
         self.timestamp = timestamp
+        self.accountId = accountId
         self.vid = vid
         self.episodeIndex = episodeIndex
         self.positionMs = positionMs
@@ -62,22 +65,45 @@ public final class PendingSyncStore {
         return ops
     }
 
+    public func all(for accountId: String) -> [PendingSyncOp] {
+        lock.lock(); defer { lock.unlock() }
+        return ops.filter { $0.accountId == accountId || $0.accountId == nil }
+    }
+
+    public func count(for accountId: String) -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return ops.filter { $0.accountId == accountId || $0.accountId == nil }.count
+    }
+
+    public func hasOtherAccounts(than accountId: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return ops.contains { ($0.accountId ?? "") != accountId }
+    }
+
     public func enqueue(_ op: PendingSyncOp) {
         lock.lock(); defer { lock.unlock() }
-        ops.removeAll { $0.kind == op.kind && $0.seriesId == op.seriesId }
+        let aid = op.accountId ?? ""
+        ops.removeAll { $0.kind == op.kind && $0.seriesId == op.seriesId && ($0.accountId ?? "") == aid }
         ops.append(op)
         if ops.count > 500 { ops.removeFirst(ops.count - 500) }
         persistLocked()
     }
 
-    public func enqueue(kind: String, seriesId: String, add: Bool? = nil) {
-        enqueue(PendingSyncOp(kind: kind, seriesId: seriesId, add: add))
+    public func enqueue(kind: String, seriesId: String, add: Bool? = nil, accountId: String? = nil) {
+        enqueue(PendingSyncOp(kind: kind, seriesId: seriesId, add: add, accountId: accountId))
     }
 
-    public func remove(kind: String, seriesId: String) {
+    public func remove(kind: String, seriesId: String, accountId: String? = nil) {
         lock.lock(); defer { lock.unlock() }
         let before = ops.count
-        ops.removeAll { $0.kind == kind && $0.seriesId == seriesId }
+        if let accountId {
+            ops.removeAll {
+                $0.kind == kind && $0.seriesId == seriesId &&
+                ($0.accountId == accountId || $0.accountId == nil)
+            }
+        } else {
+            ops.removeAll { $0.kind == kind && $0.seriesId == seriesId }
+        }
         if ops.count != before { persistLocked() }
     }
 
@@ -85,6 +111,21 @@ public final class PendingSyncStore {
         lock.lock(); defer { lock.unlock() }
         ops = items
         persistLocked()
+    }
+
+    /// 只替换指定账号的队列（含旧版 nil 遗留项），保留其他账号的待同步操作。
+    public func replace(for accountId: String, with items: [PendingSyncOp]) {
+        lock.lock(); defer { lock.unlock() }
+        let others = ops.filter { $0.accountId != nil && $0.accountId != accountId }
+        ops = others + items
+        persistLocked()
+    }
+
+    public func clear(for accountId: String) {
+        lock.lock(); defer { lock.unlock() }
+        let before = ops.count
+        ops.removeAll { $0.accountId == accountId || $0.accountId == nil }
+        if ops.count != before { persistLocked() }
     }
 
     public func clear() {

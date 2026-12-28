@@ -119,6 +119,9 @@ public final class AppState: ObservableObject {
     @Published public var accounts: [AccountSummary] = []
     @Published public var accountSwitchingId: String?
     @Published public var loginAddAccount = false
+    @Published public var pendingSyncCount = 0
+    @Published public var reopenAccountSwitcherAfterLogin = false
+    private var accountSwitchInProgress = false
     @Published public var favorites: [LibraryEntry] = []
     @Published public var historyItems: [LibraryEntry] = []
     @Published public var prefs = AppPreferences()
@@ -311,26 +314,34 @@ public final class AppState: ObservableObject {
                 let cover = detail.cover ?? ""
                 let episodeCount = detail.episodeCount
                 let position = ms
+                let reportAccountId = self.isLoggedIn ? (self.meInfo?.accountId ?? "") : ""
                 let progressOp = PendingSyncOp(kind: "progress", seriesId: seriesId,
+                                               accountId: reportAccountId.isEmpty ? nil : reportAccountId,
                                                vid: vid, episodeIndex: index,
                                                positionMs: Int(position), title: title,
                                                cover: cover, episodeCount: episodeCount)
-                Task.detached {
-                    do {
-                        let synced = try c.reportProgress(seriesId: seriesId, vid: vid, index: index,
-                                                          positionMs: position, title: title,
-                                                          cover: cover, episodeCount: episodeCount)
-                        if synced {
-                            PendingSyncStore.shared.remove(kind: "progress", seriesId: seriesId)
-                        } else {
+                if !self.accountSwitchInProgress {
+                    Task.detached { [weak self] in
+                        do {
+                            let synced = try c.reportProgress(seriesId: seriesId, vid: vid, index: index,
+                                                              positionMs: position, title: title,
+                                                              cover: cover, episodeCount: episodeCount,
+                                                              accountId: reportAccountId.isEmpty ? nil : reportAccountId)
+                            if synced {
+                                PendingSyncStore.shared.remove(kind: "progress", seriesId: seriesId, accountId: progressOp.accountId)
+                            } else {
+                                PendingSyncStore.shared.enqueue(progressOp)
+                            }
+                        } catch {
                             PendingSyncStore.shared.enqueue(progressOp)
                         }
-                    } catch {
-                        PendingSyncStore.shared.enqueue(progressOp)
+                        await MainActor.run { self?.refreshPendingSyncCount() }
                     }
                 }
             }
         }
+        self.accounts = (try? catalog.accountsList())?.accounts ?? []
+        self.pendingSyncCount = PendingSyncStore.shared.count(for: self.meInfo?.accountId ?? "")
         configureNowPlaying()
         StartupTrace.mark("stateInitEnd")
     }
@@ -657,18 +668,19 @@ public final class AppState: ObservableObject {
             guard let self else { return }
             let me = try? c.me()
             let accountsRes = (try? c.accountsList())?.accounts ?? []
+            let accountKey = me?.accountId ?? ""
             var favs: [LibraryEntry] = []
             var hist: [LibraryEntry] = []
             var onlineRes: [ReservationItem] = []
             var upcomingRes: [ReservationItem] = []
             var flushedCount = 0
             if me?.loggedIn == true {
-                // 先同步离线队列，再拉云端列表；队列里未成功的操作继续覆盖列表。
-                let flushed = Self.flushPendingQueue(catalog: c)
+                // 只回放当前账号队列；未成功的操作继续覆盖列表。
+                let flushed = Self.flushPendingQueue(catalog: c, accountId: accountKey)
                 flushedCount = flushed.sent
                 favs = (try? c.favoritesList()) ?? []
                 hist = (try? c.historyList(limit: 200)) ?? []
-                let pending = PendingSyncStore.shared.all()
+                let pending = PendingSyncStore.shared.all(for: accountKey)
                 for op in pending where op.kind == "favorite" {
                     if op.add == false {
                         favs.removeAll { $0.seriesId == op.seriesId }
@@ -685,6 +697,7 @@ public final class AppState: ObservableObject {
             await MainActor.run {
                 self.meInfo = me
                 self.accounts = accountsRes
+                self.pendingSyncCount = PendingSyncStore.shared.count(for: me?.accountId ?? "")
                 if let me {
                     PageCache.write(CachedMe(me: me, savedAt: Date().timeIntervalSince1970), key: "me")
                 }
@@ -726,13 +739,33 @@ public final class AppState: ObservableObject {
 
     public func switchAccount(_ id: String, completion: ((String?) -> Void)? = nil) {
         guard accountSwitchingId == nil else { return }
+        let fromAccount = meInfo?.accountId ?? ""
+        guard id != fromAccount else { completion?(nil); return }
+        // 切换前暂停当前播放并停止旧账号进度上报，避免把播放进度写到新账号。
+        accountSwitchInProgress = true
+        engine.pause()
+        isPlayerDetached = false
+        path = []
+        activeTab = .home
         accountSwitchingId = id
         let c = catalog
         Task.detached { [weak self] in
+            // 先回放当前账号的待同步队列；未清空则中止切换，避免旧账号数据丢失/串入新账号。
+            let flushed = Self.flushPendingQueue(catalog: c, accountId: fromAccount)
+            if flushed.remaining > 0 {
+                await MainActor.run {
+                    self?.accountSwitchInProgress = false
+                    self?.accountSwitchingId = nil
+                    self?.refreshPendingSyncCount()
+                    completion?(L10n.format("当前有 %d 条未同步变更，请联网后重试", flushed.remaining))
+                }
+                return
+            }
             do {
                 let res = try c.accountsSwitch(accountId: id)
                 await MainActor.run {
                     self?.accountSwitchingId = nil
+                    self?.accountSwitchInProgress = false
                     if let me = res.me {
                         self?.meInfo = me
                         PageCache.write(CachedMe(me: me, savedAt: Date().timeIntervalSince1970), key: "me")
@@ -744,7 +777,38 @@ public final class AppState: ObservableObject {
                     self?.onlineReservations = []
                     self?.upcomingReservations = []
                     self?.loadAccount()
+                    self?.refreshPendingSyncCount()
                     self?.showNotice(L10n.t("已切换账号"))
+                    completion?(nil)
+                }
+            } catch {
+                await MainActor.run {
+                    self?.accountSwitchingId = nil
+                    self?.accountSwitchInProgress = false
+                    self?.refreshPendingSyncCount()
+                    completion?(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    public func removeAccount(_ id: String, completion: ((String?) -> Void)? = nil) {
+        guard accountSwitchingId == nil else { return }
+        guard id != (meInfo?.accountId ?? "") else {
+            completion?(L10n.t("不能移除当前使用中的账号"))
+            return
+        }
+        accountSwitchingId = id
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                let res = try c.accountsRemove(accountId: id)
+                PendingSyncStore.shared.clear(for: id)
+                await MainActor.run {
+                    self?.accountSwitchingId = nil
+                    if let accs = res.accounts { self?.accounts = accs }
+                    self?.refreshPendingSyncCount()
+                    self?.showNotice(L10n.t("已移除账号"))
                     completion?(nil)
                 }
             } catch {
@@ -757,11 +821,18 @@ public final class AppState: ObservableObject {
     }
 
     public func logoutCurrentAccount(completion: (() -> Void)? = nil) {
+        let accountId = meInfo?.accountId ?? ""
+        accountSwitchInProgress = true
+        engine.pause()
+        isPlayerDetached = false
         let c = catalog
         Task.detached { [weak self] in
+            _ = Self.flushPendingQueue(catalog: c, accountId: accountId)
             c.logout()
+            PendingSyncStore.shared.clear(for: accountId)
             let remaining = (try? c.accountsList())?.accounts ?? []
             await MainActor.run {
+                self?.accountSwitchInProgress = false
                 self?.meInfo = nil
                 self?.accounts = remaining
                 self?.loginAddAccount = false
@@ -773,6 +844,7 @@ public final class AppState: ObservableObject {
                 self?.warmDetails.removeAll()
                 self?.warmOrder.removeAll()
                 PageCache.remove(key: "me")
+                self?.refreshPendingSyncCount()
                 self?.showNotice(L10n.t("已退出当前账号"))
                 completion?()
             }
@@ -1123,55 +1195,67 @@ public final class AppState: ObservableObject {
         syncMenuConfig()
     }
 
+    public func refreshPendingSyncCount() {
+        let key = isLoggedIn ? (meInfo?.accountId ?? "") : ""
+        let n = PendingSyncStore.shared.count(for: key)
+        if pendingSyncCount != n { pendingSyncCount = n }
+    }
+
     private func pushFavoriteToCloud(_ id: String, add: Bool) {
         guard !OtherSources.isOther(id) else { return }
-        let op = PendingSyncOp(kind: "favorite", seriesId: id, add: add)
+        let accountId = isLoggedIn ? meInfo?.accountId : nil
+        let op = PendingSyncOp(kind: "favorite", seriesId: id, add: add, accountId: accountId)
         if !isLoggedIn {
             // 未登录也记录意图，登录后 loadAccount 会先回放队列再拉云端列表。
             PendingSyncStore.shared.enqueue(op)
+            refreshPendingSyncCount()
             return
         }
         let c = catalog
         Task.detached { [weak self] in
             do {
                 try c.favoriteSet(seriesId: id, add: add)
-                PendingSyncStore.shared.remove(kind: "favorite", seriesId: id)
+                PendingSyncStore.shared.remove(kind: "favorite", seriesId: id, accountId: accountId)
             } catch {
                 PendingSyncStore.shared.enqueue(op)
                 await MainActor.run {
                     self?.showNotice("云端同步失败，已加入待同步队列", seconds: 2.2)
                 }
             }
+            await MainActor.run { self?.refreshPendingSyncCount() }
         }
     }
 
     public func deleteHistory(_ id: String) {
         store.deleteHistory(id)
         historyItems = store.history()
-        let op = PendingSyncOp(kind: "historyDelete", seriesId: id)
+        let accountId = isLoggedIn ? meInfo?.accountId : nil
+        let op = PendingSyncOp(kind: "historyDelete", seriesId: id, accountId: accountId)
         if isLoggedIn {
             let c = catalog
             Task.detached { [weak self] in
                 do {
                     try c.historyDelete(seriesId: id)
-                    PendingSyncStore.shared.remove(kind: "historyDelete", seriesId: id)
+                    PendingSyncStore.shared.remove(kind: "historyDelete", seriesId: id, accountId: accountId)
                 } catch {
                     PendingSyncStore.shared.enqueue(op)
                     await MainActor.run {
                         self?.showNotice("离线删除已加入待同步队列", seconds: 2.2)
                     }
                 }
+                await MainActor.run { self?.refreshPendingSyncCount() }
             }
         } else {
             PendingSyncStore.shared.enqueue(op)
+            refreshPendingSyncCount()
         }
         showNotice("已从观看历史移除")
     }
 
     // MARK: - 离线同步队列
 
-    nonisolated private static func flushPendingQueue(catalog: CatalogService) -> (sent: Int, remaining: Int) {
-        let ops = PendingSyncStore.shared.all()
+    nonisolated private static func flushPendingQueue(catalog: CatalogService, accountId: String) -> (sent: Int, remaining: Int) {
+        let ops = PendingSyncStore.shared.all(for: accountId)
         guard !ops.isEmpty else { return (0, 0) }
         var remaining: [PendingSyncOp] = []
         var sent = 0
@@ -1187,7 +1271,8 @@ public final class AppState: ObservableObject {
                     let synced = try catalog.reportProgress(
                         seriesId: op.seriesId, vid: vid, index: op.episodeIndex ?? 1,
                         positionMs: Int64(op.positionMs ?? 0), title: op.title ?? "",
-                        cover: op.cover ?? "", episodeCount: op.episodeCount ?? 0
+                        cover: op.cover ?? "", episodeCount: op.episodeCount ?? 0,
+                        accountId: accountId.isEmpty ? nil : accountId
                     )
                     if !synced { remaining.append(op); continue }
                 default:
@@ -1198,7 +1283,7 @@ public final class AppState: ObservableObject {
                 remaining.append(op)
             }
         }
-        PendingSyncStore.shared.replace(remaining)
+        PendingSyncStore.shared.replace(for: accountId, with: remaining)
         return (sent, remaining.count)
     }
 
@@ -1210,13 +1295,19 @@ public final class AppState: ObservableObject {
     }
 
     public func syncPendingQueueIfNeeded() {
-        guard isLoggedIn, !pendingSyncInFlight, PendingSyncStore.shared.count > 0 else { return }
+        guard isLoggedIn, !pendingSyncInFlight else { return }
+        let accountId = meInfo?.accountId ?? ""
+        guard PendingSyncStore.shared.count(for: accountId) > 0 else {
+            refreshPendingSyncCount()
+            return
+        }
         pendingSyncInFlight = true
         let c = catalog
         Task.detached { [weak self] in
-            let result = Self.flushPendingQueue(catalog: c)
+            let result = Self.flushPendingQueue(catalog: c, accountId: accountId)
             await MainActor.run {
                 self?.pendingSyncInFlight = false
+                self?.refreshPendingSyncCount()
                 if result.sent > 0 {
                     self?.showNotice("已同步 \(result.sent) 条离线收藏/历史变更", seconds: 2.2)
                     self?.favorites = LocalStore.shared.favorites()
@@ -2900,6 +2991,8 @@ extension AppState: RemoteControlDelegate {
         let activeDays = p?.activeDays ?? 0
         return ["loggedIn": isLoggedIn, "name": name, "avatar": avatar, "signature": signature,
                 "vip": vip, "watchHours": watchHours, "activeDays": activeDays,
+                "uid": p?.uid ?? activeAccount?.uid ?? "",
+                "daysLeft": meInfo?.daysLeft ?? activeAccount?.daysLeft ?? 0,
                 "history": entries.count, "favorites": store.favorites().count]
     }
 

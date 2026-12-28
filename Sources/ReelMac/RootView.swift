@@ -76,7 +76,13 @@ public struct RootView: View {
             let want = mainWindowTitle
             if w.title != want { w.title = want }
         })
-        .onChange(of: state.path) { _ in refreshMainWindowTitle() }
+        .onChange(of: state.path) { newPath in
+            refreshMainWindowTitle()
+            if state.reopenAccountSwitcherAfterLogin, newPath.last != .login, !state.loginAddAccount {
+                showAccountSwitcher = true
+                state.reopenAccountSwitcherAfterLogin = false
+            }
+        }
         .onChange(of: state.activeTab) { _ in refreshMainWindowTitle() }
         .onChange(of: state.detail?.title) { _ in refreshMainWindowTitle() }
         .onChange(of: state.nowPlayingEpisodeNo) { _ in refreshMainWindowTitle() }

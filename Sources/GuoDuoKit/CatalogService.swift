@@ -129,12 +129,14 @@ public final class CatalogService {
     @discardableResult
     public func reportProgress(seriesId: String, vid: String, index: Int,
                                positionMs: Int64, title: String = "", cover: String = "",
-                               episodeCount: Int = 0) throws -> Bool {
-        let result = try raw("progress.report", params: [
+                               episodeCount: Int = 0, accountId: String? = nil) throws -> Bool {
+        var p: [String: Any] = [
             "seriesId": seriesId, "vid": vid, "index": index,
             "positionMs": positionMs, "title": title, "cover": cover,
             "episodeCount": episodeCount,
-        ])
+        ]
+        if let accountId, !accountId.isEmpty { p["accountId"] = accountId }
+        let result = try raw("progress.report", params: p)
         return !((result["localOnly"] as? Bool) ?? false)
     }
 
