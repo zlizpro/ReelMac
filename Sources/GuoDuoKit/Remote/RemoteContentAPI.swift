@@ -5,7 +5,7 @@ public enum RemoteContentAPI {
     @MainActor
     public static func handle(path: String, method: String, query: [String: String],
                               body: [String: Any], catalog: CatalogService,
-                              bridge: RemoteControlDelegate) -> (Int, [String: Any]) {
+                              bridge: RemoteControlDelegate) async -> (Int, [String: Any]) {
         do {
             switch path {
             case "/api/home", "/api/browse":
@@ -49,26 +49,34 @@ public enum RemoteContentAPI {
                 guard !q.isEmpty && q.count <= 100 else { throw remoteError("请输入剧名，最多100字") }
                 let page = Int(query["page"] ?? "") ?? 1
                 let res = try catalog.searchWithFallback(q: q, page: page)
-                return (200, ["items": seriesJSON(res.items, bridge: bridge), "total": res.total ?? res.items.count,
-                              "offset": (res.page ?? page) + 1, "more": res.more ?? false, "source": "official"])
+                let others = await OtherSources.shared.searchOtherSources(keyword: q, page: page)
+                var seen = Set(res.items.map { $0.id })
+                var merged = res.items
+                for s in others where !seen.contains(s.id) {
+                    seen.insert(s.id)
+                    merged.append(s)
+                }
+                return (200, ["items": seriesJSON(merged, bridge: bridge), "total": res.total ?? merged.count,
+                              "offset": (res.page ?? page) + 1, "more": res.more ?? false, "source": "all"])
 
             case "/api/detail":
                 guard let id = validID(query["id"]) else { throw remoteError("剧集编号无效") }
-                guard !OtherSources.isOther(id) else { throw remoteError("该剧来自其他片源，手机端暂不支持详情，请直接播放") }
+                if OtherSources.isOther(id) {
+                    let d = try await OtherSources.shared.detail(seriesId: id)
+                    return (200, detailJSON(d, reserved: false, bridge: bridge))
+                }
                 let d = try catalog.detail(id: id)
-                let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index] }
-                let actorList = Array((d.actors ?? []).prefix(3)).filter { !$0.isEmpty }
-                let base: [String: Any] = ["id": d.id, "title": d.title, "intro": d.intro ?? "",
-                              "cover": d.cover ?? "", "episodes": eps,
-                              "multiSeason": d.multiSeason ?? false, "season": d.seasonIndex ?? 1,
-                              "rating": d.rating ?? "", "heat": d.heat ?? "",
-                              "category": d.tag ?? "", "free": true,
-                              "actors": actorList]
-                return (200, bridge.remoteLibraryOverlay(id: d.id, item: base))
+                return (200, detailJSON(d, reserved: bridge.remoteIsReserved(id: id), bridge: bridge))
 
             case "/api/seasons":
                 guard let id = validID(query["id"]) else { throw remoteError("剧集编号无效") }
-                guard !OtherSources.isOther(id) else { throw remoteError("该剧来自其他片源，手机端暂不支持选集") }
+                if OtherSources.isOther(id) {
+                    let d = try await OtherSources.shared.detail(seriesId: id)
+                    return (200, ["items": [[
+                        "id": d.id, "title": d.title, "cover": d.cover ?? "",
+                        "number": 1, "count": d.episodes.count,
+                    ]]])
+                }
                 let seasons = try catalog.seasons(id: id, quick: true)
                 return (200, ["items": seasons.map { [
                     "id": $0.id, "title": $0.title ?? "", "cover": $0.cover ?? "",
@@ -192,6 +200,19 @@ public enum RemoteContentAPI {
 
     private static func remoteError(_ message: String) -> Error {
         NSError(domain: "RemoteContentAPI", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    @MainActor
+    private static func detailJSON(_ d: Detail, reserved: Bool, bridge: RemoteControlDelegate) -> [String: Any] {
+        let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index] }
+        let actorList = Array((d.actors ?? []).prefix(3)).filter { !$0.isEmpty }
+        let base: [String: Any] = ["id": d.id, "title": d.title, "intro": d.intro ?? "",
+                      "cover": d.cover ?? "", "episodes": eps,
+                      "multiSeason": d.multiSeason ?? false, "season": d.seasonIndex ?? 1,
+                      "rating": d.rating ?? "", "heat": d.heat ?? "",
+                      "category": d.tag ?? "", "free": true,
+                      "reserved": reserved, "actors": actorList]
+        return bridge.remoteLibraryOverlay(id: d.id, item: base)
     }
 
     @MainActor

@@ -156,30 +156,30 @@ public final class RemoteService {
     }
 
     private func respond(to connection: NWConnection, request: Request) {
-        let auth = RemoteAuth.shared
-        let cookie = request.headers["cookie"]
-        let authorization = request.headers["authorization"]
-        let (status, mime, body, setCookie) = Self.onMain {
-            self.route(request, auth: auth, cookie: cookie, authorization: authorization)
+        Task { @MainActor in
+            let auth = RemoteAuth.shared
+            let cookie = request.headers["cookie"]
+            let authorization = request.headers["authorization"]
+            let (status, mime, body, setCookie) = await self.route(request, auth: auth, cookie: cookie, authorization: authorization)
+            let reason = Self.reason(status)
+            var header = "HTTP/1.1 \(status) \(reason)\r\n" +
+                "Content-Type: \(mime)\r\n" +
+                "Content-Length: \(body.count)\r\n" +
+                "Cache-Control: no-store\r\n" +
+                "Connection: close\r\n"
+            if let setCookie { header += "Set-Cookie: \(setCookie)\r\n" }
+            header += "\r\n"
+            var payload = Data(header.utf8)
+            payload.append(body)
+            connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
         }
-        let reason = Self.reason(status)
-        var header = "HTTP/1.1 \(status) \(reason)\r\n" +
-            "Content-Type: \(mime)\r\n" +
-            "Content-Length: \(body.count)\r\n" +
-            "Cache-Control: no-store\r\n" +
-            "Connection: close\r\n"
-        if let setCookie { header += "Set-Cookie: \(setCookie)\r\n" }
-        header += "\r\n"
-        var payload = Data(header.utf8)
-        payload.append(body)
-        connection.send(content: payload, completion: .contentProcessed { _ in connection.cancel() })
     }
 
     // MARK: - 路由
 
     @MainActor
     private func route(_ req: Request, auth: RemoteAuth, cookie: String?, authorization: String?)
-        -> (Int, String, Data, String?) {
+        async -> (Int, String, Data, String?) {
         let path = req.path
         let bridge = delegate ?? fallbackDelegate
 
@@ -347,7 +347,7 @@ public final class RemoteService {
 
         default:
             if let catalog {
-                (code, obj) = RemoteContentAPI.handle(path: path, method: req.method,
+                (code, obj) = await RemoteContentAPI.handle(path: path, method: req.method,
                                                       query: req.query, body: req.body,
                                                       catalog: catalog, bridge: bridge)
             } else {

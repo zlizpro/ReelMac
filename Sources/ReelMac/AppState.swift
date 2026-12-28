@@ -2840,6 +2840,10 @@ extension AppState: RemoteControlDelegate {
         return ["ok": true, "reservation": add]
     }
 
+    public func remoteIsReserved(id: String) -> Bool {
+        upcomingReservations.contains { $0.seriesId == id } || onlineReservations.contains { $0.seriesId == id }
+    }
+
     public func remoteInput(text: String, submit: Bool) -> Bool {
         searchQuery = text
         // 手机通过「扫码输入」(#search) 打字时，电视自动切到搜索页并保持同步；
@@ -2916,9 +2920,22 @@ extension AppState: RemoteControlDelegate {
                 item("quality", "choice", "画质", extra: ["options": qual, "value": qIdx, "hint": ""]),
                 item("autoplay", "toggle", "自动连播下一集", extra: ["value": prefs.autoplayNext, "hint": ""]),
                 item("speedlock", "toggle", "倍速锁定", extra: ["value": prefs.speedLocked, "hint": ""]),
+                item("home_preview", "toggle", "首页自动预览", extra: ["value": prefs.homePreview, "hint": ""]),
             ]),
             group("弹幕", [
                 item("dm_on", "toggle", "弹幕", extra: ["value": prefs.danmakuEnabled, "hint": ""]),
+            ]),
+            group("关怀与休息", [
+                item("care_remind", "toggle", "久看提醒", extra: ["value": prefs.careRemindOn, "hint": ""]),
+                item("clock_mode", "choice", "时钟显示",
+                     extra: ["options": WatchCare.clockModeLabels, "value": prefs.clockMode, "hint": ""]),
+                item("rest_on", "toggle", "休息时段", extra: ["value": prefs.restOn, "hint": ""]),
+                item("rest_range", "range", "休息时间",
+                     extra: ["start": prefs.restStart, "end": prefs.restEnd, "hint": ""]),
+                item("rest_warn", "choice", "结束前提醒",
+                     extra: ["options": ["关闭", "30 秒", "1 分钟", "2 分钟", "5 分钟"],
+                             "value": [0, 30, 60, 120, 300].firstIndex(of: prefs.restWarnSeconds) ?? 2,
+                             "hint": ""]),
             ]),
             group("这台电视", [
                 item("tv_name", "info", "设备名称", extra: ["text": auth.tvName]),
@@ -2937,6 +2954,8 @@ extension AppState: RemoteControlDelegate {
             group("数据", [
                 item("history_clear", "action", "清空观看历史",
                      extra: ["confirm": "将清空电视上的观看历史。"]),
+                item("cache_clear", "action", "清理缓存",
+                     extra: ["confirm": "将清理封面与页面缓存。"]),
             ]),
             group("关于", [
                 item("about", "menu", "关于幕客",
@@ -2995,6 +3014,20 @@ extension AppState: RemoteControlDelegate {
                 let opts = [0, 30, 60, 120, 300]
                 let idx = max(0, min(v, opts.count - 1))
                 updatePrefs { $0.restWarnSeconds = opts[idx] }
+            }
+        case "rest_range":
+            if let s = value as? String {
+                let parts = s.split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                if parts.count == 2 {
+                    let start = ((parts[0] % 1440) + 1440) % 1440
+                    let end = ((parts[1] % 1440) + 1440) % 1440
+                    updatePrefs { $0.restStart = start; $0.restEnd = end }
+                }
+            }
+        case "cache_clear":
+            if let v = value as? Bool, v {
+                PageCache.cleanup()
+                showNotice("缓存已清理")
             }
         case "pair_qr":
             if let v = value as? Bool, v { path.append(.remoteQR) }

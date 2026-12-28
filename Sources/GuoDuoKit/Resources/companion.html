@@ -1549,7 +1549,7 @@ function SearchPage(route){
 }
 
 function isOtherID(id){return /^(xifan|hema):/.test(String(id||''))}
-function openDetail(s){if(isOtherID(s.id)){play(s,Number(s.lastIndex)||0,!!s.lastEpisode);return}navigate({page:'detail',series:{id:String(s.id),title:s.title||'',cover:s.cover||'',count:s.count||0,heat:s.heat||''}})}
+function openDetail(s){navigate({page:'detail',series:{id:String(s.id),title:s.title||'',cover:s.cover||'',count:s.count||0,heat:s.heat||''}})}
 function DetailPage(route){
   const s=route.series;
   const bgImg=h('img'),posterImg=h('img');
@@ -1559,11 +1559,12 @@ function DetailPage(route){
   const primary=h('button',{class:'btn btn-primary btn-block pressable',disabled:true},icon('play'),'在电视播放');
   const favBtn=h('button',{class:'btn btn-fill pressable',disabled:true},icon('star'),'追剧');
   const comBtn=h('button',{class:'btn btn-fill pressable',onclick:()=>openComments(s)},icon('bubble'),'评论');
+  const resvBtn=h('button',{class:'btn btn-fill pressable',disabled:true},icon('bell'),'预约上线');
   const eps=episodePanel({onPick:(ser,index)=>play(ser,index)});
   const el=h('section',{class:'page detail'},h('div',{class:'detail-bg'},bgImg),navbar({title:s.title,left:[backBtn(),barTitle],cls:'detail-navbar'}),
     h('div',{class:'detail-content'},
       h('div',{class:'detail-head'},h('div',{class:'poster'},posterImg),h('div',{class:'meta'},title,pills,intro)),
-      h('div',{class:'detail-actions'},primary,h('div',{class:'row'},favBtn,comBtn)),eps.el));
+      h('div',{class:'detail-actions'},primary,resvBtn,h('div',{class:'row'},favBtn,comBtn)),eps.el));
   loadImg(posterImg,s.cover,true);loadImg(bgImg,s.cover,true);
   let d=null;
   function paintPills(){pills.replaceChildren(...[d?.episodes?.length?'全 '+d.episodes.length+' 集':epText(s),s.heat].filter(Boolean).map(t=>h('span',{class:'pill',text:t})),
@@ -1575,8 +1576,10 @@ function DetailPage(route){
     primary.replaceChildren(icon(live?'remote':'play'),live?'正在电视播放 · 第 '+S.tv.episode+' 集':d?.lastEpisode?'继续看第 '+d.lastEpisode+' 集':'在电视播放');
     primary.onclick=()=>live?switchTab('remote'):play(s,d?.lastEpisode?(d.lastIndex||0):0,!!d?.lastEpisode);
     favBtn.disabled=!d;favBtn.classList.toggle('on',!!d?.favorite);favBtn.replaceChildren(icon(d?.favorite?'star-fill':'star'),d?.favorite?'已追剧':'追剧');
+    const hasEps=!!(d?.episodes&&d.episodes.length);resvBtn.hidden=!d||hasEps||isOtherID(s.id);resvBtn.disabled=!d;resvBtn.classList.toggle('on',!!d?.reserved);resvBtn.replaceChildren(icon(d?.reserved?'check':'bell'),d?.reserved?'已预约':'预约上线');
   }
   favBtn.onclick=async()=>{if(!d)return;favBtn.disabled=true;try{d.favorite=await setFavorite(s,!d.favorite)}catch(e){toast(e.message)}finally{paintAll()}};
+  resvBtn.onclick=async()=>{if(!d)return;resvBtn.disabled=true;try{const want=!d.reserved;const j=await api('/api/reservation',{id:s.id,add:want});if(j.ok===false)throw Error(j.error||'预约失败');d.reserved=!!j.reservation;toast(d.reserved?'已预约上线':'已取消预约');paintAll()}catch(e){toast(e.message)}finally{resvBtn.disabled=false}};
   paintPills();
   async function load(){
     try{d=await getDetail(s.id);
@@ -1834,7 +1837,14 @@ function MePage(){
   api('/api/profile').then(p=>{
     const name=p.name||'幕客用户';const av=h('div',{class:'avatar',style:'background:#ed3b45',text:[...name][0]});
     if(p.avatar){const im=h('img',{alt:'',referrerpolicy:'no-referrer'});im.onload=()=>im.classList.add('ready');im.onerror=()=>im.remove();im.src=p.avatar;av.append(im)}
-    ident.replaceChildren(av,h('div',{},h('h2',{text:name}),h('p',{text:p.signature||'还没有个性签名'})));
+    const extra=h('div',{class:'pills me-extra'});const bits=[];
+    if(p.vip)bits.push(h('span',{class:'pill accent',text:'VIP'}));
+    if(p.uid)bits.push(h('span',{class:'pill',text:'UID '+p.uid}));
+    if(Number(p.daysLeft)>0)bits.push(h('span',{class:'pill',text:'剩余 '+p.daysLeft+' 天'}));
+    if(Number(p.watchHours)>0)bits.push(h('span',{class:'pill',text:'观看 '+p.watchHours+' 小时'}));
+    if(Number(p.activeDays)>0)bits.push(h('span',{class:'pill',text:'活跃 '+p.activeDays+' 天'}));
+    extra.replaceChildren(...bits);extra.hidden=!bits.length;
+    ident.replaceChildren(av,h('div',{},h('h2',{text:name}),h('p',{text:p.signature||'还没有个性签名'}),extra));
     historyStat.textContent=String(p.history??0);favoriteStat.textContent=String(p.favorites??0);
   }).catch(()=>{});
   reservationRequest.then(data=>{reservationStat.textContent=String(data.total??(data.items||[]).length)}).catch(()=>{reservationStat.textContent='—'});
@@ -1871,7 +1881,7 @@ function SettingsPage(){
   const group=(title,body,foot)=>h('div',{class:'group'},title?h('div',{class:'group-title',text:title}):null,h('div',{class:'group-body'},body),foot?h('div',{class:'group-foot',text:foot}):null);
   /* 幕客配色：播放 / 弹幕用果红，提醒休息用暖橙，这台电视用石墨，数据 / 关于用灰 */
   const R='#ed3b45',O='#f2994a',G='#3a3a40',N='#636366';
-  const ICON={quality:['hd',R],autoplay:['loop',R],home_preview:['play',R],ambient:['sun',R],speedlock:['lock',R],decoder:['pulse',R],
+  const ICON={quality:['hd',R],autoplay:['loop',R],home_preview:['play',R],ambient_level:['sun',R],ambient:['sun',R],speedlock:['lock',R],decoder:['pulse',R],clock_mode:['clock',O],cache_clear:['broom',N],
     dm_on:['bubble',R],dm_speed:['speed',R],dm_size:['doc',R],dm_alpha:['sparkle',R],dm_lines:['doc',R],dm_place:['speed',R],
     care_remind:['pulse',O],care_clock:['clock',O],rest_on:['moon',O],rest_range:['clock',O],rest_warn:['bell',O],
     tv_name:['tv',G],tv_addr:['remote',G],remote_pwd:['lock',G],phone_app:['phone',G],

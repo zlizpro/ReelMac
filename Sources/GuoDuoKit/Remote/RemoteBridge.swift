@@ -30,6 +30,7 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteDialogState() -> [String: Any]?
     func remoteDialogAction(dialogId: String, action: String) -> [String: Any]
     func remoteReservation(id: String, add: Bool) -> [String: Any]
+    func remoteIsReserved(id: String) -> Bool
 }
 
 public extension RemoteControlDelegate {
@@ -52,6 +53,7 @@ public extension RemoteControlDelegate {
     func remoteReservation(id: String, add: Bool) -> [String: Any] {
         ["ok": false, "error": "预约功能不可用"]
     }
+    func remoteIsReserved(id: String) -> Bool { false }
 }
 
 /// 默认桥接：直接操作 PlaybackEngine，并用 CoreAudio 读写系统输出音量。
