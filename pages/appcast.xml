@@ -3,44 +3,20 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.3</title>
-            <pubDate>Mon, 28 Dec 2026 17:05:21 +0800</pubDate>
-            <sparkle:version>6</sparkle:version>
-            <sparkle:shortVersionString>0.3.3</sparkle:shortVersionString>
+            <title>0.3.4</title>
+            <pubDate>Mon, 28 Dec 2026 17:17:10 +0800</pubDate>
+            <sparkle:version>7</sparkle:version>
+            <sparkle:shortVersionString>0.3.4</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.3
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.4
 
-手机遥控全面升级 + 设置中心重构 + 红果源播放修复。
+手机遥控密码门禁页尺寸修复版。
 
-## 设置中心重构
-- 左侧 7 分类导航 + 右侧单列卡片：播放 / 外观与弹幕 / 关怀与定时 / 手机遥控 / 下载 / 片源与更新 / 关于与高级
-- 主题 4 张预览卡；快捷键改为播放页弹层；高级更新源、片源策略、下载并发限速收进折叠项
-- 下载目录只读路径 + 选择/打开/默认；遥控密码校验与错误提示；休息开关顺序调整
-- 单集循环真正接入播放偏好；关于页支持播放诊断、清理缓存、恢复默认设置
-
-## 手机遥控
-- 修复清空历史、静音、独立播放切集/返回/主页、追剧元数据、仓库链接、环境光文案、失败重试入口
-- 三源搜索/详情：红果 + 西饭 + 河马；其他片源历史卡片可直接在电视播放
-- 手机详情预约上线/取消预约；我的资料显示 VIP/UID/剩余天数/观看小时/活跃天数
-- 账号管理：列表/切换/退出/手机号验证码登录（含 MFA）
-- 下载管理：查看任务、暂停/继续/打开/删除；手机发起前 10 集/全部/单集下载与整剧合并
-- 评论：真实头像/图片/评分、点赞、回复列表与回复、评论图片上传
-- 弹幕发送；D-pad 非播放页焦点导航（绿色焦点框 + OK 执行）
-- 设置新增首页自动预览、关怀与休息、结束前提醒、清理缓存、电视名称/遥控密码编辑
-- PWA 图标；pair/info 版本改读实际版本
-
-## 红果源与稳定性
-- 修复红果源 CoreError 播放身份获取失败：核心启用 FastDNS，绕开本地 TUN/fake-ip DNS 对 `log5-applog-*.fqnovel.com` 的错误解析
-- 错误提示自动 6 秒消失并转成可读中文提示；成功播放后清空旧错误
-
-## 独立播放
-- 播放中切换栏目自动转入独立播放器；独立窗置顶小窗、主窗口继续浏览
-- 独立窗收回回到原栏目；侧边栏「正在播放」入口；小窗控制条图标化
-
-## 已知未包含
-- 手机版 App / 局域网自动发现
+## 修复
+- 手机连接遥控时，密码输入页改为紧凑居中布局：图标 34px、标题 20px、说明 13px、表单最大 300px、输入框高 44px / 字号 20px、按钮最小高度 42px
+- 仅调整密码门禁页，遥控关闭页和休息页保持不变
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.3/ReelMac-0.3.3.dmg" length="13502613" type="application/octet-stream" sparkle:edSignature="yIlApc2Eg7bTYPGj5SpPrV851cthr2K5rk1sGP+mshY2YjKM7xzr+JtyCtJfWCyxWV+mop9mNWWq+mgR9e1RCA=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.4/ReelMac-0.3.4.dmg" length="13503116" type="application/octet-stream" sparkle:edSignature="xp66NxN9vbGK/X8dAfYGXvKqXmIOQr5TSfPkO2IE/KZ6iefKRFWvRCnyX36U7CHGI/5Lc7sontw5GjHnShaIDw=="/>
         </item>
     </channel>
 </rss>
