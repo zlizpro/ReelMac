@@ -477,6 +477,15 @@ a.cell{color:inherit;text-decoration:none}
 .gate.night{background:linear-gradient(#0b1022,#05070d);color:#edeff7}
 .gate.night .ic{color:#f4e6be}
 .gate.night .lead{color:rgba(237,239,247,.7)}
+/* 密码门禁：手机上做紧凑居中的小卡片，避免整页图标/标题/输入框过大 */
+.gate.password{justify-content:center;padding:calc(env(safe-area-inset-top) + 24px) 20px calc(24px + env(safe-area-inset-bottom))}
+.gate.password .ic{width:34px;height:34px}
+.gate.password h1{font-size:20px;margin-top:12px}
+.gate.password .lead{font-size:13px;line-height:18px;margin-top:6px;max-width:280px}
+.gate.password form{max-width:300px;margin-top:18px;gap:8px}
+.gate.password input{height:44px;border-radius:12px;font-size:20px;letter-spacing:.4em;padding:0 10px}
+.gate.password .btn{min-height:42px;font-size:14px}
+.gate.password .err{min-height:16px;font-size:12px}
 
 /* ============================================================ Wide screens */
 @media(min-width:700px){
@@ -2313,7 +2322,7 @@ const Gate=(()=>{
       }catch(_){err.textContent='连接不到电视，请确认手机和电视在同一 Wi‑Fi'}
       finally{btn.disabled=false}
     });
-    page('','lock','输入遥控密码','电视设置了遥控访问密码。验证一次后，这台手机会长期保持授权。',form);
+    page('password','lock','输入遥控密码','电视设置了遥控访问密码。验证一次后，这台手机会长期保持授权。',form);
     setTimeout(()=>input.focus(),60);
   }
   function apply(s){if(!s.on){off();return false}if(s.rest){rest(s);return false}if(s.needPassword&&!s.authorized){password();return false}clear();return true}
