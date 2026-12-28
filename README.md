@@ -30,7 +30,7 @@
    ```
 3. 之后的新版本由 Sparkle 自动检查和更新
 
-要求：macOS 13 及以上，Apple Silicon（arm64）。
+要求：macOS 13 及以上，Apple Silicon（arm64）或 Intel（x86_64）；发布包为 Universal 通用二进制。
 
 > 当前版本为自签名（`ReelMac Signing`），未经 Apple 公证；首次安装需要右键打开，后续 Sparkle 更新不会再次弹 Gatekeeper。
 
@@ -84,3 +84,7 @@
 - [Sparkle 2](https://github.com/sparkle-project/Sparkle)（MIT）：自动更新框架
 
 本项目为独立命名的 macOS 客户端，与「果多 / GuoDuo」官方无隶属、授权或背书关系。
+
+## 构建（Universal）
+
+`./scripts/package_app.sh` 默认用 `scripts/build.sh --universal` 构建 arm64 + x86_64 通用包，核心库 `scripts/build_core.sh` 也会经 lipo 合成 arm64 + x86_64（需要先 `rustup target add x86_64-apple-darwin`）。日常开发可用 `./scripts/build.sh` 只构建本机 arm64（更快）。

@@ -23,3 +23,6 @@ sparkle_private_key*
 *.swp
 .idea/
 .vscode/
+
+# 通用构建中间产物
+.build-universal/

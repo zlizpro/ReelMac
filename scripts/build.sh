@@ -9,4 +9,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 export SDKROOT="${SDKROOT:-/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk}"
 cd "$ROOT"
-swift build --disable-sandbox "$@"
+# 默认 arm64；加 --universal 构建 arm64 + x86_64（输出到 .build-universal/out/Products/Release/）
+UNIVERSAL=0
+ARGS=()
+for arg in "$@"; do
+  if [ "$arg" = "--universal" ]; then
+    UNIVERSAL=1
+  else
+    ARGS+=("$arg")
+  fi
+done
+if [ "$UNIVERSAL" = "1" ]; then
+  swift build --disable-sandbox --arch arm64 --arch x86_64 --scratch-path .build-universal "${ARGS[@]}"
+else
+  swift build --disable-sandbox "${ARGS[@]}"
+fi

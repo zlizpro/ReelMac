@@ -2,11 +2,15 @@
 # 打包可安装的 ReelMac.app（本地开发用 ad-hoc 签名）。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-"$ROOT/scripts/build.sh" -c release
+"$ROOT/scripts/build.sh" --universal -c release
 APP="$ROOT/dist/ReelMac.app"
+BIN_DIR="$ROOT/.build/release"
+if [ -f "$ROOT/.build-universal/out/Products/Release/ReelMac" ]; then
+    BIN_DIR="$ROOT/.build-universal/out/Products/Release"
+fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$ROOT/.build/release/ReelMac" "$APP/Contents/MacOS/ReelMac"
+cp "$BIN_DIR/ReelMac" "$APP/Contents/MacOS/ReelMac"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 for lproj in "$ROOT"/Resources/*.lproj; do
     [ -d "$lproj" ] || continue
@@ -20,7 +24,9 @@ cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp "$ROOT/Resources/app-icon.png" "$APP/Contents/Resources/app-icon.png"
-if [ -d "$ROOT/.build/release/ReelMac_GuoDuoKit.bundle" ]; then
+if [ -d "$BIN_DIR/ReelMac_GuoDuoKit.bundle" ]; then
+    cp -R "$BIN_DIR/ReelMac_GuoDuoKit.bundle" "$APP/Contents/Resources/"
+elif [ -d "$ROOT/.build/release/ReelMac_GuoDuoKit.bundle" ]; then
     cp -R "$ROOT/.build/release/ReelMac_GuoDuoKit.bundle" "$APP/Contents/Resources/"
 fi
 if [ -d "$ROOT/Vendor/SparkleDist/Sparkle.framework" ]; then
