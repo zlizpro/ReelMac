@@ -11,7 +11,7 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteControl(_ action: String, body: [String: Any]) -> [String: Any]
     func remoteInput(text: String, submit: Bool) -> Bool
     func remotePlay(id: String, index: Int, resume: Bool, cover: String) throws
-    func remoteFavorite(id: String, enabled: Bool, cover: String) throws
+    func remoteFavorite(id: String, enabled: Bool, cover: String, title: String) throws
     func remoteQualities() -> [[String: Any]]
     func remoteQualityKey() -> String
     func remoteSpeedLocked() -> Bool
@@ -64,6 +64,7 @@ open class PlaybackRemoteBridge: RemoteControlDelegate {
     public var preferredQuality = "720p"
     public var speedLocked = false
     public var danmakuEnabled = true
+    private static var lastNonMutedVolume: Float?
 
     public init(engine: PlaybackEngine? = nil, catalog: CatalogService? = nil) {
         self.engine = engine
@@ -72,7 +73,8 @@ open class PlaybackRemoteBridge: RemoteControlDelegate {
 
     open func remoteStatus() -> [String: Any] {
         let e = engine
-        let playing = e != nil && (e?.state == .playing || e?.state == .buffering || e?.state == .paused)
+        let st = e?.state
+        let playing = e != nil && (st == .playing || st == .buffering || st == .paused || st == .ended || st == .failed)
         let current = e?.currentGear
         return [
             "error": e?.errorMessage ?? "",
@@ -152,7 +154,7 @@ open class PlaybackRemoteBridge: RemoteControlDelegate {
 
     open func remoteInput(text: String, submit: Bool) -> Bool { false }
     open func remotePlay(id: String, index: Int, resume: Bool, cover: String) throws {}
-    open func remoteFavorite(id: String, enabled: Bool, cover: String) throws {}
+    open func remoteFavorite(id: String, enabled: Bool, cover: String, title: String) throws {}
 
     open func remoteQualities() -> [[String: Any]] {
         (engine?.availableGears ?? []).map {
@@ -227,17 +229,31 @@ open class PlaybackRemoteBridge: RemoteControlDelegate {
             var vol: Float32 = 0
             var size = UInt32(MemoryLayout<Float32>.size)
             if AudioObjectGetPropertyData(dev, &addr, 0, nil, &size, &vol) == noErr {
-                if key == "vol_up" { vol = min(1, vol + 0.05) }
-                else if key == "vol_down" { vol = max(0, vol - 0.05) }
-                AudioObjectSetPropertyData(dev, &addr, 0, nil, size, &vol)
-                if key == "mute" {
+                if key == "vol_up" || key == "vol_down" {
+                    if key == "vol_up" { vol = min(1, vol + 0.05) }
+                    else { vol = max(0, vol - 0.05) }
+                    AudioObjectSetPropertyData(dev, &addr, 0, nil, size, &vol)
+                    if vol > 0.001 { Self.lastNonMutedVolume = vol }
+                } else if key == "mute" {
                     var muteAddr = AudioObjectPropertyAddress(
                         mSelector: kAudioDevicePropertyMute,
                         mScope: kAudioDevicePropertyScopeOutput,
                         mElement: kAudioObjectPropertyElementMain)
                     if AudioObjectHasProperty(dev, &muteAddr) {
-                        var mute: UInt32 = vol <= 0.001 ? 1 : 0
-                        AudioObjectSetPropertyData(dev, &muteAddr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &mute)
+                        var mute: UInt32 = 0
+                        var msize = UInt32(MemoryLayout<UInt32>.size)
+                        if AudioObjectGetPropertyData(dev, &muteAddr, 0, nil, &msize, &mute) == noErr {
+                            mute = (mute == 0) ? 1 : 0
+                            AudioObjectSetPropertyData(dev, &muteAddr, 0, nil, msize, &mute)
+                        }
+                    } else if vol > 0.001 {
+                        Self.lastNonMutedVolume = vol
+                        vol = 0
+                        AudioObjectSetPropertyData(dev, &addr, 0, nil, size, &vol)
+                    } else {
+                        vol = min(1, max(0.05, Self.lastNonMutedVolume ?? 0.5))
+                        AudioObjectSetPropertyData(dev, &addr, 0, nil, size, &vol)
+                        Self.lastNonMutedVolume = vol
                     }
                 }
             }

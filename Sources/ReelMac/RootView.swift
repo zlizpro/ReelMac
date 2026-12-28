@@ -476,18 +476,14 @@ public struct RootView: View {
         let inPlayer = state.path.last?.isPlayer == true || state.isPlayerDetached
         switch key {
         case "back":
-            if inPlayer {
-                state.engine.pause()
-                state.goBack()
-            } else { state.goBack() }
+            state.remoteBackAction()
         case "menu":
             if inPlayer {
                 NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),
                                                 object: nil, userInfo: ["panel": "more"])
             } else { state.goBack() }
         case "home":
-            state.engine.pause()
-            state.selectTab(.home, autoDetachPlayer: false)
+            state.remoteHomeAction()
         case "playpause":
             if inPlayer { state.engine.togglePlayPause() }
         case "ok":
@@ -497,9 +493,9 @@ public struct RootView: View {
         case "right":
             if inPlayer { state.engine.skip(by: 10) }
         case "up":
-            if inPlayer { state.playEpisode(state.engine.meta.episodeIndex - 1) }
+            if inPlayer { state.playEpisode(state.engine.meta.episodeIndex - 1, usePlaybackContext: true) }
         case "down":
-            if inPlayer { state.playEpisode(state.engine.meta.episodeIndex + 1) }
+            if inPlayer { state.playEpisode(state.engine.meta.episodeIndex + 1, usePlaybackContext: true) }
         default:
             break
         }

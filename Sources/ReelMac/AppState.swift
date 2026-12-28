@@ -1540,7 +1540,7 @@ public final class AppState: ObservableObject {
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
                                          gears: list)
-                        self.path = [.detail(seriesID), .player(seriesID)]
+                        if !self.isPlayerDetached { self.path = [.detail(seriesID), .player(seriesID)] }
                         self.syncMenuConfig()
                         self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
                     }
@@ -1569,7 +1569,7 @@ public final class AppState: ObservableObject {
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
                                          gears: list)
-                        self.path = [.detail(seriesID), .player(seriesID)]
+                        if !self.isPlayerDetached { self.path = [.detail(seriesID), .player(seriesID)] }
                         self.syncMenuConfig()
                         self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
                     } else {
@@ -2661,8 +2661,8 @@ extension AppState: RemoteControlDelegate {
         case "up", "down", "left", "right":
             if playerActive && key == "left" { engine.skip(by: -10) }
             else if playerActive && key == "right" { engine.skip(by: 10) }
-            else if playerActive && key == "up" { playEpisode(engine.meta.episodeIndex - 1) }
-            else if playerActive && key == "down" { playEpisode(engine.meta.episodeIndex + 1) }
+            else if playerActive && key == "up" { playEpisode(engine.meta.episodeIndex - 1, usePlaybackContext: true) }
+            else if playerActive && key == "down" { playEpisode(engine.meta.episodeIndex + 1, usePlaybackContext: true) }
             else {
                 NotificationCenter.default.post(name: .guoduoRemoteKey, object: nil,
                                                 userInfo: ["key": key, "phase": phase])
@@ -2696,8 +2696,7 @@ extension AppState: RemoteControlDelegate {
                 }
             }
         case "back":
-            if path.last?.isPlayer == true || isPlayerDetached { engine.pause() }
-            goBack()
+            remoteBackAction()
         case "menu":
             if path.last?.isPlayer == true || isPlayerDetached {
                 NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),
@@ -2706,8 +2705,7 @@ extension AppState: RemoteControlDelegate {
                 goBack()
             }
         case "home":
-            engine.pause()
-            selectTab(.home, autoDetachPlayer: false)
+            remoteHomeAction()
         case "playpause":
             engine.togglePlayPause()
         default: break
@@ -2719,9 +2717,9 @@ extension AppState: RemoteControlDelegate {
         let bridge = PlaybackRemoteBridge(engine: engine, catalog: catalog)
         switch action {
         case "next":
-            playEpisode(engine.meta.episodeIndex + 1)
+            playEpisode(engine.meta.episodeIndex + 1, usePlaybackContext: true)
         case "previous":
-            playEpisode(engine.meta.episodeIndex - 1)
+            playEpisode(engine.meta.episodeIndex - 1, usePlaybackContext: true)
         case "quality":
             if let key = body["key"] as? String, let g = gears.first(where: { $0.definition == key }) {
                 selectGear(g)
@@ -2731,24 +2729,43 @@ extension AppState: RemoteControlDelegate {
         case "autoplay":
             if let on = body["enabled"] as? Bool { updatePrefs { $0.autoplayNext = on } }
         case "back":
-            if path.last?.isPlayer == true || isPlayerDetached {
-                engine.pause()
-            }
-            goBack()
+            remoteBackAction()
         case "retry":
             let idx = engine.meta.episodeIndex
-            playEpisode(max(0, idx), startAtMs: Int64(engine.currentTime * 1000))
+            playEpisode(max(0, idx), startAtMs: Int64(engine.currentTime * 1000), usePlaybackContext: true)
         case "episodes", "comments", "menu":
             let panel = action == "episodes" ? "episodes" : (action == "comments" ? "comments" : "more")
             NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),
                                             object: nil, userInfo: ["panel": panel])
         case "home":
-            engine.pause()
-            selectTab(.home, autoDetachPlayer: false)
+            remoteHomeAction()
         default:
             _ = bridge.remoteControl(action, body: body)
         }
         return ["ok": true, "status": remoteStatus()]
+    }
+
+    /// 手机遥控返回：无论内嵌还是独立播放，都要停播并清掉独立播放状态，避免留下僵死小窗。
+    public func remoteBackAction() {
+        if isPlayerDetached {
+            engine.pause()
+            isPlayerDetached = false
+            autoDetachedCompact = false
+            goBack()
+            return
+        }
+        if path.last?.isPlayer == true { engine.pause() }
+        goBack()
+    }
+
+    /// 手机遥控 Home：停播、清掉独立窗状态并回首页。
+    public func remoteHomeAction() {
+        engine.pause()
+        if isPlayerDetached {
+            isPlayerDetached = false
+            autoDetachedCompact = false
+        }
+        selectTab(.home, autoDetachPlayer: false)
     }
 
     public func remoteDialogState() -> [String: Any]? {
@@ -2857,8 +2874,22 @@ extension AppState: RemoteControlDelegate {
         }
     }
 
-    public func remoteFavorite(id: String, enabled: Bool, cover: String) throws {
-        toggleFavorite(id, enabled: enabled)
+    public func remoteFavorite(id: String, enabled: Bool, cover: String, title: String) throws {
+        if let d = detail, d.id == id {
+            toggleFavorite(id, enabled: enabled)
+            return
+        }
+        var entry = favorites.first(where: { $0.seriesId == id })
+            ?? historyItems.first(where: { $0.seriesId == id })
+            ?? LocalStore.shared.history().first(where: { $0.seriesId == id })
+            ?? LibraryEntry(seriesId: id)
+        if entry.title.isEmpty, !title.isEmpty { entry.title = title }
+        if entry.cover.isEmpty, !cover.isEmpty { entry.cover = cover }
+        LocalStore.shared.setFavorite(id, enabled: enabled, entry: entry)
+        favorites = LocalStore.shared.favorites()
+        pushFavoriteToCloud(id, add: enabled)
+        showNotice(enabled ? "已加入追剧" : "已取消追剧")
+        syncMenuConfig()
     }
 
     public func remoteQualities() -> [[String: Any]] {
@@ -2900,7 +2931,7 @@ extension AppState: RemoteControlDelegate {
                      extra: ["options": ThemeMode.allCases.map { $0.label },
                              "value": themeMode.rawValue, "hint": ""]),
                 item("ambient_level", "choice", "环境光",
-                     extra: ["options": ["关闭", "亮", "中", "暗"],
+                     extra: ["options": ["关", "弱", "中", "强"],
                              "value": prefs.ambientLevel, "hint": ""]),
             ]),
             group("数据", [

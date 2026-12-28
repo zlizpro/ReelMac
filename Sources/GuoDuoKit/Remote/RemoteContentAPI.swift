@@ -54,6 +54,7 @@ public enum RemoteContentAPI {
 
             case "/api/detail":
                 guard let id = validID(query["id"]) else { throw remoteError("剧集编号无效") }
+                guard !OtherSources.isOther(id) else { throw remoteError("该剧来自其他片源，手机端暂不支持详情，请直接播放") }
                 let d = try catalog.detail(id: id)
                 let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index] }
                 let actorList = Array((d.actors ?? []).prefix(3)).filter { !$0.isEmpty }
@@ -67,6 +68,7 @@ public enum RemoteContentAPI {
 
             case "/api/seasons":
                 guard let id = validID(query["id"]) else { throw remoteError("剧集编号无效") }
+                guard !OtherSources.isOther(id) else { throw remoteError("该剧来自其他片源，手机端暂不支持选集") }
                 let seasons = try catalog.seasons(id: id, quick: true)
                 return (200, ["items": seasons.map { [
                     "id": $0.id, "title": $0.title ?? "", "cover": $0.cover ?? "",
@@ -75,6 +77,7 @@ public enum RemoteContentAPI {
 
             case "/api/comments", "/api/reviews":
                 guard let id = validID(query["id"]) else { throw remoteError("剧集编号无效") }
+                guard !OtherSources.isOther(id) else { throw remoteError("该剧来自其他片源，手机端暂不支持评论") }
                 let vid: String
                 if path == "/api/reviews" {
                     vid = ""
@@ -140,7 +143,8 @@ public enum RemoteContentAPI {
                 guard let id = validID(body["id"] as? String) else { throw remoteError("剧集编号无效") }
                 let enabled = body["enabled"] as? Bool ?? false
                 try bridge.remoteFavorite(id: id, enabled: enabled,
-                                          cover: body["cover"] as? String ?? "")
+                                          cover: body["cover"] as? String ?? "",
+                                          title: body["title"] as? String ?? "")
                 return (200, ["ok": true, "favorite": enabled])
 
             case "/api/profile":
@@ -157,6 +161,7 @@ public enum RemoteContentAPI {
 
             case "/api/reservation" where method == "POST":
                 guard let id = validID(body["id"] as? String) else { throw remoteError("剧集编号无效") }
+                guard !OtherSources.isOther(id) else { throw remoteError("其他片源暂不支持预约") }
                 let add = body["add"] as? Bool ?? false
                 return (200, bridge.remoteReservation(id: id, add: add))
 
@@ -164,7 +169,8 @@ public enum RemoteContentAPI {
                 return (200, ["operation": bridge.remoteClearHistory()])
 
             case "/api/history/clear/status":
-                return (200, ["status": "done"])
+                let operation = Int(query["operation"] ?? "") ?? 0
+                return (200, ["status": operation > 0 ? "success" : "failed"])
 
             default:
                 return (404, ["error": "页面不存在"])
@@ -175,9 +181,13 @@ public enum RemoteContentAPI {
     }
 
     private static func validID(_ raw: String?) -> String? {
-        guard let raw, raw.count >= 5 && raw.count <= 22,
-              raw.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
-        return raw
+        guard let raw, raw.count >= 5, raw.count <= 120 else { return nil }
+        if raw.count <= 22, raw.allSatisfy({ $0.isASCII && $0.isNumber }) { return raw }
+        if OtherSources.isOther(raw),
+           raw.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == ":" || $0 == "_" || $0 == "-" || $0 == ".") }) {
+            return raw
+        }
+        return nil
     }
 
     private static func remoteError(_ message: String) -> Error {
