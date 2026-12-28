@@ -3,20 +3,25 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.4</title>
-            <pubDate>Mon, 28 Dec 2026 17:17:10 +0800</pubDate>
-            <sparkle:version>7</sparkle:version>
-            <sparkle:shortVersionString>0.3.4</sparkle:shortVersionString>
+            <title>0.3.5</title>
+            <pubDate>Mon, 28 Dec 2026 17:45:51 +0800</pubDate>
+            <sparkle:version>8</sparkle:version>
+            <sparkle:shortVersionString>0.3.5</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.4
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.5
 
-手机遥控密码门禁页尺寸修复版。
+设置有效性修复版。
 
 ## 修复
-- 手机连接遥控时，密码输入页改为紧凑居中布局：图标 34px、标题 20px、说明 13px、表单最大 300px、输入框高 44px / 字号 20px、按钮最小高度 42px
-- 仅调整密码门禁页，遥控关闭页和休息页保持不变
+- 单集循环与无缝连播冲突：开启单集循环、关闭无缝连播或自动连播时清掉已预加载的下一集，确保单集循环真正生效
+- 换集保持倍速：关闭后立即恢复 1.0×，开启后立即应用已保存倍速
+- 默认清晰度：播放中切换时立即切到对应清晰度档位
+- 环境光：修正档位方向，弱 / 中 / 强 对应 0.26 / 0.38 / 0.50
+- 主题：跟随系统或按时间段时，会随 macOS 外观与时间自动刷新
+- 手机遥控：弹幕开关同步到播放器；允许手机遥控与密码状态即时刷新；画质选项补齐 360P
+- 下载完成后提醒：轮询活动任务，完成 / 失败 / 取消时在应用内提示并弹 Dock 提醒
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.4/ReelMac-0.3.4.dmg" length="13503116" type="application/octet-stream" sparkle:edSignature="xp66NxN9vbGK/X8dAfYGXvKqXmIOQr5TSfPkO2IE/KZ6iefKRFWvRCnyX36U7CHGI/5Lc7sontw5GjHnShaIDw=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.5/ReelMac-0.3.5.dmg" length="13499831" type="application/octet-stream" sparkle:edSignature="C1RDMYRTCu+ioSAnIjiN+5mKw28n6cmBa8oajXE1DlutcOV7xKMzI8ZLby0+Dkbm0fkLonQRS6jIgjmgNCkeAg=="/>
         </item>
     </channel>
 </rss>
