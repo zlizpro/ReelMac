@@ -216,13 +216,17 @@ public final class RemoteService {
 
         // 免鉴权：页面门禁状态
         if path == "/api/remote/state" {
+            let authorized = auth.allowed(cookieHeader: cookie, authorization: authorization)
             var r: [String: Any] = [
                 "on": auth.remoteOn,
                 "needPassword": auth.hasPassword,
-                "authorized": auth.allowed(cookieHeader: cookie, authorization: authorization),
+                "authorized": authorized,
                 "rest": bridge.remoteResting(),
             ]
             if let until = bridge.remoteRestUntilText() { r["restUntil"] = until }
+            if authorized, let dialog = bridge.remoteDialogState(), !dialog.isEmpty {
+                r["dialog"] = dialog
+            }
             return jsonResponse(200, r)
         }
         if path == "/api/pair/info" {
@@ -265,10 +269,17 @@ public final class RemoteService {
         guard auth.allowed(cookieHeader: cookie, authorization: authorization) else {
             return jsonResponse(401, ["error": "请先输入电视上设置的遥控密码", "needPassword": true])
         }
-        if bridge.remoteResting() && path != "/api/status" {
+        let renew = auth.renewCookie(cookie)
+        if path == "/api/remote/dialog" && req.method == "POST" {
+            let dialogId = req.body["id"] as? String ?? ""
+            let action = req.body["action"] as? String ?? ""
+            var out = bridge.remoteDialogAction(dialogId: dialogId, action: action)
+            out["dialog"] = bridge.remoteDialogState() ?? NSNull()
+            return jsonResponse((out["ok"] as? Bool) == true ? 200 : 400, out, renew)
+        }
+        if bridge.remoteResting() && path != "/api/status" && path != "/api/remote/dialog" {
             return jsonResponse(423, ["error": "休息时段内暂不可用", "rest": true])
         }
-        let renew = auth.renewCookie(cookie)
 
         // 内容与播放控制
         let (code, obj): (Int, [String: Any])

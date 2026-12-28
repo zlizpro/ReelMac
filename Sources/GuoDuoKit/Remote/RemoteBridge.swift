@@ -27,6 +27,8 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteProfile() -> [String: Any]
     func remoteReservations() -> [String: Any]
     func remoteClearHistory() -> Int
+    func remoteDialogState() -> [String: Any]?
+    func remoteDialogAction(dialogId: String, action: String) -> [String: Any]
 }
 
 public extension RemoteControlDelegate {
@@ -42,6 +44,10 @@ public extension RemoteControlDelegate {
         ["items": [], "total": 0, "onlineTotal": 0, "offlineTotal": 0]
     }
     func remoteClearHistory() -> Int { 0 }
+    func remoteDialogState() -> [String: Any]? { nil }
+    func remoteDialogAction(dialogId: String, action: String) -> [String: Any] {
+        ["ok": false, "error": "当前没有可操作的弹窗"]
+    }
 }
 
 /// 默认桥接：直接操作 PlaybackEngine，并用 CoreAudio 读写系统输出音量。

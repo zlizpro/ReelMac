@@ -2210,6 +2210,38 @@ const Gate=(()=>{
 })();
 
 /* ==========================================================================
+   电视弹窗状态同步（使用须知 / 更新提示 / 休息屏）
+   授权后轮询 /api/remote/state 的 dialog 字段，并允许手机点按钮操作。
+   ========================================================================== */
+(()=>{
+  let shownId='', busy=false;
+  async function poll(){
+    if(busy) return;
+    try{
+      const r=await fetch('/api/remote/state',{cache:'no-store'});
+      const s=await r.json();
+      if(!s.authorized || !s.dialog || s.rest){shownId='';return;}
+      const d=s.dialog;
+      if(d.id===shownId) return;
+      shownId=d.id;
+      const actions=(d.actions||[]).map(a=>({label:a.title,value:a.id,style:a.primary?'btn btn-primary':'btn'}));
+      if(!actions.length) actions.push({label:'知道了',value:'',style:'btn'});
+      busy=true;
+      const choice=await ask({title:d.title||'电视提示',message:d.message||'',actions});
+      busy=false;
+      if(choice){
+        try{await fetch('/api/remote/dialog',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:d.id,action:choice})})}catch(_){}
+      }
+      shownId='';
+      setTimeout(poll,600);
+    }catch(_){busy=false}
+  }
+  setInterval(poll,2000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+  window.__reelmacPollDialog=poll;
+})();
+
+/* ==========================================================================
    Boot
    ========================================================================== */
 function start(){
@@ -2223,6 +2255,7 @@ function start(){
   /* 电视「手机遥控」二维码带 #remote：扫码后直接是遥控器 */
   else if(location.hash==='#remote'){history.replaceState(history.state,'',location.pathname+location.search);setTimeout(()=>switchTab('remote'),0)}
   poll();setInterval(poll,1000);
+  setTimeout(()=>{try{window.__reelmacPollDialog&&window.__reelmacPollDialog()}catch(_){}},800);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 }
 function welcome(){

@@ -146,6 +146,8 @@ public final class AppState: ObservableObject {
     private var sleepAccumMs: Double = 0
     private var coreUpdateTimer: Timer?
     private var sourcePolicyTask: Task<Void, Never>?
+    private var pendingSyncTimer: Timer?
+    private var pendingSyncInFlight = false
     private var mediaCancellables = Set<AnyCancellable>()
     private var nowPlayingArtwork: [String: MPMediaItemArtwork] = [:]
     private var nowPlayingArtworkLoading = Set<String>()
@@ -337,6 +339,7 @@ public final class AppState: ObservableObject {
         startCareTimer()
         startCoreUpdatePolling()
         startSourcePolicyPolling()
+        startPendingSyncTimer()
         // 下载设置/任务与 Core 状态不阻塞启动首帧，后台读取后再发布。
         let startupCatalog = catalog
         Task.detached { [weak self] in
@@ -377,6 +380,8 @@ public final class AppState: ObservableObject {
         coreUpdateTimer = nil
         sourcePolicyTask?.cancel()
         sourcePolicyTask = nil
+        pendingSyncTimer?.invalidate()
+        pendingSyncTimer = nil
         autoRestartTask?.cancel()
         autoRestartTask = nil
         preview.cancel()
@@ -612,9 +617,24 @@ public final class AppState: ObservableObject {
             var hist: [LibraryEntry] = []
             var onlineRes: [ReservationItem] = []
             var upcomingRes: [ReservationItem] = []
+            var flushedCount = 0
             if me?.loggedIn == true {
+                // 先同步离线队列，再拉云端列表；队列里未成功的操作继续覆盖列表。
+                let flushed = Self.flushPendingQueue(catalog: c)
+                flushedCount = flushed.sent
                 favs = (try? c.favoritesList()) ?? []
                 hist = (try? c.historyList(limit: 200)) ?? []
+                let pending = PendingSyncStore.shared.all()
+                for op in pending where op.kind == "favorite" {
+                    if op.add == false {
+                        favs.removeAll { $0.seriesId == op.seriesId }
+                    } else if !favs.contains(where: { $0.seriesId == op.seriesId }),
+                              let local = LocalStore.shared.favorites().first(where: { $0.seriesId == op.seriesId }) {
+                        favs.insert(local, at: 0)
+                    }
+                }
+                let deleted = Set(pending.filter { $0.kind == "historyDelete" }.map { $0.seriesId })
+                if !deleted.isEmpty { hist.removeAll { deleted.contains($0.seriesId) } }
                 onlineRes = (try? c.reservations(online: true)) ?? []
                 upcomingRes = (try? c.reservations(online: false)) ?? []
             }
@@ -626,6 +646,7 @@ public final class AppState: ObservableObject {
                 if me?.loggedIn == true {
                     self.store.replaceCloudFavorites(favs)
                     self.store.replaceCloudHistory(hist)
+                    if flushedCount > 0 { self.showNotice("已同步 \(flushedCount) 条离线收藏/历史变更", seconds: 2.2) }
                     self.onlineReservations = onlineRes
                     self.upcomingReservations = upcomingRes
                     PageCache.write(CachedReservations(online: onlineRes, upcoming: upcomingRes,
@@ -984,21 +1005,98 @@ public final class AppState: ObservableObject {
     }
 
     private func pushFavoriteToCloud(_ id: String, add: Bool) {
-        guard isLoggedIn, !OtherSources.isOther(id) else { return }
+        guard !OtherSources.isOther(id) else { return }
+        let op = PendingSyncOp(kind: "favorite", seriesId: id, add: add)
+        if !isLoggedIn {
+            // 未登录也记录意图，登录后 loadAccount 会先回放队列再拉云端列表。
+            PendingSyncStore.shared.enqueue(op)
+            return
+        }
         let c = catalog
-        Task.detached {
-            try? c.favoriteSet(seriesId: id, add: add)
+        Task.detached { [weak self] in
+            do {
+                try c.favoriteSet(seriesId: id, add: add)
+                PendingSyncStore.shared.remove(kind: "favorite", seriesId: id)
+            } catch {
+                PendingSyncStore.shared.enqueue(op)
+                await MainActor.run {
+                    self?.showNotice("云端同步失败，已加入待同步队列", seconds: 2.2)
+                }
+            }
         }
     }
 
     public func deleteHistory(_ id: String) {
         store.deleteHistory(id)
         historyItems = store.history()
+        let op = PendingSyncOp(kind: "historyDelete", seriesId: id)
         if isLoggedIn {
             let c = catalog
-            Task.detached { try? c.historyDelete(seriesId: id) }
+            Task.detached { [weak self] in
+                do {
+                    try c.historyDelete(seriesId: id)
+                    PendingSyncStore.shared.remove(kind: "historyDelete", seriesId: id)
+                } catch {
+                    PendingSyncStore.shared.enqueue(op)
+                    await MainActor.run {
+                        self?.showNotice("离线删除已加入待同步队列", seconds: 2.2)
+                    }
+                }
+            }
+        } else {
+            PendingSyncStore.shared.enqueue(op)
         }
         showNotice("已从观看历史移除")
+    }
+
+    // MARK: - 离线同步队列
+
+    nonisolated private static func flushPendingQueue(catalog: CatalogService) -> (sent: Int, remaining: Int) {
+        let ops = PendingSyncStore.shared.all()
+        guard !ops.isEmpty else { return (0, 0) }
+        var remaining: [PendingSyncOp] = []
+        var sent = 0
+        for op in ops {
+            do {
+                switch op.kind {
+                case "favorite":
+                    try catalog.favoriteSet(seriesId: op.seriesId, add: op.add ?? false)
+                case "historyDelete":
+                    try catalog.historyDelete(seriesId: op.seriesId)
+                default:
+                    continue
+                }
+                sent += 1
+            } catch {
+                remaining.append(op)
+            }
+        }
+        PendingSyncStore.shared.replace(remaining)
+        return (sent, remaining.count)
+    }
+
+    private func startPendingSyncTimer() {
+        pendingSyncTimer?.invalidate()
+        pendingSyncTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.syncPendingQueueIfNeeded() }
+        }
+    }
+
+    public func syncPendingQueueIfNeeded() {
+        guard isLoggedIn, !pendingSyncInFlight, PendingSyncStore.shared.count > 0 else { return }
+        pendingSyncInFlight = true
+        let c = catalog
+        Task.detached { [weak self] in
+            let result = Self.flushPendingQueue(catalog: c)
+            await MainActor.run {
+                self?.pendingSyncInFlight = false
+                if result.sent > 0 {
+                    self?.showNotice("已同步 \(result.sent) 条离线收藏/历史变更", seconds: 2.2)
+                    self?.favorites = LocalStore.shared.favorites()
+                    self?.historyItems = LocalStore.shared.history()
+                }
+            }
+        }
     }
 
     // MARK: - 导航与播放
@@ -2278,11 +2376,86 @@ extension AppState: RemoteControlDelegate {
         return ["ok": true, "status": remoteStatus()]
     }
 
+    public func remoteDialogState() -> [String: Any]? {
+        if !prefs.usageConsent {
+            return [
+                "id": "usage-consent",
+                "kind": "confirm",
+                "title": "使用须知",
+                "message": "继续使用幕客前，请阅读并同意使用须知与隐私说明。",
+                "actions": [
+                    ["id": "accept", "title": "同意并继续", "primary": true],
+                ],
+            ]
+        }
+        if isResting {
+            var msg = "已暂停播放，休息结束后可继续使用。"
+            if let left = restSecondsLeft, left > 0 {
+                msg = "距离休息结束还有 \(left / 60) 分 \(left % 60) 秒，已暂停播放。"
+            }
+            return [
+                "id": "rest",
+                "kind": "rest",
+                "title": "休息时段",
+                "message": msg,
+                "actions": [],
+            ]
+        }
+        if let st = coreRestartPrompt {
+            let ver = st.readyVersion ?? st.stagedVersion ?? ""
+            return [
+                "id": "core-update-\(ver)",
+                "kind": "update",
+                "title": "Core 热更已就绪",
+                "message": "lvguo-core \(ver) 已下载完成，重启幕客后生效。",
+                "actions": [
+                    ["id": "restart", "title": "立即重启", "primary": true],
+                    ["id": "later", "title": "稍后", "primary": false],
+                ],
+            ]
+        }
+        return nil
+    }
+
+    public func remoteDialogAction(dialogId: String, action: String) -> [String: Any] {
+        if dialogId == "usage-consent" {
+            guard action == "accept" else { return ["ok": false, "error": "未知操作"] }
+            updatePrefs { $0.usageConsent = true }
+            Task { await start() }
+            return ["ok": true]
+        }
+        if dialogId == "rest" {
+            return ["ok": true, "info": "休息时段内仅支持查看，结束或调整设置后恢复"]
+        }
+        if dialogId.hasPrefix("core-update") {
+            if action == "restart" {
+                restartForCoreUpdate()
+                return ["ok": true]
+            }
+            if action == "later" {
+                snoozeCoreUpdate()
+                return ["ok": true]
+            }
+            return ["ok": false, "error": "未知操作"]
+        }
+        return ["ok": false, "error": "弹窗已失效"]
+    }
+
     public func remoteInput(text: String, submit: Bool) -> Bool {
         searchQuery = text
-        // 只在发现页搜索态同步；在详情/播放/其它页时不强行跳转
-        if activeTab == .search && path.isEmpty {
-            if submit { runSearch(text) }
+        // 手机通过「扫码输入」(#search) 打字时，电视自动切到搜索页并保持同步；
+        // 若当前在播放页，selectTab 会暂停并回到搜索页。
+        if activeTab != .search || !path.isEmpty {
+            selectTab(.search)
+        }
+        if submit {
+            runSearch(text)
+        } else {
+            updateSearchSuggestions(for: text)
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                searchResults = []
+                searchLoading = false
+            }
         }
         return true
     }
