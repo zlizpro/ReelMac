@@ -15,6 +15,7 @@ for lproj in "$ROOT"/Resources/*.lproj; do
 done
 cp "$ROOT/Sources/GuoDuoKit/Resources/companion.html" "$APP/Contents/Resources/companion.html"
 cp -R "$ROOT/Sources/GuoDuoKit/Resources/emoji" "$APP/Contents/Resources/emoji"
+cp "$ROOT/Sources/GuoDuoKit/Resources/source-policy.json" "$APP/Contents/Resources/source-policy.json"
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$ROOT/NOTICE" "$APP/Contents/Resources/NOTICE"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"

@@ -1973,7 +1973,8 @@ public struct PlayerContainerView: View {
                 onRotate: { v in
                     state.updatePrefs { $0.videoRotation = v }
                     state.syncMenuConfig()
-                }
+                },
+                onScreenshot: { state.captureScreenshot() }
             )
             .onReceive(NotificationCenter.default.publisher(for: .guoduoRequestDetachPlayer)) { _ in
                 if !inIndependentWindow { detachPlayer() }

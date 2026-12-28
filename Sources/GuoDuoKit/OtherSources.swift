@@ -244,8 +244,6 @@ private enum PublicHTTP {
 public final class OtherSources {
     public static let shared = OtherSources()
 
-    private static let xifanAPI = "https://xifan-api-cn.youlishipin.com"
-    private static let hemaOrigin = "https://www.kuaikaw.cn"
     private static let idPattern = "^[a-zA-Z0-9_-]{1,200}$"
     private static let hemaIDPattern = "^\\d{1,30}$"
 
@@ -346,7 +344,7 @@ public final class OtherSources {
         lock.unlock()
         let items: [Genre]
         if source == OtherSourceKind.xifan.rawValue {
-            let result = try await xifanGet("/xifan/drama/portalPage", params: ["reqType": "duanjuCategory"])
+            let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.portalPath, params: ["reqType": "duanjuCategory"])
             var seen = Set<String>()
             var out: [Genre] = []
             for item in contents(result) {
@@ -365,7 +363,7 @@ public final class OtherSources {
             guard !out.isEmpty else { throw OtherSourceError.unavailable("西饭没有返回可用分类") }
             items = out
         } else {
-            let html = try await hemaGet("/browse")
+            let html = try await hemaGet(SourcePolicyStore.shared.snapshot().hema.browsePath)
             let data = try hemaPageData(html: html)
             guard let list = data["typeThreeList"] as? [[String: Any]] else {
                 throw OtherSourceError.unavailable("河马没有返回可用题材")
@@ -400,7 +398,7 @@ public final class OtherSources {
                 return all.first { $0.label == "都市" } ?? all.first
             }()
             guard let g = selected else { throw OtherSourceError.invalidID("西饭题材无效") }
-            let result = try await xifanGet("/xifan/drama/portalPage", params: [
+            let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.portalPath, params: [
                 "reqType": "aggregationPage",
                 "offset": String((pg - 1) * 30),
                 "categoryId": String(g.categoryId),
@@ -423,9 +421,10 @@ public final class OtherSources {
                     throw OtherSourceError.invalidID("河马题材无效")
                 }
             }
+            let bp = SourcePolicyStore.shared.snapshot().hema.browsePath
             let path: String
-            if slug == "0" && pg == 1 { path = "/browse" }
-            else { path = "/browse/\(slug)" + (pg > 1 ? "/\(pg)" : "") }
+            if slug == "0" && pg == 1 { path = bp }
+            else { path = bp + "/\(slug)" + (pg > 1 ? "/\(pg)" : "") }
             let html = try await hemaGet(path)
             let data = try hemaPageData(html: html)
             if let dataPage = int(data["page"]), dataPage != pg {
@@ -439,9 +438,9 @@ public final class OtherSources {
             }
             let books = (data["bookList"] as? [[String: Any]]) ?? []
             let items = books.compactMap { hemaSeries($0) }
-            let nextHref = "/browse/\(slug)/\(pg + 1)"
-            let more = !items.isEmpty && (html.contains("href=\"/browse/\(slug)/\(pg + 1)\"")
-                                          || html.contains("href='/browse/\(slug)/\(pg + 1)'")
+            let nextHref = "\(bp)/\(slug)/\(pg + 1)"
+            let more = !items.isEmpty && (html.contains("href=\"\(bp)/\(slug)/\(pg + 1)\"")
+                                          || html.contains("href='\(bp)/\(slug)/\(pg + 1)'")
                                           || html.contains(nextHref))
             return OtherPage(items: items, hasMore: more)
         }
@@ -454,7 +453,7 @@ public final class OtherSources {
         guard !kw.isEmpty else { throw OtherSourceError.invalidID("请输入搜索关键词") }
         let pg = max(1, page)
         if source == OtherSourceKind.xifan.rawValue {
-            let result = try await xifanGet("/xifan/search/getSearchList", params: [
+            let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.searchPath, params: [
                 "keyword": kw, "pageIndex": String(pg)
             ])
             let items = contents(result).compactMap { c -> Series? in
@@ -466,12 +465,16 @@ public final class OtherSources {
         } else {
             let body: [String: Any] = ["sourceType": 1, "keyword": kw, "index": pg]
             let data = try JSONSerialization.data(withJSONObject: body)
+            let hp = SourcePolicyStore.shared.snapshot().hema
+            guard let searchURL = URL(string: hp.baseURL + hp.searchPath) else {
+                throw OtherSourceError.unavailable("河马搜索地址无效")
+            }
             let (respData, _) = try await PublicHTTP.request(
-                url: URL(string: Self.hemaOrigin + "/seo/video/6007")!,
+                url: searchURL,
                 method: "POST",
-                headers: ["User-Agent": "Mozilla/5.0", "Content-Type": "application/json",
-                          "Accept": "application/json", "pname": "www.kuaikaw.cn",
-                          "Origin": Self.hemaOrigin, "Referer": Self.hemaOrigin + "/"],
+                headers: ["User-Agent": hp.searchUserAgent, "Content-Type": "application/json",
+                          "Accept": "application/json", "pname": hp.pname,
+                          "Origin": hp.baseURL, "Referer": hp.baseURL + "/"],
                 body: data)
             let obj = try jsonObject(respData)
             guard let d = obj["data"] as? [String: Any],
@@ -547,7 +550,7 @@ public final class OtherSources {
 
     private func xifanDetail(seriesId: String) async throws -> Detail {
         let (source, duanjuId, _) = try xifanParse(seriesId)
-        let result = try await xifanGet("/xifan/drama/getDuanjuInfo", params: [
+        let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.detailPath, params: [
             "source": source, "duanjuId": duanjuId
         ])
         guard str(result["source"]) == source, str(result["duanjuId"]) == duanjuId,
@@ -602,7 +605,7 @@ public final class OtherSources {
 
     private func hemaDetail(seriesId: String) async throws -> Detail {
         let (bookId, _) = try hemaParse(seriesId)
-        let data = try hemaPageData(html: try await hemaGet("/drama/\(bookId)"))
+        let data = try hemaPageData(html: try await hemaGet(SourcePolicyStore.shared.snapshot().hema.dramaPathPrefix + bookId))
         guard let info = data["bookInfoVo"] as? [String: Any],
               str(info["bookId"]) == bookId,
               let chapters = data["chapterList"] as? [[String: Any]] else {
@@ -643,7 +646,7 @@ public final class OtherSources {
                 throw OtherSourceError.invalidID("西饭剧集编号无效")
             }
             let episodeId = vidParts[3]
-            let result = try await xifanGet("/xifan/drama/getDuanjuInfo", params: [
+            let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.detailPath, params: [
                 "source": source, "duanjuId": duanjuId
             ])
             guard let list = result["episodeList"] as? [[String: Any]],
@@ -673,7 +676,7 @@ public final class OtherSources {
                 throw OtherSourceError.invalidID("河马剧集编号无效")
             }
             let chapterId = vidParts[2]
-            let data = try hemaPageData(html: try await hemaGet("/drama/\(bookId)"))
+            let data = try hemaPageData(html: try await hemaGet(SourcePolicyStore.shared.snapshot().hema.dramaPathPrefix + bookId))
             guard let chapters = data["chapterList"] as? [[String: Any]],
                   let episode = chapters.first(where: { str($0["chapterId"]) == chapterId }) else {
                 throw OtherSourceError.unavailable("河马未找到该分集")
@@ -725,15 +728,18 @@ public final class OtherSources {
     // MARK: network helpers
 
     private func xifanGet(_ path: String, params: [String: String]) async throws -> [String: Any] {
-        var components = URLComponents(string: Self.xifanAPI + path)!
+        let xp = SourcePolicyStore.shared.snapshot().xifan
+        guard var components = URLComponents(string: xp.baseURL + path) else {
+            throw OtherSourceError.unavailable("西饭地址无效")
+        }
         var items = params.map { URLQueryItem(name: $0.key, value: $0.value) }
-        items.append(URLQueryItem(name: "version", value: "2001001"))
-        items.append(URLQueryItem(name: "androidVersionCode", value: "28"))
+        items.append(URLQueryItem(name: "version", value: xp.versionParam))
+        items.append(URLQueryItem(name: "androidVersionCode", value: xp.androidVersionCode))
         components.queryItems = items
         guard let url = components.url else { throw OtherSourceError.unavailable("西饭地址无效") }
         do {
             let (data, _) = try await PublicHTTP.request(url: url, headers: [
-                "User-Agent": "Mozilla/5.0", "Accept": "application/json"
+                "User-Agent": xp.userAgent, "Accept": xp.accept
             ])
             let obj = try jsonObject(data)
             guard int(obj["ret"]) == 0, let result = obj["result"] as? [String: Any] else {
@@ -757,12 +763,13 @@ public final class OtherSources {
     }
 
     private func hemaGet(_ path: String) async throws -> String {
-        guard let url = URL(string: Self.hemaOrigin + path) else {
+        let hp = SourcePolicyStore.shared.snapshot().hema
+        guard let url = URL(string: hp.baseURL + path) else {
             throw OtherSourceError.unavailable("河马地址无效")
         }
         let (data, _) = try await PublicHTTP.request(url: url, headers: [
-            "User-Agent": "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36",
-            "Accept": "text/html", "pname": "www.kuaikaw.cn", "Referer": Self.hemaOrigin + "/"
+            "User-Agent": hp.userAgent,
+            "Accept": hp.accept, "pname": hp.pname, "Referer": hp.baseURL + "/"
         ])
         return String(data: data, encoding: .utf8) ?? ""
     }

@@ -1,6 +1,9 @@
 import AppKit
+import AVFoundation
+import Combine
 import Foundation
 import GuoDuoKit
+import MediaPlayer
 
 public enum MainTab: String, CaseIterable, Identifiable {
     case home = "首页"
@@ -118,6 +121,9 @@ public final class AppState: ObservableObject {
     @Published public var downloadSettings = DownloadSettings()
     @Published public var coreUpdateStatus: CoreUpdateStatus?
     @Published public var coreUpdateBusy = false
+    @Published public var sourcePolicyStatus: SourcePolicyStatus = SourcePolicyStore.shared.status()
+    @Published public var sourcePolicyBusy = false
+    @Published public var sourcePolicyMessage: String?
     @Published public var coreRestartPrompt: CoreUpdateStatus?
     @Published public var autoRestartCountdown: Int?
 
@@ -139,6 +145,10 @@ public final class AppState: ObservableObject {
     private var lastCareTick = Date()
     private var sleepAccumMs: Double = 0
     private var coreUpdateTimer: Timer?
+    private var sourcePolicyTask: Task<Void, Never>?
+    private var mediaCancellables = Set<AnyCancellable>()
+    private var nowPlayingArtwork: [String: MPMediaItemArtwork] = [:]
+    private var nowPlayingArtworkLoading = Set<String>()
     private var autoRestartTask: Task<Void, Never>?
     private var promptedCoreVersion = ""
     private var corePollInFlight = false
@@ -291,6 +301,7 @@ public final class AppState: ObservableObject {
                 }
             }
         }
+        configureNowPlaying()
         StartupTrace.mark("stateInitEnd")
     }
 
@@ -325,6 +336,7 @@ public final class AppState: ObservableObject {
         syncMenuConfig()
         startCareTimer()
         startCoreUpdatePolling()
+        startSourcePolicyPolling()
         // 下载设置/任务与 Core 状态不阻塞启动首帧，后台读取后再发布。
         let startupCatalog = catalog
         Task.detached { [weak self] in
@@ -363,6 +375,8 @@ public final class AppState: ObservableObject {
         careTimer?.invalidate()
         coreUpdateTimer?.invalidate()
         coreUpdateTimer = nil
+        sourcePolicyTask?.cancel()
+        sourcePolicyTask = nil
         autoRestartTask?.cancel()
         autoRestartTask = nil
         preview.cancel()
@@ -1361,6 +1375,81 @@ public final class AppState: ObservableObject {
         playEpisode(idx, startAtMs: pos, usePlaybackContext: true)
     }
 
+    /// 确定性一键自动修复：刷新取流 → 换清晰度 → 换备用线路，逐步实测是否恢复播放。
+    @MainActor
+    public func autoRepairPlayback() async -> [String] {
+        var log: [String] = []
+        guard let d = playbackDetail ?? detail, !d.episodes.isEmpty else {
+            return ["当前没有可修复的播放会话"]
+        }
+        let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
+        let epLabel = "第 \(d.episodes[idx].index) 集"
+        showNotice("正在一键自动修复播放…")
+
+        log.append("① 刷新取流并重载 \(epLabel)（清空媒体缓存）")
+        retryCurrentPlayback()
+        if await waitForPlaybackHealthy(after: engine.currentTime, timeout: 5.0) {
+            log.append("✅ 刷新取流后已恢复播放")
+            showNotice("自动修复成功：已刷新取流恢复播放")
+            return log
+        }
+        log.append("　刷新后仍未恢复：\(engine.errorMessage ?? "状态 \(engine.state)")")
+
+        if !OtherSources.isOther(d.id), let current = engine.currentGear, gears.count > 1 {
+            let others = gears.filter { $0.id != current.id }
+            let lower = others.min { $0.shortSide < $1.shortSide } ?? others.first
+            if let lower {
+                log.append("② 切换清晰度：\(current.definition) → \(lower.definition)")
+                let pos = engine.currentTime
+                selectGear(lower)
+                engine.seek(to: pos)
+                if await waitForPlaybackHealthy(after: pos, timeout: 4.0) {
+                    log.append("✅ 切换清晰度后已恢复播放")
+                    showNotice("自动修复成功：已切换到 \(lower.definition)")
+                    return log
+                }
+                log.append("　切换清晰度后仍未恢复：\(engine.errorMessage ?? "状态 \(engine.state)")")
+            }
+        } else {
+            log.append("② 无可用备用清晰度，跳过降清晰度")
+        }
+
+        if let gear = engine.currentGear {
+            let backup = (gear.backupUrl ?? "").isEmpty ? (gear.backupUrls ?? []).first ?? "" : gear.backupUrl ?? ""
+            if !backup.isEmpty {
+                log.append("③ 切换同一清晰度的备用线路并重启播放会话")
+                let pos = engine.currentTime
+                engine.load(gear: gear, startAt: pos, autoPlay: true, urlOverride: backup)
+                if await waitForPlaybackHealthy(after: pos, timeout: 4.0) {
+                    log.append("✅ 切换备用线路后已恢复播放")
+                    showNotice("自动修复成功：已切换备用线路")
+                    return log
+                }
+                log.append("　切换备用线路后仍未恢复：\(engine.errorMessage ?? "状态 \(engine.state)")")
+            } else {
+                log.append("③ 当前清晰度没有备用线路，跳过")
+            }
+        }
+
+        log.append("❌ 自动修复未成功，请检查网络连接、片源可用性或稍后重试")
+        showNotice("自动修复未成功，请查看修复记录")
+        return log
+    }
+
+    @MainActor
+    private func waitForPlaybackHealthy(after baseline: Double, timeout: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if Task.isCancelled { return false }
+            if engine.state == .playing && engine.currentTime > baseline + 0.35 {
+                return true
+            }
+            if engine.state == .failed { return false }
+        }
+        return false
+    }
+
     public func updatePrefs(_ mutate: (inout AppPreferences) -> Void) {
         store.updatePrefs(mutate)
         prefs = store.prefs
@@ -1768,6 +1857,252 @@ public final class AppState: ObservableObject {
         menuConfig.skipOutroSeconds = skip.outroSeconds
         menuConfig.videoFitMode = prefs.videoFitMode
         menuConfig.videoRotation = prefs.videoRotation
+    }
+
+    // MARK: - macOS 媒体控制中心 / Now Playing
+
+    private func configureNowPlaying() {
+        let cc = MPRemoteCommandCenter.shared()
+        cc.playCommand.removeTarget(nil)
+        cc.pauseCommand.removeTarget(nil)
+        cc.togglePlayPauseCommand.removeTarget(nil)
+        cc.nextTrackCommand.removeTarget(nil)
+        cc.previousTrackCommand.removeTarget(nil)
+        cc.skipForwardCommand.removeTarget(nil)
+        cc.skipBackwardCommand.removeTarget(nil)
+        cc.changePlaybackPositionCommand.removeTarget(nil)
+
+        cc.playCommand.isEnabled = true
+        cc.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.engine.play(); self?.updateNowPlayingInfo() }
+            return .success
+        }
+        cc.pauseCommand.isEnabled = true
+        cc.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.engine.pause(); self?.updateNowPlayingInfo() }
+            return .success
+        }
+        cc.togglePlayPauseCommand.isEnabled = true
+        cc.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.engine.togglePlayPause(); self?.updateNowPlayingInfo() }
+            return .success
+        }
+        cc.nextTrackCommand.isEnabled = true
+        cc.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let next = self.engine.meta.episodeIndex + 1
+                let d = self.playbackDetail ?? self.detail
+                if let d, next < d.episodes.count {
+                    self.playEpisode(next, usePlaybackContext: true)
+                }
+            }
+            return .success
+        }
+        cc.previousTrackCommand.isEnabled = true
+        cc.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let prev = self.engine.meta.episodeIndex - 1
+                if prev >= 0 {
+                    self.playEpisode(prev, usePlaybackContext: true)
+                }
+            }
+            return .success
+        }
+        cc.skipForwardCommand.isEnabled = true
+        cc.skipForwardCommand.preferredIntervals = [10]
+        cc.skipForwardCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.engine.skip(by: 10) }
+            return .success
+        }
+        cc.skipBackwardCommand.isEnabled = true
+        cc.skipBackwardCommand.preferredIntervals = [10]
+        cc.skipBackwardCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.engine.skip(by: -10) }
+            return .success
+        }
+        cc.changePlaybackPositionCommand.isEnabled = true
+        cc.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let target = e.positionTime
+            Task { @MainActor in self?.engine.seek(to: target) }
+            return .success
+        }
+
+        Publishers.CombineLatest4(engine.$state, engine.$meta, engine.$duration, engine.$rate)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.updateNowPlayingInfo() }
+            }
+            .store(in: &mediaCancellables)
+        engine.$currentTime
+            .throttle(for: .seconds(5), scheduler: RunLoop.main, latest: true)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.updateNowPlayingInfo() }
+            }
+            .store(in: &mediaCancellables)
+        updateNowPlayingInfo()
+    }
+
+    private func updateNowPlayingInfo() {
+        guard let d = playbackDetail ?? detail, !engine.meta.title.isEmpty,
+              engine.state != .idle else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            MPNowPlayingInfoCenter.default().playbackState = .stopped
+            return
+        }
+        let playing = engine.state == .playing || engine.state == .buffering
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: engine.meta.title,
+            MPMediaItemPropertyArtist: "幕客",
+            MPMediaItemPropertyAlbumTitle: d.title,
+            MPMediaItemPropertyPlaybackDuration: max(0, engine.duration),
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: max(0, engine.currentTime),
+            MPNowPlayingInfoPropertyPlaybackRate: playing ? Double(engine.rate) : 0.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0,
+            MPMediaItemPropertyMediaType: MPMediaType.anyVideo.rawValue,
+        ]
+        let cover = d.cover ?? ""
+        if let art = nowPlayingArtwork[cover] {
+            info[MPMediaItemPropertyArtwork] = art
+        } else if !cover.isEmpty {
+            loadNowPlayingArtwork(cover)
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = playing ? .playing : .paused
+    }
+
+    private func loadNowPlayingArtwork(_ urlString: String) {
+        guard !urlString.isEmpty, !nowPlayingArtworkLoading.contains(urlString) else { return }
+        nowPlayingArtworkLoading.insert(urlString)
+        Task.detached(priority: .utility) { [weak self] in
+            guard let url = URL(string: urlString),
+                  let (data, _) = try? await URLSession.shared.data(from: url),
+                  let image = NSImage(data: data) else {
+                await MainActor.run { self?.nowPlayingArtworkLoading.remove(urlString) }
+                return
+            }
+            let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            await MainActor.run {
+                self?.nowPlayingArtwork[urlString] = art
+                self?.nowPlayingArtworkLoading.remove(urlString)
+                self?.updateNowPlayingInfo()
+            }
+        }
+    }
+
+    // MARK: - 截图
+
+    @MainActor
+    public func captureScreenshot() {
+        guard let item = engine.avPlayer.currentItem else {
+            showNotice("当前没有可截图的画面")
+            return
+        }
+        let time = CMTime(seconds: engine.currentTime, preferredTimescale: 600)
+        let title = engine.meta.title.isEmpty ? (playbackDetail?.title ?? detail?.title ?? "短剧") : engine.meta.title
+        let ep = engine.meta.episodeNo > 0 ? engine.meta.episodeNo : (engine.meta.episodeIndex + 1)
+        let generator = AVAssetImageGenerator(asset: item.asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        Task.detached(priority: .userInitiated) { [weak self] in
+            do {
+                let cg = try generator.copyCGImage(at: time, actualTime: nil)
+                let rep = NSBitmapImageRep(cgImage: cg)
+                guard let png = rep.representation(using: .png, properties: [:]) else {
+                    throw NSError(domain: "ReelMacScreenshot", code: 1,
+                                  userInfo: [NSLocalizedDescriptionKey: "无法编码 PNG"])
+                }
+                let fm = FileManager.default
+                let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                    ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+                let dir = downloads.appendingPathComponent("幕客截图", isDirectory: true)
+                try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let df = DateFormatter()
+                df.dateFormat = "yyyyMMdd-HHmmss"
+                let stamp = df.string(from: Date())
+                let safe = title.replacingOccurrences(of: "[\\\\/:*?\"<>|\\s]+", with: "_",
+                                                      options: .regularExpression)
+                let name = "\(safe)_第\(ep)集_\(stamp).png"
+                let url = dir.appendingPathComponent(name)
+                try png.write(to: url, options: .atomic)
+                await MainActor.run {
+                    self?.showNotice("截图已保存：Downloads/幕客截图/\(name)", seconds: 3.0)
+                }
+            } catch {
+                await MainActor.run {
+                    self?.showNotice("截图失败：\(error.localizedDescription)", seconds: 3.0)
+                }
+            }
+        }
+    }
+
+    // MARK: - 片源签名策略
+
+    private func startSourcePolicyPolling() {
+        sourcePolicyStatus = SourcePolicyStore.shared.status()
+        sourcePolicyTask?.cancel()
+        sourcePolicyTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let url = await MainActor.run { self.prefs.sourcePolicyURL }
+                if !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    await self.checkSourcePolicy(silent: true)
+                }
+                try? await Task.sleep(nanoseconds: 6 * 3600 * 1_000_000_000)
+            }
+        }
+    }
+
+    @MainActor
+    public func saveSourcePolicyURL(_ raw: String) {
+        let url = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        updatePrefs { $0.sourcePolicyURL = url }
+        sourcePolicyMessage = url.isEmpty ? "已清空远程策略地址（仅使用内置/本地策略）" : "策略地址已保存，每 6 小时自动检查"
+    }
+
+    @MainActor
+    public func checkSourcePolicy(silent: Bool = false) async {
+        let url = prefs.sourcePolicyURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = URL(string: url), parsed.scheme == "https" else {
+            sourcePolicyMessage = "请填写 HTTPS 策略地址（例如 GitHub Pages 上的 source-policy.json）"
+            if !silent { showNotice("片源策略地址需为 HTTPS") }
+            return
+        }
+        guard !sourcePolicyBusy else { return }
+        sourcePolicyBusy = true
+        let before = SourcePolicyStore.shared.currentVersion
+        do {
+            let p = try await SourcePolicyStore.shared.refresh(urlString: url)
+            sourcePolicyStatus = SourcePolicyStore.shared.status()
+            if p.version > before {
+                sourcePolicyMessage = "已更新到 v\(p.version)（\(p.xifan.baseURL) / \(p.hema.baseURL)）"
+                if !silent { showNotice("片源策略已更新到 v\(p.version)") }
+            } else {
+                sourcePolicyMessage = "已是最新 v\(p.version)"
+                if !silent { showNotice("片源策略已是最新 v\(p.version)") }
+            }
+        } catch {
+            sourcePolicyStatus = SourcePolicyStore.shared.status()
+            sourcePolicyMessage = "检查失败：\(error.localizedDescription)（保留当前 v\(SourcePolicyStore.shared.currentVersion)）"
+            if !silent { showNotice("片源策略检查失败，已保留当前版本") }
+        }
+        sourcePolicyBusy = false
+    }
+
+    @MainActor
+    public func rollbackSourcePolicy() {
+        do {
+            let p = try SourcePolicyStore.shared.rollback()
+            sourcePolicyStatus = SourcePolicyStore.shared.status()
+            sourcePolicyMessage = "已回滚到 v\(p.version)（\(sourcePolicyStatus.source)）"
+            showNotice("片源策略已回滚到 v\(p.version)")
+        } catch {
+            sourcePolicyStatus = SourcePolicyStore.shared.status()
+            sourcePolicyMessage = "回滚失败：\(error.localizedDescription)"
+            showNotice("片源策略回滚失败")
+        }
     }
 
     // MARK: - 关怀计时

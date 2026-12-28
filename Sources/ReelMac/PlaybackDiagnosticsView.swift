@@ -10,6 +10,7 @@ public struct PlaybackDiagnosticsView: View {
     @State private var busy = false
     @State private var dnsText = "未检测"
     @State private var playProbeText = "未检测"
+    @State private var repairLog: [String] = []
     @State private var lastRun = Date()
 
     public init(state: AppState) {
@@ -80,6 +81,22 @@ public struct PlaybackDiagnosticsView: View {
                         .buttonStyle(RMGhostButtonStyle())
                         .disabled(busy)
 
+                        Button {
+                            Task {
+                                busy = true
+                                repairLog = await state.autoRepairPlayback()
+                                busy = false
+                                await runDiagnose()
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                if busy { ProgressView().controlSize(.small) }
+                                Text("一键自动修复")
+                            }
+                        }
+                        .buttonStyle(RMPrimaryButtonStyle())
+                        .disabled(busy)
+
                         Button("复制诊断信息") { copyReport() }
                             .buttonStyle(RMGhostButtonStyle())
 
@@ -109,6 +126,18 @@ public struct PlaybackDiagnosticsView: View {
                             .foregroundStyle(Color.rmSecondary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if !repairLog.isEmpty {
+                        section("自动修复记录") {
+                            ForEach(Array(repairLog.enumerated()), id: \.offset) { _, line in
+                                Text(line)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Color.rmText)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
 
                     section("环境") {

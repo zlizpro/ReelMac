@@ -1,4 +1,5 @@
 import AVFoundation
+import AVKit
 import AppKit
 import SwiftUI
 
@@ -6,6 +7,7 @@ extension Notification.Name {
     public static let guoduoRevealGlassMenu = Notification.Name("com.guoduomac.reveal.glassmenu")
     public static let guoduoRequestDetachPlayer = Notification.Name("com.guoduomac.request.detach")
     public static let guoduoToggleAutoplay = Notification.Name("com.guoduomac.toggle.autoplay")
+    public static let guoduoTogglePiP = Notification.Name("com.guoduomac.toggle.pip")
 }
 
 /// 播放页键盘监控是否激活；激活时 AppDelegate 不再抢 Space/Return/Esc。
@@ -73,6 +75,7 @@ public struct AVPlayerLayerView: NSViewRepresentable {
         view.videoGravity = videoGravity
         view.playerLayer.videoGravity = videoGravity
         view.rotationQuadrant = rotationQuadrant
+        context.coordinator.hostView = view
         context.coordinator.install()
         return view
     }
@@ -98,6 +101,9 @@ public struct AVPlayerLayerView: NSViewRepresentable {
 
     public final class Coordinator {
         private weak var engine: PlaybackEngine?
+        weak var hostView: PlayerLayerHostView?
+        private var pipController: AVPictureInPictureController?
+        private var pipObserver: NSObjectProtocol?
         private var monitor: Any?
         private var keyUpMonitor: Any?
         private var holdTask: Task<Void, Never>?
@@ -108,6 +114,11 @@ public struct AVPlayerLayerView: NSViewRepresentable {
         func install() {
             guard monitor == nil else { return }
             PlayerKeyboardState.activeCount += 1
+            pipObserver = NotificationCenter.default.addObserver(
+                forName: .guoduoTogglePiP, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.togglePiP()
+            }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, let engine = self.engine else { return event }
                 // 带 Cmd/Ctrl/Option 的快捷键（如 ⌘F、⌘Q）交还系统；输入框聚焦时（菜单内评论）交还输入框。
@@ -148,6 +159,9 @@ public struct AVPlayerLayerView: NSViewRepresentable {
                     case "f": Self.toggleFullscreen(); return nil
                     case "p":
                         NotificationCenter.default.post(name: .guoduoRequestDetachPlayer, object: nil)
+                        return nil
+                    case "i":
+                        NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
                         return nil
                     case "a":
                         NotificationCenter.default.post(name: .guoduoToggleAutoplay, object: nil)
@@ -192,7 +206,47 @@ public struct AVPlayerLayerView: NSViewRepresentable {
             }
         }
 
+        func togglePiP() {
+            guard AVPictureInPictureController.isPictureInPictureSupported(),
+                  let hostView else {
+                NSLog("ReelMac PiP: unsupported or no player layer")
+                return
+            }
+            if let pip = pipController, pip.isPictureInPictureActive {
+                pip.stopPictureInPicture()
+                return
+            }
+            if pipController == nil {
+                let controller = AVPictureInPictureController(playerLayer: hostView.playerLayer)
+                pipController = controller
+            }
+            guard let pip = pipController else { return }
+            if pip.isPictureInPicturePossible {
+                pip.startPictureInPicture()
+                NSLog("ReelMac PiP: start requested")
+            } else {
+                // layer 尚未进入可 PiP 状态时，稍等后重试一次
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                    guard let self, let pip = self.pipController else { return }
+                    if pip.isPictureInPicturePossible {
+                        pip.startPictureInPicture()
+                        NSLog("ReelMac PiP: start requested (retry)")
+                    } else {
+                        NSLog("ReelMac PiP: not possible")
+                    }
+                }
+            }
+        }
+
         func uninstall() {
+            if let pipController {
+                if pipController.isPictureInPictureActive { pipController.stopPictureInPicture() }
+                self.pipController = nil
+            }
+            if let pipObserver {
+                NotificationCenter.default.removeObserver(pipObserver)
+                self.pipObserver = nil
+            }
             holdTask?.cancel()
             holdTask = nil
             if holdTriggered, let engine {
@@ -238,6 +292,7 @@ public struct PlayerView: View {
     public var onSelectSpeed: ((Float) -> Void)? = nil
     public var onSelectFit: ((Int) -> Void)? = nil
     public var onRotate: ((Int) -> Void)? = nil
+    public var onScreenshot: (() -> Void)? = nil
     @State private var scrubValue: Double? = nil
 
     public init(engine: PlaybackEngine,
@@ -262,7 +317,8 @@ public struct PlayerView: View {
                 videoFitMode: Int = 0,
                 videoRotation: Int = 0,
                 onSelectFit: ((Int) -> Void)? = nil,
-                onRotate: ((Int) -> Void)? = nil) {
+                onRotate: ((Int) -> Void)? = nil,
+                onScreenshot: (() -> Void)? = nil) {
         self.engine = engine
         self.title = title
         self.coverURL = coverURL
@@ -286,6 +342,7 @@ public struct PlayerView: View {
         self.videoRotation = videoRotation
         self.onSelectFit = onSelectFit
         self.onRotate = onRotate
+        self.onScreenshot = onScreenshot
     }
 
     private var fitLabel: String {
@@ -347,6 +404,26 @@ public struct PlayerView: View {
                 if let onRevealMenu {
                     HStack(spacing: 8) {
                         Spacer()
+                        Button {
+                            NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
+                        } label: {
+                            Label("画中画", systemImage: "pip")
+                                .font(.subheadline).foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .help("系统画中画 (I)")
+                        if let onScreenshot {
+                            Button(action: onScreenshot) {
+                                Label("截图", systemImage: "camera")
+                                    .font(.subheadline).foregroundStyle(.white)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .help("保存当前画面截图")
+                        }
                         if let onAttach {
                             Button(action: onAttach) {
                                 Label("收回", systemImage: "rectangle.compress.vertical")

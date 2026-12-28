@@ -8,6 +8,9 @@
 - 搜索：支持粘贴红果分享链接/ID 直接定位剧集
 - 本地化：中文系统安装名为 `幕客.app`，其他语言为 `ReelMac.app`（`InfoPlist.strings` + `scripts/install_local.sh`）
 - 官方 Core 渠道恢复为 1.5.2 基线（测试构建不再作为官方更新）
+- 片源策略：西饭/河马端点、路径、版本参数、请求头迁移到 Ed25519 签名的 `source-policy.json`；内置签名策略 + 本地/远程更新 + `.bak` 回滚；设置页「片源策略」卡片；签名工具 `scripts/sign_source_policy.py`
+- macOS 集成：AVPlayerLayer 系统画中画（顶部「画中画」/ `I`）、Now Playing 控制中心信息与媒体键命令（播放/暂停/上一集/下一集/快进快退/拖动）、当前画面 PNG 截图到 `~/Downloads/幕客截图/`
+- 诊断：新增「一键自动修复」（刷新取流 → 换清晰度 → 备用线路，逐步验证并展示修复记录）
 
 ## 0.1.0 (build 1) — 2026-12-27
 

@@ -65,6 +65,7 @@ public struct SettingsView: View {
     @State private var updateChannel = 0
     @State private var coreCustomUrlDraft = ""
     @State private var downloadDirDraft = ""
+    @State private var sourcePolicyURLDraft = ""
 
     private let qualityLabels = ["360P", "540P", "720P", "1080P"]
     private let qualityValues = ["360p", "540p", "720p", "1080p"]
@@ -87,6 +88,7 @@ public struct SettingsView: View {
                     careCard
                     remoteCard
                     updateCard
+                    sourcePolicyCard
                     downloadCard
                 }
             }
@@ -98,6 +100,7 @@ public struct SettingsView: View {
             restEndMinute = state.prefs.restEnd
             downloadDirDraft = state.downloadSettings.downloadDir
             coreCustomUrlDraft = state.coreUpdateStatus?.customUrl ?? ""
+            sourcePolicyURLDraft = state.prefs.sourcePolicyURL
             state.refreshCoreUpdateStatus()
         }
     }
@@ -581,6 +584,62 @@ public struct SettingsView: View {
                     ForEach(0...5, id: \.self) { n in Text("\(n) 次").tag(n) }
                 }
                 .labelsHidden().pickerStyle(.menu).frame(width: 70)
+            }
+        }
+    }
+
+    private var sourcePolicyCard: some View {
+        card("片源策略") {
+            row("当前策略", subtitle: "Ed25519 签名 · 仅结构化 JSON · 6 小时检查") {
+                Text("v\(state.sourcePolicyStatus.version) · \(state.sourcePolicyStatus.source)")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.rmText)
+            }
+            divider()
+            row("西饭入口", subtitle: state.sourcePolicyStatus.xifanBase) {
+                EmptyView()
+            }
+            divider()
+            row("河马入口", subtitle: state.sourcePolicyStatus.hemaBase) {
+                EmptyView()
+            }
+            divider()
+            row("策略地址", subtitle: "远程 source-policy.json（https）") {
+                HStack(spacing: 6) {
+                    TextField("https://…/source-policy.json", text: $sourcePolicyURLDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 10))
+                        .frame(width: 150)
+                    Button("保存") {
+                        state.saveSourcePolicyURL(sourcePolicyURLDraft)
+                        state.showNotice("片源策略地址已保存")
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                    Button(state.sourcePolicyBusy ? "检查中…" : "立即检查") {
+                        Task { await state.checkSourcePolicy() }
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                    .disabled(state.sourcePolicyBusy)
+                }
+            }
+            if let msg = state.sourcePolicyMessage {
+                divider()
+                Text(msg)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.rmSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let err = state.sourcePolicyStatus.lastError {
+                Text("最近错误：\(err)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            divider()
+            row("回滚", subtitle: "回到上一版已签名策略") {
+                Button("回滚") { state.rollbackSourcePolicy() }
+                    .buttonStyle(RMGhostButtonStyle())
+                    .disabled(!state.sourcePolicyStatus.canRollback)
             }
         }
     }
