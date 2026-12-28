@@ -26,6 +26,7 @@ public struct GlassMenu: View {
         public var skipOutroSeconds: Double = 0
         public var videoFitMode: Int = 0
         public var videoRotation: Int = 0
+        public var mergeEpisodes: Bool = false
 
         public init() {}
     }
@@ -68,6 +69,7 @@ public struct GlassMenu: View {
     public var onSkipSettings: ((Double, Double) -> Void)?
     public var onVideoFitMode: ((Int) -> Void)?
     public var onVideoRotation: ((Int) -> Void)?
+    public var onToggleMergeEpisodes: ((Bool) -> Void)?
 
     public init(isShowing: Binding<Bool>, config: Binding<Configuration>) {
         self._isShowing = isShowing
@@ -120,6 +122,9 @@ public struct GlassMenu: View {
     }
     public func onVideoRotation(_ action: @escaping (Int) -> Void) -> GlassMenu {
         var v = self; v.onVideoRotation = action; return v
+    }
+    public func onToggleMergeEpisodes(_ action: @escaping (Bool) -> Void) -> GlassMenu {
+        var v = self; v.onToggleMergeEpisodes = action; return v
     }
 
     private var items: [(icon: String, label: String, sheet: Sheet?)] {
@@ -433,6 +438,10 @@ public struct GlassMenu: View {
             Toggle("自动连播下一集", isOn: Binding(
                 get: { config.autoplayNext },
                 set: { onToggleAutoplay?($0); poke() }
+            ))
+            Toggle("多集合一（连续时间轴）", isOn: Binding(
+                get: { config.mergeEpisodes },
+                set: { onToggleMergeEpisodes?($0); poke() }
             ))
             Picker("环境光强度", selection: Binding(
                 get: { config.ambientLevel },

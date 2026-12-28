@@ -293,6 +293,11 @@ public struct PlayerView: View {
     public var onSelectFit: ((Int) -> Void)? = nil
     public var onRotate: ((Int) -> Void)? = nil
     public var onScreenshot: (() -> Void)? = nil
+    public var mergedEnabled: Bool = false
+    public var mergedTotalDuration: Double = 0
+    public var mergedCurrentTime: Double = 0
+    public var mergedEpisodeCount: Int = 0
+    public var onSeekMerged: ((Double) -> Void)? = nil
     @State private var scrubValue: Double? = nil
 
     public init(engine: PlaybackEngine,
@@ -318,7 +323,12 @@ public struct PlayerView: View {
                 videoRotation: Int = 0,
                 onSelectFit: ((Int) -> Void)? = nil,
                 onRotate: ((Int) -> Void)? = nil,
-                onScreenshot: (() -> Void)? = nil) {
+                onScreenshot: (() -> Void)? = nil,
+                mergedEnabled: Bool = false,
+                mergedTotalDuration: Double = 0,
+                mergedCurrentTime: Double = 0,
+                mergedEpisodeCount: Int = 0,
+                onSeekMerged: ((Double) -> Void)? = nil) {
         self.engine = engine
         self.title = title
         self.coverURL = coverURL
@@ -343,6 +353,11 @@ public struct PlayerView: View {
         self.onSelectFit = onSelectFit
         self.onRotate = onRotate
         self.onScreenshot = onScreenshot
+        self.mergedEnabled = mergedEnabled
+        self.mergedTotalDuration = mergedTotalDuration
+        self.mergedCurrentTime = mergedCurrentTime
+        self.mergedEpisodeCount = mergedEpisodeCount
+        self.onSeekMerged = onSeekMerged
     }
 
     private var fitLabel: String {
@@ -501,23 +516,45 @@ public struct PlayerView: View {
         }
     }
 
+    private var timelineCurrent: Double {
+        mergedEnabled ? mergedCurrentTime : engine.currentTime
+    }
+
+    private var timelineDuration: Double {
+        mergedEnabled && mergedTotalDuration > 0 ? mergedTotalDuration : engine.duration
+    }
+
     private var controls: some View {
         VStack(spacing: 8) {
             HStack(spacing: 12) {
-                Text(Self.formatTime(scrubValue ?? engine.currentTime))
+                Text(Self.formatTime(scrubValue ?? timelineCurrent))
                     .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
                 Slider(value: Binding(
-                    get: { scrubValue ?? engine.currentTime },
+                    get: { scrubValue ?? timelineCurrent },
                     set: { scrubValue = $0 }
-                ), in: 0...max(1, engine.duration), onEditingChanged: { editing in
+                ), in: 0...max(1, timelineDuration), onEditingChanged: { editing in
                     if !editing {
-                        if let value = scrubValue { engine.seek(to: value) }
+                        if let value = scrubValue {
+                            if mergedEnabled, let onSeekMerged {
+                                onSeekMerged(value)
+                            } else {
+                                engine.seek(to: value)
+                            }
+                        }
                         scrubValue = nil
                     }
                 })
                 .tint(.white)
-                Text(Self.formatTime(engine.duration))
+                Text(Self.formatTime(timelineDuration))
                     .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
+                if mergedEnabled && mergedEpisodeCount > 0 {
+                    Text("合集 \(mergedEpisodeCount) 集")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.white.opacity(0.16), in: Capsule())
+                        .help("连续时间轴：拖动进度条可跨集跳转")
+                }
             }
 
             HStack(spacing: 16) {

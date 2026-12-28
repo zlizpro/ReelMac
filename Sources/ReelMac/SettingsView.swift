@@ -183,6 +183,13 @@ public struct SettingsView: View {
                 )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
             }
             divider()
+            row("多集合一", subtitle: "本季合并为连续时间轴，进度条跨集拖动") {
+                Toggle("", isOn: Binding(
+                    get: { state.prefs.mergeEpisodes },
+                    set: { v in state.setMergeEpisodes(v) }
+                )).labelsHidden().toggleStyle(.switch).tint(Color.rmAccent)
+            }
+            divider()
             row("换集保持倍速") {
                 Toggle("", isOn: Binding(
                     get: { state.prefs.speedLocked },

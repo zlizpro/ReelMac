@@ -131,6 +131,7 @@ public struct AppPreferences: Codable, Sendable {
     public var videoFitMode: Int = 0               // 0 适应窗口 / 1 铺满裁切 / 2 虚化氛围
     public var videoRotation: Int = 0              // 0/1/2/3 = 0°/90°/180°/270°
     public var sourcePolicyURL: String = ""         // 远程签名片源策略地址（空则只用内置/本地策略）
+    public var mergeEpisodes: Bool = false          // 多集合一：本季连续时间轴连播
 
     enum CodingKeys: String, CodingKey {
         case quality, autoplayNext, themeMode, homePreview, ambientLevel
@@ -141,6 +142,7 @@ public struct AppPreferences: Codable, Sendable {
         case sleepTimerMinutes, usageConsent, gaplessPlayback, autoRestartOnCoreUpdate
         case skipBySeries, videoFitMode, videoRotation
         case sourcePolicyURL
+        case mergeEpisodes
     }
 
     public init() {}
@@ -176,6 +178,7 @@ public struct AppPreferences: Codable, Sendable {
         videoFitMode = (try? c.decodeIfPresent(Int.self, forKey: .videoFitMode)) ?? 0
         videoRotation = (try? c.decodeIfPresent(Int.self, forKey: .videoRotation)) ?? 0
         sourcePolicyURL = (try? c.decodeIfPresent(String.self, forKey: .sourcePolicyURL)) ?? ""
+        mergeEpisodes = (try? c.decodeIfPresent(Bool.self, forKey: .mergeEpisodes)) ?? false
     }
 }
 

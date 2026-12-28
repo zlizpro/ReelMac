@@ -29,6 +29,7 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteClearHistory() -> Int
     func remoteDialogState() -> [String: Any]?
     func remoteDialogAction(dialogId: String, action: String) -> [String: Any]
+    func remoteReservation(id: String, add: Bool) -> [String: Any]
 }
 
 public extension RemoteControlDelegate {
@@ -47,6 +48,9 @@ public extension RemoteControlDelegate {
     func remoteDialogState() -> [String: Any]? { nil }
     func remoteDialogAction(dialogId: String, action: String) -> [String: Any] {
         ["ok": false, "error": "当前没有可操作的弹窗"]
+    }
+    func remoteReservation(id: String, add: Bool) -> [String: Any] {
+        ["ok": false, "error": "预约功能不可用"]
     }
 }
 

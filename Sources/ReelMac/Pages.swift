@@ -1931,12 +1931,27 @@ public struct PlayerContainerView: View {
         openWindow(id: "player")
     }
 
+    private var playerTitle: String {
+        let name = state.playbackDetail?.title ?? state.detail?.title ?? ""
+        let ep = state.currentEpisodeLabel
+        if state.prefs.mergeEpisodes, let plan = state.mergedPlan, plan.totalDuration > 0 {
+            return "\(name) · 合集 \(plan.episodeNumbers.count) 集 · 第 \(ep) 集"
+        }
+        return "\(name) · 第 \(ep) 集"
+    }
+
+    private var mergedUIEnabled: Bool {
+        guard state.prefs.mergeEpisodes, let plan = state.mergedPlan, plan.totalDuration > 0 else { return false }
+        let id = state.playbackDetail?.id ?? state.detail?.id ?? ""
+        return plan.seriesId == id
+    }
+
     public var body: some View {
         ZStack(alignment: .top) {
             Color.black.ignoresSafeArea()
             PlayerView(
                 engine: state.engine,
-                title: "\(state.playbackDetail?.title ?? state.detail?.title ?? "") · 第 \(state.currentEpisodeLabel)",
+                title: playerTitle,
                 coverURL: state.playbackDetail?.cover ?? state.detail?.cover,
                 danmakuItems: state.danmaku,
                 gears: state.gears,
@@ -1974,7 +1989,12 @@ public struct PlayerContainerView: View {
                     state.updatePrefs { $0.videoRotation = v }
                     state.syncMenuConfig()
                 },
-                onScreenshot: { state.captureScreenshot() }
+                onScreenshot: { state.captureScreenshot() },
+                mergedEnabled: mergedUIEnabled,
+                mergedTotalDuration: state.mergedTotalDuration,
+                mergedCurrentTime: state.mergedCurrentTime,
+                mergedEpisodeCount: state.mergedEpisodeCount,
+                onSeekMerged: { state.seekMerged(to: $0) }
             )
             .onReceive(NotificationCenter.default.publisher(for: .guoduoRequestDetachPlayer)) { _ in
                 if !inIndependentWindow { detachPlayer() }
@@ -2022,6 +2042,7 @@ public struct PlayerContainerView: View {
                     state.updatePrefs { $0.videoRotation = v }
                     state.syncMenuConfig()
                 }
+                .onToggleMergeEpisodes { on in state.setMergeEpisodes(on) }
                 .padding(.top, 46)
 
             VStack(spacing: 8) {

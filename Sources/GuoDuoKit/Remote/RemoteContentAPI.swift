@@ -155,6 +155,11 @@ public enum RemoteContentAPI {
             case "/api/reservations":
                 return (200, bridge.remoteReservations())
 
+            case "/api/reservation" where method == "POST":
+                guard let id = validID(body["id"] as? String) else { throw remoteError("剧集编号无效") }
+                let add = body["add"] as? Bool ?? false
+                return (200, bridge.remoteReservation(id: id, add: add))
+
             case "/api/history/clear" where method == "POST":
                 return (200, ["operation": bridge.remoteClearHistory()])
 
