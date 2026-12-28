@@ -229,6 +229,9 @@ fileprivate enum CoreLoader {
             "dataDir": dataDir,
             "hostKind": "macos",
             "appVersion": version,
+            // 系统代理/TUN 的 fake-ip DNS 可能把红果取流设备注册域名解析成 0.0.0.0；
+            // 强制走核心 FastDNS（并发公共 DNS 汇总 + 多 IP 优选）避免红果源取流失败。
+            "options": ["fastDns": "on"],
         ]
         let configJSON = try jsonString(config)
         guard let ptr = configJSON.withCString({ lib.fnInit($0) }) else {
