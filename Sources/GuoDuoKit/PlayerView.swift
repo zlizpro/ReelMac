@@ -298,6 +298,7 @@ public struct PlayerView: View {
     public var mergedCurrentTime: Double = 0
     public var mergedEpisodeCount: Int = 0
     public var onSeekMerged: ((Double) -> Void)? = nil
+    public var compactControls: Bool = false
     @State private var scrubValue: Double? = nil
 
     public init(engine: PlaybackEngine,
@@ -328,7 +329,8 @@ public struct PlayerView: View {
                 mergedTotalDuration: Double = 0,
                 mergedCurrentTime: Double = 0,
                 mergedEpisodeCount: Int = 0,
-                onSeekMerged: ((Double) -> Void)? = nil) {
+                onSeekMerged: ((Double) -> Void)? = nil,
+                compactControls: Bool = false) {
         self.engine = engine
         self.title = title
         self.coverURL = coverURL
@@ -358,6 +360,20 @@ public struct PlayerView: View {
         self.mergedCurrentTime = mergedCurrentTime
         self.mergedEpisodeCount = mergedEpisodeCount
         self.onSeekMerged = onSeekMerged
+        self.compactControls = compactControls
+    }
+
+    private func compactControlIcon(_ systemName: String, _ help: String,
+                                    action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 27, height: 24)
+        }
+        .buttonStyle(.plain)
+        .background(.ultraThinMaterial, in: Capsule())
+        .help(help)
     }
 
     private var fitLabel: String {
@@ -417,76 +433,109 @@ public struct PlayerView: View {
 
             VStack {
                 if let onRevealMenu {
-                    HStack(spacing: 8) {
-                        Spacer()
-                        Button {
-                            NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
-                        } label: {
-                            Label("画中画", systemImage: "pip")
+            if compactControls {
+                HStack(spacing: 6) {
+                    Spacer()
+                    if let onAttach {
+                        Button(action: onAttach) {
+                            Label("收回", systemImage: "rectangle.compress.vertical")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 9).padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .help("收回主窗口播放")
+                    }
+                    compactControlIcon("pip", "系统画中画 (I)") {
+                        NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
+                    }
+                    if let onScreenshot {
+                        compactControlIcon("camera", "保存当前画面截图", action: onScreenshot)
+                    }
+                    if let onToggleAlwaysOnTop {
+                        compactControlIcon(isAlwaysOnTop ? "pin.fill" : "pin",
+                                           isAlwaysOnTop ? "取消置顶" : "置顶",
+                                           action: onToggleAlwaysOnTop)
+                    }
+                    if let onShowDiagnostics {
+                        compactControlIcon("stethoscope", "诊断", action: onShowDiagnostics)
+                    }
+                    compactControlIcon("slider.horizontal.3", "菜单", action: onRevealMenu)
+                }
+                .padding(.trailing, 8)
+            } else {
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button {
+                        NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
+                    } label: {
+                        Label("画中画", systemImage: "pip")
+                            .font(.subheadline).foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .help("系统画中画 (I)")
+                    if let onScreenshot {
+                        Button(action: onScreenshot) {
+                            Label("截图", systemImage: "camera")
                                 .font(.subheadline).foregroundStyle(.white)
                         }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.ultraThinMaterial, in: Capsule())
-                        .help("系统画中画 (I)")
-                        if let onScreenshot {
-                            Button(action: onScreenshot) {
-                                Label("截图", systemImage: "camera")
-                                    .font(.subheadline).foregroundStyle(.white)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .help("保存当前画面截图")
+                        .help("保存当前画面截图")
+                    }
+                    if let onAttach {
+                        Button(action: onAttach) {
+                            Label("收回", systemImage: "rectangle.compress.vertical")
+                                .font(.subheadline).foregroundStyle(.white)
                         }
-                        if let onAttach {
-                            Button(action: onAttach) {
-                                Label("收回", systemImage: "rectangle.compress.vertical")
-                                    .font(.subheadline).foregroundStyle(.white)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .help("收回主窗口播放")
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .help("收回主窗口播放")
+                    }
+                    if let onDetach {
+                        Button(action: onDetach) {
+                            Label("独立窗口", systemImage: "rectangle.on.rectangle")
+                                .font(.subheadline).foregroundStyle(.white)
                         }
-                        if let onDetach {
-                            Button(action: onDetach) {
-                                Label("独立窗口", systemImage: "rectangle.on.rectangle")
-                                    .font(.subheadline).foregroundStyle(.white)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .help("弹出独立播放器窗口 (P)")
-                        }
-                        if let onToggleAlwaysOnTop {
-                            Button(action: onToggleAlwaysOnTop) {
-                                Label(isAlwaysOnTop ? "已置顶" : "置顶",
-                                      systemImage: isAlwaysOnTop ? "pin.fill" : "pin")
-                                    .font(.subheadline).foregroundStyle(.white)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                        }
-                        if let onShowDiagnostics {
-                            Button(action: onShowDiagnostics) {
-                                Label("诊断", systemImage: "stethoscope")
-                                    .font(.subheadline).foregroundStyle(.white)
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                        }
-                        Button(action: onRevealMenu) {
-                            Label("菜单", systemImage: "slider.horizontal.3")
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .help("弹出独立播放器窗口 (P)")
+                    }
+                    if let onToggleAlwaysOnTop {
+                        Button(action: onToggleAlwaysOnTop) {
+                            Label(isAlwaysOnTop ? "已置顶" : "置顶",
+                                  systemImage: isAlwaysOnTop ? "pin.fill" : "pin")
                                 .font(.subheadline).foregroundStyle(.white)
                         }
                         .buttonStyle(.plain)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.ultraThinMaterial, in: Capsule())
                     }
-                    .padding(.trailing, 20)
+                    if let onShowDiagnostics {
+                        Button(action: onShowDiagnostics) {
+                            Label("诊断", systemImage: "stethoscope")
+                                .font(.subheadline).foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    Button(action: onRevealMenu) {
+                        Label("菜单", systemImage: "slider.horizontal.3")
+                            .font(.subheadline).foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                }
+                .padding(.trailing, 20)
+            }
                 }
                 if let title, let onBack {
                     HStack {

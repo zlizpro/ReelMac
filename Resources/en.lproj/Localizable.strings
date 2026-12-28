@@ -454,3 +454,7 @@
 "选择此目录" = "Choose This Folder";
 "选择短剧下载的保存目录" = "Choose a folder for downloaded dramas";
 "下载目录已保存：%@" = "Download folder saved: %@";
+"正在播放" = "Now Playing";
+"显示独立播放器" = "Show floating player";
+"回到播放页" = "Return to player";
+"继续播放" = "Resume";

@@ -2001,7 +2001,8 @@ public struct PlayerContainerView: View {
                 mergedTotalDuration: state.mergedTotalDuration,
                 mergedCurrentTime: state.mergedCurrentTime,
                 mergedEpisodeCount: state.mergedEpisodeCount,
-                onSeekMerged: { state.seekMerged(to: $0) }
+                onSeekMerged: { state.seekMerged(to: $0) },
+                compactControls: state.autoDetachedCompact
             )
             .onReceive(NotificationCenter.default.publisher(for: .guoduoRequestDetachPlayer)) { _ in
                 if !inIndependentWindow { detachPlayer() }

@@ -1371,9 +1371,25 @@ public final class AppState: ObservableObject {
     public func attachPlayer() {
         guard isPlayerDetached else { return }
         let id = playbackDetail?.id ?? detail?.id ?? engine.meta.seriesId
+        let wasAutoDetached = autoDetachedCompact
         isPlayerDetached = false
         autoDetachedCompact = false
-        if !id.isEmpty { path = [.detail(id), .player(id)] }
+        if !id.isEmpty {
+            // 自动独立播放后收回：只压入播放页，返回时回到切换前的栏目，不丢浏览位置。
+            path = wasAutoDetached ? [.player(id)] : [.detail(id), .player(id)]
+        }
+    }
+
+    /// 侧边栏「正在播放」入口：已独立播放则聚焦独立窗，否则回主窗口播放页。
+    public func openNowPlaying() {
+        if isPlayerDetached {
+            focusPlayerWindow()
+            return
+        }
+        guard path.last?.isPlayer != true else { return }
+        let id = playbackDetail?.id ?? detail?.id ?? engine.meta.seriesId
+        guard !id.isEmpty else { return }
+        path = [.player(id)]
     }
 
     /// 把独立播放器窗口提到前台。

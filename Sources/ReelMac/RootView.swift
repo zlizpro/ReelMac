@@ -159,6 +159,7 @@ public struct RootView: View {
             }
             .scrollIndicators(.hidden)
 
+            NowPlayingSidebarCard(state: state, engine: state.engine, collapsed: sidebarCollapsed)
             accountArea
         }
         .frame(width: sidebarCollapsed ? 68 : 214)
@@ -533,6 +534,131 @@ private struct TopSearchField: View {
         .onAppear { text = initialText }
         .onChange(of: initialText) { newValue in
             if newValue != text { text = newValue }
+        }
+    }
+}
+
+// MARK: - 侧边栏「正在播放」入口
+
+private struct NowPlayingSidebarCard: View {
+    @ObservedObject var state: AppState
+    @ObservedObject var engine: PlaybackEngine
+    let collapsed: Bool
+
+    private var isLive: Bool {
+        guard !engine.meta.seriesId.isEmpty else { return false }
+        switch engine.state {
+        case .loading, .playing, .paused, .buffering: return true
+        default: return false
+        }
+    }
+
+    private var statusText: String {
+        switch engine.state {
+        case .playing: return L10n.t("播放中")
+        case .paused: return L10n.t("已暂停")
+        case .loading: return L10n.t("加载中")
+        case .buffering: return L10n.t("缓冲中")
+        default: return ""
+        }
+    }
+
+    private var title: String {
+        let t = state.playbackDetail?.title ?? engine.meta.title
+        return t.isEmpty ? L10n.t("正在播放") : t
+    }
+
+    private var cover: String {
+        state.playbackDetail?.cover ?? engine.meta.cover
+    }
+
+    private var isDetached: Bool { state.isPlayerDetached }
+
+    var body: some View {
+        if isLive {
+            if collapsed {
+                Button { state.openNowPlaying() } label: {
+                    RMCover(urlString: cover, title: title, cornerRadius: 6)
+                        .frame(width: 40, height: 54)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: engine.state == .playing ? "waveform" : "pause.fill")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(3)
+                                .background(Color.black.opacity(0.6), in: Circle())
+                                .padding(3)
+                        }
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+                .help(L10n.t("正在播放"))
+            } else {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 5) {
+                        Circle().fill(Color.rmAccent).frame(width: 6, height: 6)
+                        Text(L10n.t("正在播放"))
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.rmSecondary)
+                        Spacer(minLength: 0)
+                        Text(statusText)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(Color.rmAccent)
+                    }
+                    HStack(spacing: 6) {
+                        Button { state.openNowPlaying() } label: {
+                            HStack(spacing: 8) {
+                                RMCover(urlString: cover, title: title, cornerRadius: 5)
+                                    .frame(width: 36, height: 48)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(title)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Color.rmText)
+                                        .lineLimit(1)
+                                    let epNo = engine.meta.episodeNo > 0 ? engine.meta.episodeNo : engine.meta.episodeIndex + 1
+                                    Text(L10n.format("第 %d 集", max(1, epNo)))
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(Color.rmSecondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(isDetached ? L10n.t("显示独立播放器") : L10n.t("回到播放页"))
+
+                        VStack(spacing: 4) {
+                            Button { engine.togglePlayPause() } label: {
+                                Image(systemName: engine.state == .playing ? "pause.fill" : "play.fill")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(Color.rmText)
+                                    .frame(width: 24, height: 21)
+                                    .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 5))
+                            }
+                            .buttonStyle(.plain)
+                            .help(engine.state == .playing ? L10n.t("暂停") : L10n.t("继续播放"))
+                            if isDetached {
+                                Button { state.attachPlayer() } label: {
+                                    Image(systemName: "rectangle.compress.vertical")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(Color.rmAccent)
+                                        .frame(width: 24, height: 21)
+                                        .background(Color.rmAccentSoft, in: RoundedRectangle(cornerRadius: 5))
+                                }
+                                .buttonStyle(.plain)
+                                .help(L10n.t("收回主窗口播放"))
+                            }
+                        }
+                    }
+                }
+                .padding(9)
+                .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .stroke(Color.rmBorder, lineWidth: 1))
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+            }
         }
     }
 }
