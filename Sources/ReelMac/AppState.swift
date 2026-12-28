@@ -397,7 +397,14 @@ public final class AppState: ObservableObject {
         // 下载设置/任务与 Core 状态不阻塞启动首帧，后台读取后再发布。
         let startupCatalog = catalog
         Task.detached { [weak self] in
-            let ds = (try? startupCatalog.downloadSettings()) ?? DownloadSettings()
+            var ds = (try? startupCatalog.downloadSettings()) ?? DownloadSettings()
+            let trimmed = ds.downloadDir.trimmingCharacters(in: .whitespacesAndNewlines)
+            if AppPaths.isLegacyDownloadDirectory(trimmed) {
+                ds.downloadDir = AppPaths.defaultDownloadDirectory()
+                _ = try? startupCatalog.downloadSetSettings(ds)
+            } else if trimmed != ds.downloadDir {
+                ds.downloadDir = trimmed
+            }
             let tasks = (try? startupCatalog.downloadList()) ?? []
             await MainActor.run {
                 guard let self else { return }
@@ -557,7 +564,7 @@ public final class AppState: ObservableObject {
             if let sess = page.session, !sess.isEmpty { session = sess }
             rounds += 1
         }
-        // 推荐流重复/提前结束时，像绿果一样从各榜单补足到目标条数（去重），保证首页推荐不只有几条。
+        // 推荐流重复/提前结束时，从各榜单补足到目标条数（去重），保证首页推荐不只有几条。
         let fallbackBoards = ["ranklist_hot_sc", "ranklist_hot_play_sc", "ranklist_new_rank_sc",
                               "ranklist_prestige", "ranklist_hot_search_sc",
                               "ranklist_chase_update", "ranklist_must_watch", "ranklist_followed"]
@@ -1020,10 +1027,12 @@ public final class AppState: ObservableObject {
     public func mutateDownloadSettings(_ mutate: (inout DownloadSettings) -> Void) {
         var next = downloadSettings
         mutate(&next)
+        let trimmed = next.downloadDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.downloadDir = trimmed.isEmpty ? AppPaths.defaultDownloadDirectory() : trimmed
         updateDownloadSettings(next)
     }
 
-    // MARK: - Core 热更（绿果宿主式 dylib 热替换 + Ed25519 签名源）
+    // MARK: - Core 热更（宿主式 dylib 热替换 + Ed25519 签名源）
 
     private func startCoreUpdatePolling() {
         coreUpdateTimer?.invalidate()
@@ -2589,7 +2598,7 @@ extension AppState: RemoteControlDelegate {
         bridge.speedLocked = prefs.speedLocked
         bridge.danmakuEnabled = prefs.danmakuEnabled
         var s = bridge.remoteStatus()
-        // 果多协议 episode 是 1 开始的集号（Android PlaybackControl 的 ep），不是 0 开始索引。
+        // 遥控协议 episode 是 1 开始的集号（与 Android PlaybackControl 的 ep 对齐），不是 0 开始索引。
         if engine.state == .idle {
             s["episode"] = 0
         } else {
@@ -2727,7 +2736,7 @@ extension AppState: RemoteControlDelegate {
                 "id": "core-update-\(ver)",
                 "kind": "update",
                 "title": "Core 热更已就绪",
-                "message": "lvguo-core \(ver) 已下载完成，重启幕客后生效。",
+                "message": "幕客内核 \(ver) 已下载完成，重启幕客后生效。",
                 "actions": [
                     ["id": "restart", "title": "立即重启", "primary": true],
                     ["id": "later", "title": "稍后", "primary": false],

@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - 预约（lvguo-core 1.5.2 reservations.list / reservation.set）
+// MARK: - 预约（内核 1.5.2 reservations.list / reservation.set）
 
 public struct ReservationItem: Codable, Identifiable, Sendable {
     public var seriesId: String
@@ -31,7 +31,7 @@ private struct ReservationListResponse: Codable {
     var items: [ReservationItem]
 }
 
-// MARK: - 评论表情（静态 53 表情 = 果多TV 同源 HONGGUO_EMOJI 映射；可叠加 ugc.emoticons）
+// MARK: - 评论表情（静态 53 表情 = 红果官方 HONGGUO_EMOJI 映射；可叠加 ugc.emoticons）
 
 public struct CommentEmoticon: Identifiable, Hashable, Sendable {
     public let id: String       // token 名（发送时写入 [name]）
@@ -44,7 +44,7 @@ public struct CommentEmoticon: Identifiable, Hashable, Sendable {
 }
 
 public enum CommentEmoji {
-    /// 53 个官方表情（顺序与果多TV/红果官网表情编号一致）。
+    /// 53 个官方表情（顺序与红果官网表情编号一致）。
     public static let items: [CommentEmoticon] = [
         .init(id: "微笑", emoji: "🙂"), .init(id: "偷笑", emoji: "🤭"), .init(id: "笑", emoji: "😄"),
         .init(id: "什么", emoji: "❓"), .init(id: "害羞", emoji: "😊"), .init(id: "爱慕", emoji: "😍"),

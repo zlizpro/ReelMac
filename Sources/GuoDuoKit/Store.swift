@@ -200,6 +200,27 @@ public enum AppPaths {
         try? fm.createDirectory(at: newDir, withIntermediateDirectories: true)
         return newDir
     }
+
+    /// 幕客默认下载目录：~/Downloads/幕客（不再沿用上游 core 的 Lvguo/muke 默认路径）。
+    public static func defaultDownloadDirectory() -> String {
+        let fm = FileManager.default
+        let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
+        return downloads.appendingPathComponent("幕客", isDirectory: true).path
+    }
+
+    /// 旧版/上游默认目录，首次加载下载设置时迁移到幕客目录。
+    public static func isLegacyDownloadDirectory(_ path: String) -> Bool {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return true }
+        let fm = FileManager.default
+        let downloads = fm.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? fm.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
+        let legacy = ["Lvguo", "lvguo", "muke", "Muke", "GuoDuo", "guoduo"].map {
+            downloads.appendingPathComponent($0, isDirectory: true).path
+        }
+        return legacy.contains(trimmed)
+    }
 }
 
 public final class LocalStore {
@@ -230,7 +251,7 @@ public final class LocalStore {
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         fileURL = base.appendingPathComponent("app-state.json")
         backupURL = base.appendingPathComponent("app-state.json.bak")
-        // 旧版本幕客快照曾与 lvguo-core 的加密 library.json 重名；保留只读探测用于迁移，
+        // 旧版本幕客快照曾与内核加密库的 library.json 重名；保留只读探测用于迁移，
         // 但不再写入 library.json（那是核心的加密数据文件）。
         legacyFileURL = base.appendingPathComponent("library.json")
         legacyBackupURL = base.appendingPathComponent("library.json.bak")

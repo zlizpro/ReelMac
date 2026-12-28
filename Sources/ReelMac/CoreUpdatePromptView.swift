@@ -27,7 +27,7 @@ public struct CoreUpdatePromptView: View {
                         Text("Core 热更已就绪")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Color.rmText)
-                        Text("lvguo-core v\(version) 已下载完成，重启幕客后生效")
+                        Text("幕客内核 v\(version) 已下载完成，重启幕客后生效")
                             .font(.system(size: 12))
                             .foregroundStyle(Color.rmSecondary)
                     }

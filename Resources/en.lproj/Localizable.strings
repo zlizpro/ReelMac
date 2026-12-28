@@ -450,3 +450,7 @@
 "移除账号" = "Remove Account";
 "移除失败：%@" = "Remove failed: %@";
 "当前有 %d 条未同步变更，退出后将丢失。其他已保存账号不受影响。" = "%d pending changes will be lost after signing out. Other saved accounts are not affected.";
+"选择…" = "Choose…";
+"选择此目录" = "Choose This Folder";
+"选择短剧下载的保存目录" = "Choose a folder for downloaded dramas";
+"下载目录已保存：%@" = "Download folder saved: %@";

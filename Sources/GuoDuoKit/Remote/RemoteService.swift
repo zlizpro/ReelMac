@@ -207,7 +207,7 @@ public final class RemoteService {
             }
             return (404, "text/plain", Data("emoji unavailable".utf8), nil)
         }
-        if path == "/app-icon.png" || path == "/guoduo-icon.png" || path == "/brand-logo-v2.webp" {
+        if path == "/app-icon.png" || path == "/reelmac-icon.png" || path == "/guoduo-icon.png" || path == "/brand-logo-v2.webp" {
             if let data = try? Data(contentsOf: Self.iconURL()) {
                 return (200, "image/png", data, nil)
             }
@@ -292,7 +292,7 @@ public final class RemoteService {
         case "/api/remote/key" where req.method == "POST":
             let key = req.body["key"] as? String ?? ""
             let phase = req.body["phase"] as? String ?? "tap"
-            // 果多协议：App 不在前台（或无可见窗口）时，第一下按键只把 App 叫到前台并返回 opened:true。
+            // 兼容遥控协议：App 不在前台（或无可见窗口）时，第一下按键只把 App 叫到前台并返回 opened:true。
             let noVisible = NSApp.windows.allSatisfy { !$0.isVisible }
             if !NSApp.isActive || NSApp.isHidden || noVisible {
                 NSApp.unhide(nil)

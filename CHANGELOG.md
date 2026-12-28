@@ -1,5 +1,11 @@
 # 更新日志
 
+## 未发布
+
+- 下载保存目录：设置 → 下载新增「选择…」按钮，使用系统文件夹选择器（NSOpenPanel）挑选保存目录并立即持久化；默认目录改为 `~/Downloads/幕客`，启动时自动把旧的 `Lvguo/lvguo/muke/GuoDuo` 默认路径迁移到幕客目录；保存空路径回落到默认目录
+- 品牌清理：设置/更新提示里的 `lvguo-core` 统一改为「幕客内核」；手机遥控页图标路径改为 `/reelmac-icon.png`（服务端保留旧 `/guoduo-icon.png` 别名）、诊断文件改为 `reelmac-diagnostics-*.json`、Cookie 改为 `reelmac_remote`（兼容旧 `lvguo_remote`）、localStorage 改 `reelmac.*` 并兼容旧键；README 注明内核上游归属；源码残留注释清理
+- 未改动：`liblvguo_core.dylib`/`GuoDuoKit`/`GuoDuoCore` 等内部模块名与 GPL 归属说明、旧数据迁移路径 `GuoDuoMac`、遥控协议兼容标识 `_guoduo._tcp`/`guoduo-tv`、内容源名称 红果/西饭/河马
+
 ## 0.3.1 (build 4) — 2026-12-28
 
 布局修复版：统一网格海报卡片画幅与文字行高，修复搜索/榜单/分类等页面卡片参差不齐。

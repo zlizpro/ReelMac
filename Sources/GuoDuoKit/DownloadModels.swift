@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - 离线下载（lvguo-core download.*）
+// MARK: - 离线下载（内核 download.*）
 
 public struct DownloadTaskItem: Codable, Identifiable, Sendable, Equatable {
     public var id: String

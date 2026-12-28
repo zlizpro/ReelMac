@@ -10,7 +10,8 @@ import Foundation
 ///   避免未签名开发版访问系统钥匙串时弹出登录密码框；重启 app 后 tvId / 授权仍有效。
 public final class RemoteAuth {
     public static let shared = RemoteAuth()
-    public static let cookieName = "lvguo_remote"
+    public static let cookieName = "reelmac_remote"
+    private static let legacyCookieNames = ["lvguo_remote"]
 
     private static let maxAgeSeconds = 400 * 24 * 3600
 
@@ -122,8 +123,16 @@ public final class RemoteAuth {
         return "\(id).\(sign(id))"
     }
 
+    private static func tokenFromCookie(_ cookieHeader: String?) -> String? {
+        if let token = cookieValue(cookieHeader, name: cookieName) { return token }
+        for legacy in legacyCookieNames {
+            if let token = cookieValue(cookieHeader, name: legacy) { return token }
+        }
+        return nil
+    }
+
     public func authorized(cookieHeader: String?) -> Bool {
-        guard let token = Self.cookieValue(cookieHeader, name: Self.cookieName) else { return false }
+        guard let token = Self.tokenFromCookie(cookieHeader) else { return false }
         return verifyToken(token)
     }
 
@@ -138,7 +147,7 @@ public final class RemoteAuth {
     }
 
     public func renewCookie(_ cookieHeader: String?) -> String? {
-        guard let token = Self.cookieValue(cookieHeader, name: Self.cookieName) else { return nil }
+        guard let token = Self.tokenFromCookie(cookieHeader) else { return nil }
         return verifyToken(token) ? Self.setCookie(token) : nil
     }
 

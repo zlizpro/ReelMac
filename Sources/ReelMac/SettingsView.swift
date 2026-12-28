@@ -103,6 +103,34 @@ public struct SettingsView: View {
             sourcePolicyURLDraft = state.prefs.sourcePolicyURL
             state.refreshCoreUpdateStatus()
         }
+        .onChange(of: state.downloadSettings.downloadDir) { newDir in
+            if !newDir.isEmpty { downloadDirDraft = newDir }
+        }
+    }
+
+    private func chooseDownloadDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = L10n.t("选择此目录")
+        panel.message = L10n.t("选择短剧下载的保存目录")
+        let current = state.downloadSettings.downloadDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = URL(fileURLWithPath: AppPaths.defaultDownloadDirectory(), isDirectory: true)
+        let currentURL = URL(fileURLWithPath: current, isDirectory: true)
+        if !current.isEmpty, FileManager.default.fileExists(atPath: currentURL.path) {
+            panel.directoryURL = currentURL
+        } else {
+            let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                ?? fallback.deletingLastPathComponent()
+            panel.directoryURL = FileManager.default.fileExists(atPath: downloads.path) ? downloads : fallback.deletingLastPathComponent()
+        }
+        guard panel.runModal() == .OK, let picked = panel.url else { return }
+        let path = picked.path
+        downloadDirDraft = path
+        state.mutateDownloadSettings { $0.downloadDir = path }
+        state.showNotice(L10n.format("下载目录已保存：%@", path), seconds: 2.5)
     }
 
     // MARK: cards
@@ -455,7 +483,7 @@ public struct SettingsView: View {
             }
             divider()
             row("Core 更新",
-                subtitle: "lvguo-core v\(state.catalog.coreVersion) · \(state.catalog.coreIsHotLoaded ? "热更库" : "内置基线")") {
+                subtitle: "幕客内核 v\(state.catalog.coreVersion) · \(state.catalog.coreIsHotLoaded ? "热更库" : "内置基线")") {
                 HStack(spacing: 6) {
                     Button(state.coreUpdateBusy ? "检查中…" : "检查更新") { state.checkCoreUpdate() }
                         .buttonStyle(RMGhostButtonStyle())
@@ -499,10 +527,19 @@ public struct SettingsView: View {
                     TextField("保存目录", text: $downloadDirDraft)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(size: 10))
-                        .frame(width: 150)
+                        .frame(width: 175)
+                        .help(state.downloadSettings.downloadDir)
+                    Button(L10n.t("选择…")) {
+                        chooseDownloadDirectory()
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                    .help("选择下载保存目录")
                     Button("保存") {
-                        state.mutateDownloadSettings { $0.downloadDir = downloadDirDraft }
-                        state.showNotice("下载目录已保存")
+                        let path = downloadDirDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let finalPath = path.isEmpty ? AppPaths.defaultDownloadDirectory() : path
+                        downloadDirDraft = finalPath
+                        state.mutateDownloadSettings { $0.downloadDir = finalPath }
+                        state.showNotice(L10n.format("下载目录已保存：%@", finalPath), seconds: 2.5)
                     }
                     .buttonStyle(RMGhostButtonStyle())
                     Button("打开") {

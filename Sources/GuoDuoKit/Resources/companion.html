@@ -9,12 +9,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>幕客 · 手机遥控</title>
-<link rel="icon" type="image/png" href="/guoduo-icon.png">
-<link rel="apple-touch-icon" href="/guoduo-icon.png">
+<link rel="icon" type="image/png" href="/reelmac-icon.png">
+<link rel="apple-touch-icon" href="/reelmac-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <script>
 /* 首帧前决定主题，避免闪烁。mode: light | dark | system（默认深色，和电视一致）。 */
-(function(){var m='dark';try{m=localStorage.getItem('guoduo.theme')||'dark'}catch(e){}
+(function(){var m='dark';try{m=(localStorage.getItem('reelmac.theme')||localStorage.getItem('guoduo.theme')||'dark')}catch(e){}
 if(m!=='light'&&m!=='system')m='dark';
 var dark=m==='dark'||(m==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);
 document.documentElement.setAttribute('data-theme',dark?'dark':'light');})();
@@ -1046,7 +1046,7 @@ body.has-mini .dock::before{display:none}
 'use strict';
 /* ==========================================================================
    幕客 · 手机遥控（电视端内置，局域网直连）
-   接口契约见 src/ink/pengfei/lvguo/remote/LocalService.java
+   接口契约：兼容果多 TV 遥控协议（/api/remote/*）
    ========================================================================== */
 const NS='http://www.w3.org/2000/svg';
 const BOARD={rec:'ranklist_hot_sc',hot:'ranklist_hot_play_sc',fresh:'ranklist_new_rank_sc'};
@@ -1079,8 +1079,8 @@ const metaText=s=>s.heat||epText(s);
 
 /* ---------------------------------------------------------------- Theme */
 const Theme={
-  get mode(){try{const m=localStorage.getItem('guoduo.theme');return m==='light'||m==='system'?m:'dark'}catch(_){return 'dark'}},
-  set(mode){try{localStorage.setItem('guoduo.theme',mode)}catch(_){}this.apply()},
+  get mode(){try{const m=(localStorage.getItem('reelmac.theme')||localStorage.getItem('guoduo.theme'));return m==='light'||m==='system'?m:'dark'}catch(_){return 'dark'}},
+  set(mode){try{localStorage.setItem('reelmac.theme',mode);localStorage.removeItem('guoduo.theme')}catch(_){}this.apply()},
   apply(){
     const m=this.mode,dark=m==='dark'||(m==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.setAttribute('data-theme',dark?'dark':'light');
@@ -1421,7 +1421,7 @@ function HomePage(){
   }});
   const recSec=h('section',{class:'section'},h('div',{class:'section-head'},h('h2',{text:'为你推荐'})),feed.el);
   const el=h('section',{class:'page home'},
-    navbar({left:[h('div',{class:'brand'},h('img',{src:'/guoduo-icon.png',alt:''}),h('b',{},'幕客'))],right:[searchBtn()]}),
+    navbar({left:[h('div',{class:'brand'},h('img',{src:'/reelmac-icon.png',alt:''}),h('b',{},'幕客'))],right:[searchBtn()]}),
     heroWrap,contSec,hotSec,newSec,recSec);
   function renderHero(items){
     hero.replaceChildren(...items.map(s=>{
@@ -1526,9 +1526,9 @@ function SearchPage(route){
   let q='';
   const feed=pagedGrid({fetch:(st,signal)=>api('/api/search?q='+encodeURIComponent(q)+'&page='+(st.offset||1),null,signal),empty:'没有找到相关短剧，换个关键词试试'});
   const el=h('section',{class:'page'},h('header',{class:'navbar'},h('div',{class:'search-bar'},form),h('button',{class:'text-btn',text:'取消',onclick:()=>history.back()})),tvTip,suggest,recent,hot,results);
-  const KEY='guoduo.recentSearch';
-  const getRecent=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]').filter(x=>typeof x==='string').slice(0,12)}catch(_){return []}};
-  function renderRecent(){const r=getRecent();recent.hidden=!!q||!r.length;recent.replaceChildren(h('div',{class:'recent-head'},h('h3',{text:'最近搜索'}),h('button',{text:'清除',onclick:()=>{try{localStorage.removeItem(KEY)}catch(_){}renderRecent()}})),h('div',{class:'chips'},r.map(t=>h('button',{class:'chip',text:t,onclick:()=>{input.value=t;run(t)}}))))}
+  const KEY='reelmac.recentSearch';const OLD_KEY='guoduo.recentSearch';
+  const getRecent=()=>{try{return JSON.parse(localStorage.getItem(KEY)||localStorage.getItem(OLD_KEY)||'[]').filter(x=>typeof x==='string').slice(0,12)}catch(_){return []}};
+  function renderRecent(){const r=getRecent();recent.hidden=!!q||!r.length;recent.replaceChildren(h('div',{class:'recent-head'},h('h3',{text:'最近搜索'}),h('button',{text:'清除',onclick:()=>{try{localStorage.removeItem(KEY);localStorage.removeItem(OLD_KEY)}catch(_){}renderRecent()}})),h('div',{class:'chips'},r.map(t=>h('button',{class:'chip',text:t,onclick:()=>{input.value=t;run(t)}}))))}
   function run(v){
     toTv((v||'').trim(),true);
     v=v.trim().slice(0,100);if(!v){toast('请输入剧名');return}q=v;input.blur();
@@ -1729,7 +1729,7 @@ function RemotePage(){
     padView.hidden=mode!=='pad';paintAll();
   }
   const el=h('section',{class:'page remote'},h('div',{class:'remote-bg'},bgImg),h('div',{class:'remote-content'},
-    navbar({left:[h('div',{class:'brand'},h('img',{src:'/guoduo-icon.png',alt:''}),h('b',{},'幕客'))],right:[]}),
+    navbar({left:[h('div',{class:'brand'},h('img',{src:'/reelmac-icon.png',alt:''}),h('b',{},'幕客'))],right:[]}),
     segBox,padView,nowView,empty));
   let dragging=false,lastId='',lastFav=null;
   range.addEventListener('input',()=>{dragging=true;tNow.textContent=fmt(Number(range.value)*(S.tv.duration||0)/1000);range.style.setProperty('--p',range.value/10+'%')});
@@ -1951,7 +1951,7 @@ function SettingsPage(){
     const acts=[...(it.actions||[])];
     if(it.key==='about')acts.push({key:'repo',title:'项目仓库 · github.com/81199000/幕客'},{key:'notice',title:'使用须知'},{key:'diag',title:'播放诊断'});
     if(it.key==='phone_app'){openSheet({title:'手机版幕客',body:h('div',{class:'detail-sheet'},
-      h('div',{class:'set-hero in-sheet'},h('img',{src:'/guoduo-icon.png',alt:''}),h('div',{},h('b',{text:'免扫码遥控'}),h('small',{text:'手机版幕客即将支持'}))),
+      h('div',{class:'set-hero in-sheet'},h('img',{src:'/reelmac-icon.png',alt:''}),h('div',{},h('b',{text:'免扫码遥控'}),h('small',{text:'手机版幕客即将支持'}))),
       h('div',{class:'ds-facts'},h('div',{},h('span',{text:'发现方式'}),h('strong',{text:'同一 Wi‑Fi 自动发现'})),h('div',{},h('span',{text:'绑定'}),h('strong',{text:'一次绑定，长期有效'})),h('div',{},h('span',{text:'失效'}),h('strong',{text:'电视改遥控密码时'}))),
       h('button',{class:'ds-action',text:'在电视上显示二维码',onclick:async()=>{history.back();await new Promise(r=>setTimeout(r,380));await setTv('pair_qr',true);toast('已在电视上打开二维码')}}))});return}
     const run=async a=>{
@@ -1976,7 +1976,7 @@ function SettingsPage(){
       if(loading){box.replaceChildren(...[['播放',3],['弹幕',4],['这台电视',4],['外观',1],['数据',2],['关于',2]].map(([t,n])=>group(t,Array.from({length:n},()=>h('div',{class:'cell'},h('span',{class:'cell-icon',style:'background:var(--fill)'}),h('span',{class:'label'},h('span',{class:'sk-line',style:'display:inline-block;width:42%;height:15px;vertical-align:middle'})))))));return}
       box.replaceChildren(group('',h('div',{class:'cell'},h('span',{class:'label',text:'未连接到电视'}))));return}
     const tvName=(()=>{for(const g of data.groups)for(const it of g.items||[])if(it.key==='tv_name')return it.text;return ''})();
-    const head=h('div',{class:'set-hero'},h('img',{src:'/guoduo-icon.png',alt:''}),
+    const head=h('div',{class:'set-hero'},h('img',{src:'/reelmac-icon.png',alt:''}),
       h('div',{},h('b',{text:'幕客'}),h('small',{text:(tvName||'电视')+' · 已连接'})),
       h('button',{class:'btn btn-glass set-remote',onclick:()=>switchTab('remote')},icon('remote'),'遥控器'));
     box.replaceChildren(head,...data.groups.filter(g=>g.title!=='账号').map(g=>{
@@ -1993,7 +1993,7 @@ async function diagnostics(){
   let data;try{data=await api('/api/playback/diagnostics')}catch(e){toast(e.message);return}
   const text=JSON.stringify(data,null,2);
   const pre=h('pre',{style:'font:12px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;background:var(--fill-2);border-radius:12px;padding:12px;max-height:46dvh;overflow:auto',text});
-  const save=h('button',{class:'btn btn-primary',text:'保存诊断文件',onclick:()=>{const a=h('a',{href:URL.createObjectURL(new Blob([text],{type:'application/json'})),download:'guoduo-diagnostics-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.json'});document.body.append(a);a.click();a.remove()}});
+  const save=h('button',{class:'btn btn-primary',text:'保存诊断文件',onclick:()=>{const a=h('a',{href:URL.createObjectURL(new Blob([text],{type:'application/json'})),download:'reelmac-diagnostics-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.json'});document.body.append(a);a.click();a.remove()}});
   const copy=h('button',{class:'btn btn-fill',text:'复制',onclick:async()=>{try{await navigator.clipboard.writeText(text);toast('已复制')}catch(_){toast('当前浏览器不支持复制，请用保存')}}});
   openSheet({title:'播放诊断',body:h('div',{},h('p',{style:'font-size:13px;color:var(--t2);margin-bottom:12px',text:'画面黑屏或卡顿时，把这份诊断发给开发者能更快定位问题。'}),pre,h('div',{style:'display:grid;grid-template-columns:1fr auto;gap:10px;margin-top:14px'},save,copy))});
 }
@@ -2260,13 +2260,13 @@ function start(){
 }
 function welcome(){
   const box=h('div',{class:'welcome',role:'dialog','aria-modal':'true','aria-labelledby':'wt'},
-    h('img',{src:'/guoduo-icon.png',alt:''}),h('h1',{id:'wt',text:'欢迎使用幕客'}),h('p',{class:'lead',text:'手机选剧 · 电视播放 · 一部手机就是遥控器'}),
+    h('img',{src:'/reelmac-icon.png',alt:''}),h('h1',{id:'wt',text:'欢迎使用幕客'}),h('p',{class:'lead',text:'手机选剧 · 电视播放 · 一部手机就是遥控器'}),
     h('p',{class:'notice',text:NOTICE+'继续使用即表示你已阅读并同意上述说明。'}),
-    h('div',{class:'acts'},h('button',{class:'btn btn-primary btn-block',text:'同意并继续',onclick:()=>{try{localStorage.setItem('guoduo_usage_consent','1')}catch(_){}box.remove();Gate.enter(start)}}),
+    h('div',{class:'acts'},h('button',{class:'btn btn-primary btn-block',text:'同意并继续',onclick:()=>{try{localStorage.setItem('reelmac_usage_consent','1');localStorage.removeItem('guoduo_usage_consent')}catch(_){}box.remove();Gate.enter(start)}}),
       h('button',{class:'plain',text:'不同意',onclick:e=>{e.target.textContent='需同意后才能使用，你也可以直接关闭页面'}})));
   document.body.append(box);
 }
-let consent=false;try{consent=localStorage.getItem('guoduo_usage_consent')==='1'}catch(_){}
+let consent=false;try{consent=(localStorage.getItem('reelmac_usage_consent')==='1'||localStorage.getItem('guoduo_usage_consent')==='1')}catch(_){}
 if(consent)Gate.enter(start);else welcome();
 </script>
 
