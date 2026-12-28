@@ -24,8 +24,13 @@ struct PosterCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 7) {
                 ZStack(alignment: .bottomTrailing) {
-                    RMCover(urlString: series.cover, title: series.title, cornerRadius: 10)
+                    // 固定 3:4 画幅：不同来源封面比例不一致，不能用图片自身尺寸撑开卡片。
+                    Color.clear
                         .aspectRatio(3 / 4, contentMode: .fit)
+                        .overlay(
+                            RMCover(urlString: series.cover, title: series.title, cornerRadius: 10)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
                     if let previewPlayer = state.preview.player,
                        state.preview.activeSeriesId == series.id {
@@ -86,12 +91,13 @@ struct PosterCard: View {
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color.rmText)
                     .lineLimit(1)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.rmSecondary)
-                        .lineLimit(1)
-                }
+                    .frame(height: 17, alignment: .leading)
+                Text(subtitle.isEmpty ? " " : subtitle)
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.rmSecondary)
+                    .lineLimit(1)
+                    .frame(height: 14, alignment: .leading)
+                    .opacity(subtitle.isEmpty ? 0 : 1)
             }
             .frame(width: width, alignment: .leading)
         }
