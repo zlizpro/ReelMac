@@ -3,40 +3,23 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.0</title>
-            <pubDate>Mon, 28 Dec 2026 10:56:31 +0800</pubDate>
-            <sparkle:version>3</sparkle:version>
-            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+            <title>0.3.1</title>
+            <pubDate>Mon, 28 Dec 2026 11:17:25 +0800</pubDate>
+            <sparkle:version>4</sparkle:version>
+            <sparkle:shortVersionString>0.3.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.3.0
+            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.3.1
 
-账号管理与多账号支持版本。
+海报卡片布局修复版。
 
-### 账号与切换
-- 侧边栏显示当前红果账号真实头像与昵称（不再显示 `default`）
-- 新增「账号与切换」弹窗：当前账号卡片、绿色「当前」徽标、浅绿激活态
-- 账号卡片显示 UID、剩余天数、VIP 徽标、非当前账号上次使用时间
-- 绿色主按钮「切换其他账号（添加新号）」：进入添加新账号登录页，登录成功后自动回到账号弹窗
-- 红色「退出当前账号」：二次确认；有待同步变更时明确提示会丢失
-- 非当前账号 `⋯` 菜单：切换到此账号 / 移除已保存账号（确认后仅移除本机保存）
-- 登录失效自动提示「登录已失效」，提供「重新登录」
-- 弹窗底部显示「待同步 N 条」
+### 修复
+- 修复搜索、榜单、分类、首页等网格中的海报卡片参差不齐
+- `PosterCard` 封面统一使用固定 3:4 画幅（覆盖层 + 圆角裁切），不再被不同来源封面比例撑开
+- 标题与副标题固定行高，缺副标题的卡片不再变矮
+- 修复后同一行卡片宽度、高度、间距与角标位置全部对齐
 
-### 多账号数据隔离
-- 离线同步队列（收藏、历史删除、观看进度）按账号存储与回放
-- 切换账号前先同步当前账号队列；未清空则中止切换并提示
-- 播放进度上报绑定账号；切号时暂停播放并回到首页，避免串号
-- 切换/退出账号清理本地收藏与历史缓存
-
-### 接口与数据
-- 接入 core `accounts.list / accounts.switch / accounts.remove`
-- `me` 解析账号资料（昵称、头像、UID、VIP、观看统计）
-- 二维码/手机号登录支持 `addAccount`
-- `/api/profile` 返回真实昵称、头像、UID、剩余天数、签名、VIP、观看统计
-- English / 繁體中文文案同步补齐
-
-### 兼容
-- Universal 通用二进制（Apple Silicon + Intel）
+### 其他
+- 功能与 0.3.0 一致：账号与切换、多账号数据隔离、Universal 通用二进制、SQLite WAL、本地化、系统画中画等
 - 官方 Core 渠道 1.5.2 签名基线
 
 ### 安装说明
@@ -45,9 +28,9 @@
   ```bash
   xattr -dr com.apple.quarantine "/Applications/ReelMac.app"
   ```
-- 首次打开后后续版本通过 Sparkle 自动更新
+- 已在 0.3.0 及更早版本的用户可通过 Sparkle 自动更新
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.0/ReelMac-0.3.0.dmg" length="12797187" type="application/octet-stream" sparkle:edSignature="/beXSE1sG9aVjt8/5dqldRI3nhe1QVBIWVLPM4kxkCo/RNo/q9Zvvg2SAA0upi0qwzCyTLNBQHv+j4AVVHVmCw=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.1/ReelMac-0.3.1.dmg" length="12792102" type="application/octet-stream" sparkle:edSignature="ixIy/+1WyZGE8+v4yslB2vd6+Ljruiyo8vYceEMG8cNaGWDyraBK91nUm7e9HmQ0LkR43+/xVMKJ699cp0QqCg=="/>
         </item>
     </channel>
 </rss>
