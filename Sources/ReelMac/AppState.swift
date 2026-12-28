@@ -161,6 +161,7 @@ public final class AppState: ObservableObject {
     private var effectivePlaybackSpeed: Float { prefs.speedLocked ? prefs.playbackSpeed : 1.0 }
     private var careTimer: Timer?
     private var noticeTask: Task<Void, Never>?
+    private var errorDismissTask: Task<Void, Never>?
     private var lastCareTick = Date()
     private var sleepAccumMs: Double = 0
     private var coreUpdateTimer: Timer?
@@ -433,7 +434,7 @@ public final class AppState: ObservableObject {
             warmFirstClick()
         } catch {
             status = .failed(error.localizedDescription)
-            errorMessage = error.localizedDescription
+            setErrorMessage(error.localizedDescription)
         }
     }
 
@@ -466,9 +467,9 @@ public final class AppState: ObservableObject {
             Task { await self.prefetchHomeFeed() }
             warmFirstClick()
             Task { await self.refreshHomeBoardsIfNeeded(force: true) }
-            errorMessage = nil
+            setErrorMessage(nil)
         } catch {
-            errorMessage = error.localizedDescription
+            setErrorMessage(error.localizedDescription)
         }
     }
 
@@ -666,6 +667,25 @@ public final class AppState: ObservableObject {
         noticeTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             if !Task.isCancelled { notice = nil }
+        }
+    }
+
+    public func setErrorMessage(_ raw: String?) {
+        errorDismissTask?.cancel()
+        errorDismissTask = nil
+        guard let raw, !raw.isEmpty else {
+            if errorMessage != nil { setErrorMessage(nil) }
+            return
+        }
+        var msg = raw
+        if msg.contains("GuoDuoCore") || msg.contains("未能完成操作") {
+            msg = "播放源暂时不可用，请稍后重试或换一集"
+        }
+        errorMessage = msg
+        let shown = msg
+        errorDismissTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            if !Task.isCancelled, errorMessage == shown { setErrorMessage(nil) }
         }
     }
 
@@ -1436,7 +1456,7 @@ public final class AppState: ObservableObject {
                 path = [.detail(id)]
                 if startAt > 0 { showNotice("从上次观看位置继续") }
             } catch {
-                if token == openSeriesToken { errorMessage = error.localizedDescription }
+                if token == openSeriesToken { setErrorMessage(error.localizedDescription) }
             }
             return
         }
@@ -1474,7 +1494,7 @@ public final class AppState: ObservableObject {
             }
             if startAt > 0 { showNotice("从上次观看位置继续") }
         } catch {
-            if token == openSeriesToken { errorMessage = error.localizedDescription }
+            if token == openSeriesToken { setErrorMessage(error.localizedDescription) }
         }
     }
 
@@ -1531,7 +1551,7 @@ public final class AppState: ObservableObject {
                         self.danmaku = []
                         self.comments = []
                         guard let picked = list.first else {
-                            self.errorMessage = "这一集暂无可播放地址"
+                            self.setErrorMessage("这一集暂无可播放地址")
                             return
                         }
                         self.engine.setRate(self.effectivePlaybackSpeed)
@@ -1540,6 +1560,7 @@ public final class AppState: ObservableObject {
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
                                          gears: list)
+                        self.setErrorMessage(nil)
                         if !self.isPlayerDetached { self.path = [.detail(seriesID), .player(seriesID)] }
                         self.syncMenuConfig()
                         self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
@@ -1547,7 +1568,7 @@ public final class AppState: ObservableObject {
                 } catch {
                     await MainActor.run {
                         guard self.playRequestToken == token else { return }
-                        self.errorMessage = error.localizedDescription
+                        self.setErrorMessage(error.localizedDescription)
                     }
                 }
                 return
@@ -1569,17 +1590,18 @@ public final class AppState: ObservableObject {
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
                                          gears: list)
+                        self.setErrorMessage(nil)
                         if !self.isPlayerDetached { self.path = [.detail(seriesID), .player(seriesID)] }
                         self.syncMenuConfig()
                         self.preloadNextEpisodeIfNeeded(currentIndex: clamped)
                     } else {
-                        self.errorMessage = "这一集暂无可播放清晰度"
+                        self.setErrorMessage("这一集暂无可播放清晰度")
                     }
                 }
             } catch {
                 await MainActor.run {
                     guard self.playRequestToken == token else { return }
-                    self.errorMessage = error.localizedDescription
+                    self.setErrorMessage(error.localizedDescription)
                 }
             }
         }
@@ -2088,9 +2110,9 @@ public final class AppState: ObservableObject {
                 self.searchXifanMore = res.xifan?.hasMore ?? false
                 self.searchHemaMore = res.hema?.hasMore ?? false
                 self.searchMore = self.searchCoreMore || self.searchXifanMore || self.searchHemaMore
-                if coreItems.isEmpty && !other.isEmpty { self.errorMessage = nil }
-                else if let coreError, combined.isEmpty { self.errorMessage = coreError }
-                else { self.errorMessage = nil }
+                if coreItems.isEmpty && !other.isEmpty { self.setErrorMessage(nil) }
+                else if let coreError, combined.isEmpty { self.setErrorMessage(coreError) }
+                else { self.setErrorMessage(nil) }
             }
         }
     }
