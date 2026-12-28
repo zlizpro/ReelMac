@@ -308,10 +308,23 @@ public final class AppState: ObservableObject {
                 let cover = detail.cover ?? ""
                 let episodeCount = detail.episodeCount
                 let position = ms
+                let progressOp = PendingSyncOp(kind: "progress", seriesId: seriesId,
+                                               vid: vid, episodeIndex: index,
+                                               positionMs: Int(position), title: title,
+                                               cover: cover, episodeCount: episodeCount)
                 Task.detached {
-                    try? c.reportProgress(seriesId: seriesId, vid: vid, index: index,
-                                          positionMs: position, title: title, cover: cover,
-                                          episodeCount: episodeCount)
+                    do {
+                        let synced = try c.reportProgress(seriesId: seriesId, vid: vid, index: index,
+                                                          positionMs: position, title: title,
+                                                          cover: cover, episodeCount: episodeCount)
+                        if synced {
+                            PendingSyncStore.shared.remove(kind: "progress", seriesId: seriesId)
+                        } else {
+                            PendingSyncStore.shared.enqueue(progressOp)
+                        }
+                    } catch {
+                        PendingSyncStore.shared.enqueue(progressOp)
+                    }
                 }
             }
         }
@@ -1075,6 +1088,14 @@ public final class AppState: ObservableObject {
                     try catalog.favoriteSet(seriesId: op.seriesId, add: op.add ?? false)
                 case "historyDelete":
                     try catalog.historyDelete(seriesId: op.seriesId)
+                case "progress":
+                    guard let vid = op.vid, !vid.isEmpty else { continue }
+                    let synced = try catalog.reportProgress(
+                        seriesId: op.seriesId, vid: vid, index: op.episodeIndex ?? 1,
+                        positionMs: Int64(op.positionMs ?? 0), title: op.title ?? "",
+                        cover: op.cover ?? "", episodeCount: op.episodeCount ?? 0
+                    )
+                    if !synced { remaining.append(op); continue }
                 default:
                     continue
                 }

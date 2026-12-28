@@ -14,7 +14,8 @@ let package = Package(
         .target(
             name: "GuoDuoKit",
             dependencies: ["GuoDuoCore"],
-            resources: [.copy("Resources")]
+            resources: [.copy("Resources")],
+            linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .executableTarget(
             name: "GuoDuoProbe",

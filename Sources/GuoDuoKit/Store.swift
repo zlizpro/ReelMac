@@ -216,6 +216,7 @@ public final class LocalStore {
     private let backupURL: URL
     private let legacyFileURL: URL
     private let legacyBackupURL: URL
+    private let db: LocalDatabase
     private var snapshot = Snapshot()
     private var primaryValid = true
 
@@ -233,6 +234,7 @@ public final class LocalStore {
         // 但不再写入 library.json（那是核心的加密数据文件）。
         legacyFileURL = base.appendingPathComponent("library.json")
         legacyBackupURL = base.appendingPathComponent("library.json.bak")
+        db = LocalDatabase(directory: base)
         load()
     }
 
@@ -360,10 +362,26 @@ public final class LocalStore {
     private func load() {
         let fm = FileManager.default
         let decoder = JSONDecoder()
+        // 1. SQLite WAL 为主存储；成功即用，并修复缺失/损坏的 JSON 镜像。
+        if let data = db.read("app_state"),
+           let decoded = try? decoder.decode(Snapshot.self, from: data) {
+            snapshot = decoded
+            primaryValid = true
+            let mirrorOK = (try? Data(contentsOf: fileURL))
+                .flatMap { try? decoder.decode(Snapshot.self, from: $0) } != nil
+            if !mirrorOK {
+                try? data.write(to: fileURL, options: .atomic)
+                try? data.write(to: backupURL, options: .atomic)
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
+            }
+            return
+        }
         if let data = try? Data(contentsOf: fileURL),
            let decoded = try? decoder.decode(Snapshot.self, from: data) {
             snapshot = decoded
             primaryValid = true
+            _ = db.write("app_state", data)
             if let backupData = try? Data(contentsOf: backupURL),
                (try? decoder.decode(Snapshot.self, from: backupData)) != nil {
                 return
@@ -376,6 +394,7 @@ public final class LocalStore {
         if let data = try? Data(contentsOf: backupURL),
            let decoded = try? decoder.decode(Snapshot.self, from: data) {
             snapshot = decoded
+            _ = db.write("app_state", data)
             try? data.write(to: fileURL, options: .atomic)
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
             primaryValid = true
@@ -386,6 +405,7 @@ public final class LocalStore {
             guard let data = try? Data(contentsOf: candidate),
                   let decoded = try? decoder.decode(Snapshot.self, from: data) else { continue }
             snapshot = decoded
+            _ = db.write("app_state", data)
             try? data.write(to: fileURL, options: .atomic)
             try? data.write(to: backupURL, options: .atomic)
             try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
@@ -400,6 +420,8 @@ public final class LocalStore {
     private func persistLocked() {
         guard let data = try? JSONEncoder().encode(snapshot) else { return }
         let fm = FileManager.default
+        // SQLite WAL 先落盘（主存储），JSON 作为可读镜像与调试备份。
+        _ = db.write("app_state", data)
         if primaryValid, fm.fileExists(atPath: fileURL.path) {
             try? fm.removeItem(at: backupURL)
             try? fm.copyItem(at: fileURL, to: backupURL)

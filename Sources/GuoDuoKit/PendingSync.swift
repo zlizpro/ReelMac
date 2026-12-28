@@ -3,18 +3,33 @@ import Foundation
 /// 离线/未登录时的收藏、历史删除待同步操作。
 public struct PendingSyncOp: Codable, Equatable, Sendable, Identifiable {
     public var id: String
-    public var kind: String       // favorite | historyDelete
+    public var kind: String       // favorite | historyDelete | progress
     public var seriesId: String
     public var add: Bool?
     public var timestamp: Double
+    // 仅 progress 使用
+    public var vid: String?
+    public var episodeIndex: Int?
+    public var positionMs: Int?
+    public var title: String?
+    public var cover: String?
+    public var episodeCount: Int?
 
     public init(id: String = UUID().uuidString, kind: String, seriesId: String,
-                add: Bool? = nil, timestamp: Double = Date().timeIntervalSince1970) {
+                add: Bool? = nil, timestamp: Double = Date().timeIntervalSince1970,
+                vid: String? = nil, episodeIndex: Int? = nil, positionMs: Int? = nil,
+                title: String? = nil, cover: String? = nil, episodeCount: Int? = nil) {
         self.id = id
         self.kind = kind
         self.seriesId = seriesId
         self.add = add
         self.timestamp = timestamp
+        self.vid = vid
+        self.episodeIndex = episodeIndex
+        self.positionMs = positionMs
+        self.title = title
+        self.cover = cover
+        self.episodeCount = episodeCount
     }
 }
 
@@ -26,12 +41,14 @@ public final class PendingSyncStore {
     private let lock = NSLock()
     private let fileURL: URL
     private let backupURL: URL
+    private let db: LocalDatabase
     private var ops: [PendingSyncOp] = []
 
     private init() {
         let base = AppPaths.supportDirectory()
         fileURL = base.appendingPathComponent("pending-sync.json")
         backupURL = base.appendingPathComponent("pending-sync.json.bak")
+        db = LocalDatabase(directory: base)
         load()
     }
 
@@ -78,14 +95,22 @@ public final class PendingSyncStore {
 
     private func load() {
         let decoder = JSONDecoder()
+        // SQLite WAL 为主存储
+        if let data = db.read("pending_sync"),
+           let decoded = try? decoder.decode([PendingSyncOp].self, from: data) {
+            ops = decoded
+            return
+        }
         if let data = try? Data(contentsOf: fileURL),
            let decoded = try? decoder.decode([PendingSyncOp].self, from: data) {
             ops = decoded
+            _ = db.write("pending_sync", data)
             return
         }
         if let data = try? Data(contentsOf: backupURL),
            let decoded = try? decoder.decode([PendingSyncOp].self, from: data) {
             ops = decoded
+            _ = db.write("pending_sync", data)
             try? data.write(to: fileURL, options: .atomic)
             return
         }
@@ -96,6 +121,7 @@ public final class PendingSyncStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         guard let data = try? encoder.encode(ops) else { return }
+        _ = db.write("pending_sync", data)
         let fm = FileManager.default
         if let old = try? Data(contentsOf: fileURL) {
             try? old.write(to: backupURL, options: .atomic)

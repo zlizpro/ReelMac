@@ -124,14 +124,18 @@ public final class CatalogService {
         try call("comments", params: ["id": id, "vid": vid, "cursor": cursor], as: CommentResponse.self)
     }
 
+    /// 上报播放进度。返回 true 表示云端已同步；false 表示仅本地（localOnly），
+    /// 调用方应把进度加入离线待同步队列，联网/登录后补报。
+    @discardableResult
     public func reportProgress(seriesId: String, vid: String, index: Int,
                                positionMs: Int64, title: String = "", cover: String = "",
-                               episodeCount: Int = 0) throws {
-        _ = try raw("progress.report", params: [
+                               episodeCount: Int = 0) throws -> Bool {
+        let result = try raw("progress.report", params: [
             "seriesId": seriesId, "vid": vid, "index": index,
             "positionMs": positionMs, "title": title, "cover": cover,
             "episodeCount": episodeCount,
         ])
+        return !((result["localOnly"] as? Bool) ?? false)
     }
 
     public func me() throws -> MeInfo {
