@@ -7,6 +7,7 @@ public struct RootView: View {
     @AppStorage("reelmac.sidebarCollapsed") private var sidebarCollapsed = false
     @State private var hoveringSidebarToggle = false
     @State private var showDiagnostics = false
+    @State private var showAccountSwitcher = false
     @State private var searchFocusRequest = 0
     @State private var hostWindow: NSWindow?
 
@@ -112,6 +113,9 @@ public struct RootView: View {
         .task { await state.start() }
         .sheet(isPresented: $showDiagnostics) {
             PlaybackDiagnosticsView(state: state)
+        }
+        .sheet(isPresented: $showAccountSwitcher) {
+            AccountSwitcherView(state: state)
         }
     }
 
@@ -253,39 +257,53 @@ public struct RootView: View {
             Rectangle().fill(Color.rmBorder).frame(height: 1)
             if sidebarCollapsed {
                 Button {
-                    if state.isLoggedIn { state.logout() } else { state.path = [.login] }
+                    if state.isLoggedIn { showAccountSwitcher = true } else { state.beginLogin(addAccount: false) }
                 } label: {
-                    Image(systemName: state.isLoggedIn ? "person.crop.circle.fill" : "person.crop.circle")
-                        .font(.system(size: 21, weight: .medium))
-                        .foregroundStyle(state.isLoggedIn ? Color.rmAccent : Color.rmMuted)
-                        .frame(width: 34, height: 34)
-                        .background(Color.rmSurface, in: Circle())
-                        .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
+                    if state.isLoggedIn {
+                        RMAccountAvatar(urlString: state.accountAvatarURL, name: state.accountDisplayName, size: 32)
+                    } else {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 21, weight: .medium))
+                            .foregroundStyle(Color.rmMuted)
+                            .frame(width: 34, height: 34)
+                            .background(Color.rmSurface, in: Circle())
+                            .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
+                    }
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
-                .help(L10n.t(state.isLoggedIn ? "退出登录" : "登录"))
+                .help(L10n.t(state.isLoggedIn ? "账号与切换" : "登录"))
             } else {
-                HStack(spacing: 8) {
-                    Text(L10n.t(state.isLoggedIn ? "已" : "未"))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color.rmMuted)
-                        .frame(width: 28, height: 28)
-                        .background(Color.rmSurface, in: Circle())
-                        .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(state.isLoggedIn ? (state.meInfo?.accountId ?? L10n.t("已登录")) : L10n.t("未登录"))
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color.rmText).lineLimit(1)
-                        Text(L10n.t(state.isLoggedIn ? "收藏与进度可同步" : "登录以同步追剧"))
-                            .font(.system(size: 10)).foregroundStyle(Color.rmMuted)
-                    }
-                    Spacer(minLength: 0)
-                }
                 Button {
-                    if state.isLoggedIn { state.logout() } else { state.path = [.login] }
+                    if state.isLoggedIn { showAccountSwitcher = true } else { state.beginLogin(addAccount: false) }
                 } label: {
-                    Text(L10n.t(state.isLoggedIn ? "退出登录" : "登录"))
+                    HStack(spacing: 8) {
+                        if state.isLoggedIn {
+                            RMAccountAvatar(urlString: state.accountAvatarURL, name: state.accountDisplayName, size: 34)
+                        } else {
+                            Image(systemName: "person.crop.circle")
+                                .font(.system(size: 21, weight: .medium))
+                                .foregroundStyle(Color.rmMuted)
+                                .frame(width: 34, height: 34)
+                                .background(Color.rmSurface, in: Circle())
+                                .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
+                        }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(state.isLoggedIn ? state.accountDisplayName : L10n.t("未登录"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Color.rmText).lineLimit(1)
+                            Text(L10n.t(state.isLoggedIn ? "当前使用中" : "登录以同步追剧"))
+                                .font(.system(size: 10)).foregroundStyle(Color.rmMuted).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button {
+                    if state.isLoggedIn { showAccountSwitcher = true } else { state.beginLogin(addAccount: false) }
+                } label: {
+                    Text(L10n.t(state.isLoggedIn ? "账号与切换" : "登录"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(state.isLoggedIn ? Color.rmText : .white)
                         .frame(maxWidth: .infinity)
@@ -395,7 +413,7 @@ public struct RootView: View {
                 ScrollView { RemoteQRView(state: state) }
                     .background(Color.rmCanvas)
             case .login:
-                LoginView(state: state)
+                LoginView(state: state, addAccount: state.loginAddAccount)
             }
         } else {
             switch state.activeTab {

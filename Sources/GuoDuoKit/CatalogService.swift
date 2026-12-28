@@ -148,8 +148,10 @@ public final class CatalogService {
         try call("login.qr.start", as: QRLoginStart.self)
     }
 
-    public func qrPoll(token: String) throws -> QRLoginPoll {
-        try call("login.qr.poll", params: ["token": token], as: QRLoginPoll.self)
+    public func qrPoll(token: String, addAccount: Bool = false) throws -> QRLoginPoll {
+        var p: [String: Any] = ["token": token]
+        if addAccount { p["addAccount"] = true }
+        return try call("login.qr.poll", params: p, as: QRLoginPoll.self)
     }
 
     public func phoneSendCode(phone: String, sessionId: String = "") throws -> PhoneSession {
@@ -158,18 +160,37 @@ public final class CatalogService {
         return try call("login.phone.send", params: p, as: PhoneSession.self)
     }
 
-    public func phoneLogin(phone: String, code: String, sessionId: String) throws -> [String: Any] {
-        try raw("login.phone.login", params: [
+    public func phoneLogin(phone: String, code: String, sessionId: String,
+                           addAccount: Bool = false) throws -> [String: Any] {
+        var p: [String: Any] = [
             "sessionId": sessionId, "phone": phone, "code": code,
-        ])
+        ]
+        if addAccount { p["addAccount"] = true }
+        return try raw("login.phone.login", params: p)
     }
 
-    public func phoneVerifyMFA(sessionId: String) throws -> [String: Any] {
-        try raw("login.phone.verify", params: ["sessionId": sessionId])
+    public func phoneVerifyMFA(sessionId: String, addAccount: Bool = false) throws -> [String: Any] {
+        var p: [String: Any] = ["sessionId": sessionId]
+        if addAccount { p["addAccount"] = true }
+        return try raw("login.phone.verify", params: p)
     }
 
     public func logout() {
         _ = try? raw("logout")
+    }
+
+    // MARK: - 多账号（core accounts.*）
+
+    public func accountsList() throws -> AccountsListResult {
+        try call("accounts.list", as: AccountsListResult.self)
+    }
+
+    public func accountsSwitch(accountId: String) throws -> AccountsActionResult {
+        try call("accounts.switch", params: ["accountId": accountId], as: AccountsActionResult.self)
+    }
+
+    public func accountsRemove(accountId: String) throws -> AccountsActionResult {
+        try call("accounts.remove", params: ["accountId": accountId], as: AccountsActionResult.self)
     }
 
     // MARK: - 收藏 / 历史 / 互动

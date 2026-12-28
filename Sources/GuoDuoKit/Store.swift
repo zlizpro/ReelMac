@@ -263,6 +263,13 @@ public final class LocalStore {
         persistLocked()
     }
 
+    public func clearLibrary() {
+        lock.lock(); defer { lock.unlock() }
+        snapshot.fav = []
+        snapshot.history = []
+        persistLocked()
+    }
+
     public func replaceCloudFavorites(_ items: [LibraryEntry]) {
         lock.lock(); defer { lock.unlock() }
         snapshot.fav = items

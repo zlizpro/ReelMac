@@ -284,10 +284,57 @@ public struct CommentItem: Codable, Identifiable, Sendable {
 
 // MARK: - 账号 / 其它
 
+public struct MeProfile: Codable, Sendable, Equatable {
+    public var uid: String?
+    public var name: String?
+    public var avatar: String?
+    public var cover: String?
+    public var signature: String?
+    public var vip: Bool?
+    public var watchMs: Int64?
+    public var activeDays: Int?
+}
+
 public struct MeInfo: Codable, Sendable {
     public var loggedIn: Bool?
     public var accountId: String?
     public var accountsCount: Int?
+    public var profile: MeProfile?
+    public var daysLeft: Int?
+}
+
+/// 已保存的红果账号（core accounts.list 项）。
+public struct AccountSummary: Codable, Identifiable, Sendable, Equatable {
+    public var id: String
+    public var uid: String?
+    public var name: String?
+    public var avatar: String?
+    public var vip: Bool?
+    public var loggedIn: Bool?
+    public var daysLeft: Int?
+    public var active: Bool?
+    public var lastUsedAt: Int64?
+
+    public init(id: String, uid: String? = nil, name: String? = nil, avatar: String? = nil,
+                vip: Bool? = nil, loggedIn: Bool? = nil, daysLeft: Int? = nil,
+                active: Bool? = nil, lastUsedAt: Int64? = nil) {
+        self.id = id; self.uid = uid; self.name = name; self.avatar = avatar; self.vip = vip
+        self.loggedIn = loggedIn; self.daysLeft = daysLeft; self.active = active
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+public struct AccountsListResult: Codable, Sendable {
+    public var activeId: String?
+    public var accounts: [AccountSummary]?
+}
+
+public struct AccountsActionResult: Codable, Sendable {
+    public var ok: Bool?
+    public var activeId: String?
+    public var me: MeInfo?
+    public var accounts: [AccountSummary]?
+    public var removed: Bool?
 }
 
 public struct SuggestResponse: Codable, Sendable {

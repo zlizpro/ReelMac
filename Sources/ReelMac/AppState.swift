@@ -116,6 +116,9 @@ public final class AppState: ObservableObject {
 
     // Step 6：本地库 / 登录 / 关怀 / 预告
     @Published public var meInfo: MeInfo?
+    @Published public var accounts: [AccountSummary] = []
+    @Published public var accountSwitchingId: String?
+    @Published public var loginAddAccount = false
     @Published public var favorites: [LibraryEntry] = []
     @Published public var historyItems: [LibraryEntry] = []
     @Published public var prefs = AppPreferences()
@@ -345,6 +348,21 @@ public final class AppState: ObservableObject {
     }
 
     public var isLoggedIn: Bool { meInfo?.loggedIn == true }
+    public var activeAccount: AccountSummary? {
+        accounts.first(where: { $0.active == true }) ??
+        accounts.first(where: { $0.id == meInfo?.accountId }) ??
+        accounts.first
+    }
+    public var accountDisplayName: String {
+        if let n = meInfo?.profile?.name, !n.isEmpty { return n }
+        if let n = activeAccount?.name, !n.isEmpty { return n }
+        if let id = meInfo?.accountId, !id.isEmpty, id != "default" { return id }
+        return L10n.t("幕客用户")
+    }
+    public var accountAvatarURL: String {
+        if let a = meInfo?.profile?.avatar, !a.isEmpty { return a }
+        return activeAccount?.avatar ?? ""
+    }
     public var remoteAddressText: String { remote.lanBaseURL?.absoluteString ?? "局域网不可用" }
     public var isResting: Bool { care.isResting(prefs: prefs) }
 
@@ -638,6 +656,7 @@ public final class AppState: ObservableObject {
         Task.detached { [weak self] in
             guard let self else { return }
             let me = try? c.me()
+            let accountsRes = (try? c.accountsList())?.accounts ?? []
             var favs: [LibraryEntry] = []
             var hist: [LibraryEntry] = []
             var onlineRes: [ReservationItem] = []
@@ -665,6 +684,7 @@ public final class AppState: ObservableObject {
             }
             await MainActor.run {
                 self.meInfo = me
+                self.accounts = accountsRes
                 if let me {
                     PageCache.write(CachedMe(me: me, savedAt: Date().timeIntervalSince1970), key: "me")
                 }
@@ -689,9 +709,83 @@ public final class AppState: ObservableObject {
         }
     }
 
+    public func refreshAccounts() {
+        let c = catalog
+        Task.detached { [weak self] in
+            let res = try? c.accountsList()
+            await MainActor.run {
+                if let accounts = res?.accounts { self?.accounts = accounts }
+            }
+        }
+    }
+
+    public func beginLogin(addAccount: Bool = false) {
+        loginAddAccount = addAccount
+        path = [.login]
+    }
+
+    public func switchAccount(_ id: String, completion: ((String?) -> Void)? = nil) {
+        guard accountSwitchingId == nil else { return }
+        accountSwitchingId = id
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                let res = try c.accountsSwitch(accountId: id)
+                await MainActor.run {
+                    self?.accountSwitchingId = nil
+                    if let me = res.me {
+                        self?.meInfo = me
+                        PageCache.write(CachedMe(me: me, savedAt: Date().timeIntervalSince1970), key: "me")
+                    }
+                    if let accs = res.accounts { self?.accounts = accs }
+                    self?.store.clearLibrary()
+                    self?.favorites = []
+                    self?.historyItems = []
+                    self?.onlineReservations = []
+                    self?.upcomingReservations = []
+                    self?.loadAccount()
+                    self?.showNotice(L10n.t("已切换账号"))
+                    completion?(nil)
+                }
+            } catch {
+                await MainActor.run {
+                    self?.accountSwitchingId = nil
+                    completion?(error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    public func logoutCurrentAccount(completion: (() -> Void)? = nil) {
+        let c = catalog
+        Task.detached { [weak self] in
+            c.logout()
+            let remaining = (try? c.accountsList())?.accounts ?? []
+            await MainActor.run {
+                self?.meInfo = nil
+                self?.accounts = remaining
+                self?.loginAddAccount = false
+                self?.store.clearLibrary()
+                self?.favorites = []
+                self?.historyItems = []
+                self?.onlineReservations = []
+                self?.upcomingReservations = []
+                self?.warmDetails.removeAll()
+                self?.warmOrder.removeAll()
+                PageCache.remove(key: "me")
+                self?.showNotice(L10n.t("已退出当前账号"))
+                completion?()
+            }
+        }
+    }
+
     public func logout() {
         catalog.logout()
         meInfo = nil
+        accounts = []
+        store.clearLibrary()
+        favorites = []
+        historyItems = []
         onlineReservations = []
         upcomingReservations = []
         warmDetails.removeAll()
@@ -2792,9 +2886,20 @@ extension AppState: RemoteControlDelegate {
     public func remoteProfile() -> [String: Any] {
         let entries = store.history()
         let watched = entries.reduce(Int64(0)) { $0 + $1.watchedMs }
-        let name = meInfo?.accountId?.isEmpty == false ? meInfo!.accountId! : "幕客用户"
-        return ["loggedIn": isLoggedIn, "name": name, "avatar": "", "signature": "",
-                "vip": false, "watchHours": watched / 3_600_000, "activeDays": 0,
+        let p = meInfo?.profile
+        let name: String = {
+            if let n = p?.name, !n.isEmpty { return n }
+            if let n = activeAccount?.name, !n.isEmpty { return n }
+            if let id = meInfo?.accountId, !id.isEmpty, id != "default" { return id }
+            return "幕客用户"
+        }()
+        let avatar = p?.avatar ?? activeAccount?.avatar ?? ""
+        let signature = p?.signature ?? ""
+        let vip = p?.vip ?? false
+        let watchHours = ((p?.watchMs ?? 0) > 0 ? (p?.watchMs ?? 0) : watched) / 3_600_000
+        let activeDays = p?.activeDays ?? 0
+        return ["loggedIn": isLoggedIn, "name": name, "avatar": avatar, "signature": signature,
+                "vip": vip, "watchHours": watchHours, "activeDays": activeDays,
                 "history": entries.count, "favorites": store.favorites().count]
     }
 
