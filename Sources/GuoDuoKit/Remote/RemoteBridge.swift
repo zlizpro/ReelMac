@@ -31,6 +31,12 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteDialogAction(dialogId: String, action: String) -> [String: Any]
     func remoteReservation(id: String, add: Bool) -> [String: Any]
     func remoteIsReserved(id: String) -> Bool
+    func remoteAccounts() -> [[String: Any]]
+    func remoteAccountSwitch(id: String) async -> [String: Any]
+    func remoteLogout() async -> [String: Any]
+    func remoteDownloads() -> [[String: Any]]
+    func remoteDownloadAction(id: String, action: String) async -> [String: Any]
+    func remoteSendComment(id: String, vid: String, text: String) async -> [String: Any]
 }
 
 public extension RemoteControlDelegate {
@@ -54,6 +60,12 @@ public extension RemoteControlDelegate {
         ["ok": false, "error": "预约功能不可用"]
     }
     func remoteIsReserved(id: String) -> Bool { false }
+    func remoteAccounts() -> [[String: Any]] { [] }
+    func remoteAccountSwitch(id: String) async -> [String: Any] { ["ok": false, "error": "账号切换不可用"] }
+    func remoteLogout() async -> [String: Any] { ["ok": false, "error": "账号退出不可用"] }
+    func remoteDownloads() -> [[String: Any]] { [] }
+    func remoteDownloadAction(id: String, action: String) async -> [String: Any] { ["ok": false, "error": "下载控制不可用"] }
+    func remoteSendComment(id: String, vid: String, text: String) async -> [String: Any] { ["ok": false, "error": "评论不可用"] }
 }
 
 /// 默认桥接：直接操作 PlaybackEngine，并用 CoreAudio 读写系统输出音量。

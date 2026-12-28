@@ -158,6 +158,43 @@ public enum RemoteContentAPI {
             case "/api/profile":
                 return (200, bridge.remoteProfile())
 
+            case "/api/accounts":
+                return (200, ["items": bridge.remoteAccounts()])
+
+            case "/api/accounts/switch" where method == "POST":
+                guard let raw = body["id"] as? String else { throw remoteError("账号编号无效") }
+                let id = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !id.isEmpty, id.count <= 120 else { throw remoteError("账号编号无效") }
+                let r = await bridge.remoteAccountSwitch(id: id)
+                if (r["ok"] as? Bool) == false { throw remoteError(r["error"] as? String ?? "切换账号失败") }
+                return (200, r)
+
+            case "/api/logout" where method == "POST":
+                let r = await bridge.remoteLogout()
+                if (r["ok"] as? Bool) == false { throw remoteError(r["error"] as? String ?? "退出账号失败") }
+                return (200, r)
+
+            case "/api/downloads":
+                return (200, ["items": bridge.remoteDownloads()])
+
+            case "/api/download/action" where method == "POST":
+                let id = body["id"] as? String ?? ""
+                let action = body["action"] as? String ?? ""
+                let needsID = !["pause_all", "resume_all", "clear_completed"].contains(action)
+                guard !needsID || !id.isEmpty else { throw remoteError("下载任务编号无效") }
+                let r = await bridge.remoteDownloadAction(id: id, action: action)
+                if (r["ok"] as? Bool) == false { throw remoteError(r["error"] as? String ?? "下载操作失败") }
+                return (200, ["ok": true, "items": bridge.remoteDownloads()])
+
+            case "/api/comments/send" where method == "POST":
+                guard let id = validID(body["id"] as? String) else { throw remoteError("剧集编号无效") }
+                let vid = (body["vid"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !vid.isEmpty else { throw remoteError("当前分集编号无效") }
+                let text = body["text"] as? String ?? ""
+                let r = await bridge.remoteSendComment(id: id, vid: vid, text: text)
+                if (r["ok"] as? Bool) == false { throw remoteError(r["error"] as? String ?? "评论发送失败") }
+                return (200, r)
+
             case "/api/library":
                 let kind = query["kind"] ?? "history"
                 guard kind == "history" || kind == "favorites" else { throw remoteError("书架分类不存在") }
@@ -204,7 +241,7 @@ public enum RemoteContentAPI {
 
     @MainActor
     private static func detailJSON(_ d: Detail, reserved: Bool, bridge: RemoteControlDelegate) -> [String: Any] {
-        let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index] }
+        let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index, "vid": $0.vid] }
         let actorList = Array((d.actors ?? []).prefix(3)).filter { !$0.isEmpty }
         let base: [String: Any] = ["id": d.id, "title": d.title, "intro": d.intro ?? "",
                       "cover": d.cover ?? "", "episodes": eps,

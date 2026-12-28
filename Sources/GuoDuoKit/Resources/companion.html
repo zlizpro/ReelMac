@@ -1365,9 +1365,16 @@ function openComments(s,episode=0){
   const tabs=seg?h('div',{class:'comment-tabs-sticky'},h('div',{class:'me-seg'},seg)):null;
   const sheet=openSheet({title:live?'剧评和评论':'剧评',body:h('div',{},tabs,list,end)});
   sheet.panel.classList.add('sheet-fixed','comment-sheet');   // 固定高度：评论弹层略高，加载中不会忽高忽低
-  let st={},token=0;
+  let st={},token=0,composeWrap=null;
+  if(live){
+    const ta=h('textarea',{placeholder:'发一条本集评论…',rows:2,style:'width:100%;box-sizing:border-box;border:1px solid var(--sep);border-radius:12px;background:var(--fill-2);color:var(--t1);padding:10px 12px;font-size:14px;resize:vertical;min-height:44px'});
+    const btn=h('button',{class:'btn btn-primary',text:'发送',style:'flex:0 0 auto'});
+    composeWrap=h('div',{style:'padding:10px 16px;display:grid;gap:8px;border-bottom:.5px solid var(--sep)'},ta,h('div',{style:'display:flex;justify-content:flex-end'},btn));
+    btn.onclick=async()=>{const txt=ta.value.trim();if(!txt){toast('请输入评论内容');return}btn.disabled=true;try{let d=detailCache.get(String(s.id));if(!d)d=await getDetail(String(s.id));const num=st.ep||Number(S.tv.episode)||1;const ep=(d.episodes||[]).find(e=>Number(e.number)===num)||(d.episodes||[])[num-1];if(!ep||!ep.vid)throw Error('找不到当前分集评论编号');await api('/api/comments/send',{id:String(s.id),vid:ep.vid,text:txt});ta.value='';toast('评论已发送');load(num)}catch(e){toast(e.message)}finally{btn.disabled=false}};
+    sheet.body.insertBefore(composeWrap,sheet.body.children[1]||null);
+  }
   function load(ep){
-    token++;st={ep,offset:0,more:true,busy:false,seen:new Set()};list.replaceChildren();end.replaceChildren(h('span',{text:'正在加载…'}));
+    token++;st={ep,offset:0,more:true,busy:false,seen:new Set()};list.replaceChildren();end.replaceChildren(h('span',{text:'正在加载…'}));if(composeWrap)composeWrap.hidden=!ep;
     if(seg)seg.replaceChildren(h('button',{class:ep?'':'on',text:'剧评',onclick:()=>load(0)}),h('button',{class:ep?'on':'',text:'第 '+S.tv.episode+' 集',onclick:()=>load(Number(S.tv.episode))}));
     more();
   }
@@ -1884,7 +1891,7 @@ function SettingsPage(){
   const ICON={quality:['hd',R],autoplay:['loop',R],home_preview:['play',R],ambient_level:['sun',R],ambient:['sun',R],speedlock:['lock',R],decoder:['pulse',R],clock_mode:['clock',O],cache_clear:['broom',N],
     dm_on:['bubble',R],dm_speed:['speed',R],dm_size:['doc',R],dm_alpha:['sparkle',R],dm_lines:['doc',R],dm_place:['speed',R],
     care_remind:['pulse',O],care_clock:['clock',O],rest_on:['moon',O],rest_range:['clock',O],rest_warn:['bell',O],
-    tv_name:['tv',G],tv_addr:['remote',G],remote_pwd:['lock',G],phone_app:['phone',G],
+    tv_name:['tv',G],tv_addr:['remote',G],remote_pwd:['lock',G],phone_app:['phone',G],account_menu:['person',G],downloads:['grid',N],
     theme:['sparkle',N],dark_start:['moon',N],dark_end:['sun',N],cache:['broom',N],records:['list',N],about:['info',N]};
   const TV_THEME=['跟随系统','浅色','深色','按时间段'],PHONE={system:0,light:1,dark:2},PHONE_KEY=['system','light','dark'];
   const el=h('section',{class:'page grouped'},navbar({title:'设置',left:[backBtn()]}),box);
@@ -1920,6 +1927,7 @@ function SettingsPage(){
       sw.onclick=()=>{sw.setAttribute('aria-checked',String(!it.value));setTv(it.key,!it.value)};
       return cell(ic,color,it.title,[sw])}
     if(it.type==='choice')return cell(ic,color,it.title,[value(it.options[it.value]||'')],()=>optionSheet(it.title,it.options.map((l,i)=>({label:l,value:i})),it.value,v=>setTv(it.key,v)));
+    if(it.type==='input')return cell(ic,color,it.title,[value(it.text||'')],()=>inputSheet(it));
     if(it.type==='menu')return cell(ic,color,it.title,[value(it.text||'')],()=>menuSheet(it));
     if(it.type==='time')return cell(ic,color,it.title,[value(it.text||'')],()=>timeSheet(it));
     if(it.type==='range')return cell(ic,color,it.title,[value(it.text||'')],()=>rangeSheet(it));
@@ -1927,6 +1935,18 @@ function SettingsPage(){
     if(it.type==='action')return h('button',{class:'cell',onclick:async()=>{if(await ask({title:it.title+'？',message:it.confirm,actions:[{label:'取消',value:''},{label:'清理',value:'y',style:'danger strong'}]})!=='y')return;try{if(it.key==='history_clear')await clearHistoryOnTv();else{await setTv(it.key,true);toast('已清理')}}catch(e){toast(e.message)}}},
       badge(ic,color),h('span',{class:'label danger-text',text:it.title}));
     return cell(ic,color,it.title,[value(it.text||'')]);
+  }
+  function inputSheet(it){
+    const isPwd=it.key==='remote_password';
+    const input=h('input',{type:isPwd?'password':'text',value:isPwd?'':(it.text||''),placeholder:it.placeholder||'','aria-label':it.title,style:'height:52px;font-size:18px;text-align:left;padding:0 14px;letter-spacing:0'});
+    const hint=h('div',{class:'hint',text:isPwd?'设置后所有已配对设备需要重新输入新密码（留空清除密码）':'修改电视显示名称'});
+    const save=h('button',{class:'btn btn-primary btn-block',text:'保存',onclick:async()=>{
+      const v=input.value.trim();
+      if(!isPwd&&!v){hint.textContent='名称不能为空';hint.classList.add('err');return}
+      try{data=await api('/api/tv/settings',{key:it.key,value:v});render();history.back();toast(isPwd?(v?'遥控密码已设置，请重新输入密码':'遥控密码已清除'):'设备名称已保存')}
+      catch(e){hint.textContent=e.message;hint.classList.add('err')}
+    }});
+    openSheet({title:it.title,body:h('div',{class:'time-sheet'},h('div',{style:'display:grid;gap:8px'},input),hint,save)});
   }
   /* 时间项：任意时分。存「一天中的第几分钟」；结束早于开始表示到第二天 */
   function timeSheet(it){
@@ -1959,6 +1979,7 @@ function SettingsPage(){
   }
   /* 二级菜单：标题 + 总量，中间信息块，底部整宽操作按钮（危险操作红色）；关于页是链接列表 */
   function menuSheet(it){
+    if(it.key==='downloads'){openDownloadsSheet();return}
     const acts=[...(it.actions||[])];
     if(it.key==='about')acts.push({key:'repo',title:'项目仓库 · github.com/zlizpro/ReelMac'},{key:'notice',title:'使用须知'},{key:'diag',title:'播放诊断'});
     if(it.key==='phone_app'){openSheet({title:'手机版幕客',body:h('div',{class:'detail-sheet'},
@@ -1971,6 +1992,8 @@ function SettingsPage(){
       if(a.key==='notice'){ask({title:'使用须知',message:NOTICE,actions:[{label:'好',value:'',style:'strong'}]});return}
       if(a.key==='diag'){diagnostics();return}
       if(a.confirm&&await ask({title:a.title+'？',message:a.confirm,actions:[{label:'取消',value:''},{label:'确定',value:'y',style:'danger strong'}]})!=='y')return;
+      if(a.key==='switch_account'){try{await api('/api/accounts/switch',{id:a.id});data=await api('/api/tv/settings');render();toast('已切换账号')}catch(e){toast(e.message)}return}
+      if(a.key==='logout'){try{await api('/api/logout',{});data=await api('/api/tv/settings');render();toast('已退出当前账号')}catch(e){toast(e.message)}return}
       await setTv(a.key,true);toast('已完成')};
     if(it.key==='about'){
       openSheet({title:'关于幕客',sub:'版本 '+(it.text||''),body:h('div',{},...acts.map(a=>h('button',{class:'option',onclick:()=>run(a)},h('span',{text:a.title}),icon('chev','chev'))))});return}
@@ -1990,14 +2013,37 @@ function SettingsPage(){
     const head=h('div',{class:'set-hero'},h('img',{src:'/reelmac-icon.png',alt:''}),
       h('div',{},h('b',{text:'幕客'}),h('small',{text:(tvName||'电视')+' · 已连接'})),
       h('button',{class:'btn btn-glass set-remote',onclick:()=>switchTab('remote')},icon('remote'),'遥控器'));
-    box.replaceChildren(head,...data.groups.filter(g=>g.title!=='账号').map(g=>{
-      const rows=(g.items||[]).filter(it=>it.key!=='tv_name').map(item);
+    box.replaceChildren(head,...data.groups.map(g=>{
+      const rows=(g.items||[]).map(item);
       return rows.length?group(g.title,rows,g.foot):null}));
   }
   let loading=true;
   api('/api/tv/settings').then(j=>{data=j}).catch(()=>{}).finally(()=>{loading=false;render()});
   render();
   return {el,title:'设置'};
+}
+
+async function openDownloadsSheet(){
+  const body=h('div',{class:'detail-sheet'});
+  async function load(){
+    let j;try{j=await api('/api/downloads')}catch(e){body.replaceChildren(h('div',{class:'list-end'},h('span',{text:e.message})));return}
+    const items=j.items||[];
+    if(!items.length){body.replaceChildren(h('div',{class:'list-end'},h('span',{text:'电视上没有下载任务'})));return}
+    const act=async(id,action)=>{try{await api('/api/download/action',{id,action});await load();toast('已操作')}catch(e){toast(e.message)}};
+    body.replaceChildren(...items.map(t=>{
+      const pct=Math.max(0,Math.min(100,Math.round((t.progress||0)*100)));
+      const st=h('div',{style:'font-size:12px;color:var(--t2);margin-top:4px',text:(t.statusLabel||t.status||'')+' · '+pct+'% · 第 '+(t.episode||1)+' 集'+(t.error?' · '+t.error:'')});
+      const bar=h('div',{style:'height:4px;border-radius:2px;background:var(--fill-2);margin-top:8px;overflow:hidden'},h('div',{style:'height:100%;width:'+pct+'%;background:var(--accent)'}));
+      const btns=h('div',{style:'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap'});
+      if(['downloading','queued'].includes(t.status))btns.append(h('button',{class:'btn btn-fill',text:'暂停',onclick:()=>act(t.id,'pause')}));
+      if(['paused','failed'].includes(t.status))btns.append(h('button',{class:'btn btn-fill',text:'继续',onclick:()=>act(t.id,'resume')}));
+      if(t.status==='completed')btns.append(h('button',{class:'btn btn-fill',text:'打开',onclick:()=>act(t.id,'open')}));
+      btns.append(h('button',{class:'btn btn-fill',text:'删除',onclick:()=>act(t.id,'delete')}));
+      return h('div',{style:'padding:12px;border-radius:14px;background:var(--fill-2);margin-bottom:10px'},h('div',{style:'font-size:15px;font-weight:600',text:t.title||'未命名'}),st,bar,btns);
+    }));
+  }
+  await load();
+  openSheet({title:'下载任务',body});
 }
 
 async function diagnostics(){

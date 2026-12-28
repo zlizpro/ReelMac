@@ -2844,6 +2844,104 @@ extension AppState: RemoteControlDelegate {
         upcomingReservations.contains { $0.seriesId == id } || onlineReservations.contains { $0.seriesId == id }
     }
 
+    public func remoteAccounts() -> [[String: Any]] {
+        let activeId = meInfo?.accountId ?? ""
+        return accounts.map { acc in
+            [
+                "id": acc.id,
+                "name": acc.name ?? "红果用户",
+                "uid": acc.uid ?? "",
+                "vip": acc.vip ?? false,
+                "daysLeft": acc.daysLeft ?? 0,
+                "active": acc.active == true || acc.id == activeId,
+            ]
+        }
+    }
+
+    public func remoteAccountSwitch(id: String) async -> [String: Any] {
+        await withCheckedContinuation { cont in
+            switchAccount(id) { err in
+                if let err { cont.resume(returning: ["ok": false, "error": err]) }
+                else { cont.resume(returning: ["ok": true]) }
+            }
+        }
+    }
+
+    public func remoteLogout() async -> [String: Any] {
+        guard isLoggedIn else { return ["ok": false, "error": "当前未登录"] }
+        return await withCheckedContinuation { cont in
+            logoutCurrentAccount { cont.resume(returning: ["ok": true]) }
+        }
+    }
+
+    public func remoteDownloads() -> [[String: Any]] {
+        downloadTasks.map { t in
+            [
+                "id": t.id,
+                "seriesId": t.seriesId ?? "",
+                "title": t.seriesTitle ?? "未命名",
+                "episode": t.episodeIndex ?? 0,
+                "status": t.status ?? "",
+                "statusLabel": t.statusLabel,
+                "progress": t.progress,
+                "downloadedBytes": t.downloadedBytes ?? 0,
+                "totalBytes": t.totalBytes ?? 0,
+                "speedBytesPerSec": t.speedBytesPerSec ?? 0,
+                "error": t.error ?? "",
+            ]
+        }
+    }
+
+    public func remoteDownloadAction(id: String, action: String) async -> [String: Any] {
+        guard ["pause", "resume", "cancel", "delete", "pause_all", "resume_all", "clear_completed", "open"].contains(action) else {
+            return ["ok": false, "error": "不支持的下载操作"]
+        }
+        let c = catalog
+        if action == "open" {
+            do { try c.downloadOpen(id: id); return ["ok": true] }
+            catch { return ["ok": false, "error": error.localizedDescription] }
+        }
+        return await withCheckedContinuation { cont in
+            Task.detached { [weak self] in
+                do {
+                    try c.downloadAction(id: id, action: action, removeFile: action == "delete" || action == "cancel")
+                    let items = (try? c.downloadList()) ?? []
+                    await MainActor.run {
+                        self?.downloadTasks = items
+                        cont.resume(returning: ["ok": true])
+                    }
+                } catch {
+                    await MainActor.run { cont.resume(returning: ["ok": false, "error": error.localizedDescription]) }
+                }
+            }
+        }
+    }
+
+    public func remoteSendComment(id: String, vid: String, text: String) async -> [String: Any] {
+        guard isLoggedIn else { return ["ok": false, "error": "请先登录后发表评论"] }
+        guard !OtherSources.isOther(id) else { return ["ok": false, "error": "其他片源暂不支持评论"] }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return ["ok": false, "error": "评论内容不能为空"] }
+        guard trimmed.count <= 500 else { return ["ok": false, "error": "评论最多 500 字"] }
+        let c = catalog
+        return await withCheckedContinuation { cont in
+            Task.detached { [weak self] in
+                do {
+                    _ = try c.commentSend(id: id, vid: vid, text: trimmed)
+                    let res = try c.comments(id: id, vid: vid)
+                    await MainActor.run {
+                        self?.comments = res.items
+                        self?.showNotice("评论已发送")
+                        self?.syncMenuConfig()
+                        cont.resume(returning: ["ok": true])
+                    }
+                } catch {
+                    await MainActor.run { cont.resume(returning: ["ok": false, "error": error.localizedDescription]) }
+                }
+            }
+        }
+    }
+
     public func remoteInput(text: String, submit: Bool) -> Bool {
         searchQuery = text
         // 手机通过「扫码输入」(#search) 打字时，电视自动切到搜索页并保持同步；
@@ -2937,9 +3035,18 @@ extension AppState: RemoteControlDelegate {
                              "value": [0, 30, 60, 120, 300].firstIndex(of: prefs.restWarnSeconds) ?? 2,
                              "hint": ""]),
             ]),
+            group("账号", [
+                item("account_menu", "menu", "账号管理",
+                     extra: ["text": isLoggedIn ? (meInfo?.profile?.name ?? "已登录") : "未登录",
+                             "facts": [["账号数", "\(accounts.count)"]],
+                             "actions": accountActionsForRemote()]),
+            ]),
             group("这台电视", [
-                item("tv_name", "info", "设备名称", extra: ["text": auth.tvName]),
-                item("remote_password", "info", "遥控密码", extra: ["text": auth.hasPassword ? "已设置" : "未设置"]),
+                item("tv_name", "input", "设备名称",
+                     extra: ["text": auth.tvName, "placeholder": "输入电视名称"]),
+                item("remote_password", "input", "遥控密码",
+                     extra: ["text": auth.hasPassword ? "已设置" : "未设置",
+                             "placeholder": auth.hasPassword ? "输入新密码（留空清除）" : "设置遥控密码（留空清除）"]),
                 item("remote_url", "info", "遥控地址", extra: ["text": remoteAddressText]),
                 item("pair_qr", "action", "显示手机遥控二维码", extra: ["confirm": "将在电视上打开遥控二维码。"]),
             ]),
@@ -2950,6 +3057,9 @@ extension AppState: RemoteControlDelegate {
                 item("ambient_level", "choice", "环境光",
                      extra: ["options": ["关", "弱", "中", "强"],
                              "value": prefs.ambientLevel, "hint": ""]),
+            ]),
+            group("下载", [
+                item("downloads", "menu", "下载任务", extra: ["text": "查看与管理", "hint": "手机远程控制电视下载"]),
             ]),
             group("数据", [
                 item("history_clear", "action", "清空观看历史",
@@ -3040,6 +3150,22 @@ extension AppState: RemoteControlDelegate {
     }
 
     public func remoteResting() -> Bool { isResting }
+
+    private func accountActionsForRemote() -> [[String: Any]] {
+        let activeId = meInfo?.accountId ?? ""
+        var acts: [[String: Any]] = accounts.map { acc in
+            [
+                "key": "switch_account",
+                "id": acc.id,
+                "title": (acc.name ?? "红果用户") + (acc.id == activeId ? "（当前）" : ""),
+            ]
+        }
+        if isLoggedIn {
+            acts.append(["key": "logout", "title": "退出当前账号",
+                         "confirm": "退出后手机和电视都会回到未登录状态，确定？"])
+        }
+        return acts
+    }
 
     public func remoteRestUntilText() -> String? {
         guard let date = care.restEndsAt(prefs: prefs) else { return nil }
