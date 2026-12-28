@@ -36,8 +36,17 @@ public protocol RemoteControlDelegate: AnyObject {
     func remoteLogout() async -> [String: Any]
     func remoteDownloads() -> [[String: Any]]
     func remoteDownloadAction(id: String, action: String) async -> [String: Any]
-    func remoteSendComment(id: String, vid: String, text: String) async -> [String: Any]
+    func remoteSendComment(id: String, vid: String, text: String, images: [[String: Any]]) async -> [String: Any]
     func remoteSendDanmaku(id: String, vid: String, text: String, offsetMs: Int64) async -> [String: Any]
+    func remoteCommentLike(commentId: String, liked: Bool) async -> [String: Any]
+    func remoteReviewLike(bookId: String, commentId: String, liked: Bool) async -> [String: Any]
+    func remoteCommentReply(id: String, vid: String, commentId: String, text: String, images: [[String: Any]]) async -> [String: Any]
+    func remoteCommentUpload(name: String, mime: String, data: String) async -> [String: Any]
+    func remoteSendReview(id: String, text: String, score: Int) async -> [String: Any]
+    func remoteDownloadAdd(id: String, scope: String, index: Int) async -> [String: Any]
+    func remoteDownloadMerge(seriesId: String, outputName: String) async -> [String: Any]
+    func remotePhoneSendCode(phone: String) async -> [String: Any]
+    func remotePhoneLogin(phone: String, code: String, sessionId: String) async -> [String: Any]
 }
 
 public extension RemoteControlDelegate {
@@ -66,8 +75,17 @@ public extension RemoteControlDelegate {
     func remoteLogout() async -> [String: Any] { ["ok": false, "error": "账号退出不可用"] }
     func remoteDownloads() -> [[String: Any]] { [] }
     func remoteDownloadAction(id: String, action: String) async -> [String: Any] { ["ok": false, "error": "下载控制不可用"] }
-    func remoteSendComment(id: String, vid: String, text: String) async -> [String: Any] { ["ok": false, "error": "评论不可用"] }
+    func remoteSendComment(id: String, vid: String, text: String, images: [[String: Any]]) async -> [String: Any] { ["ok": false, "error": "评论不可用"] }
     func remoteSendDanmaku(id: String, vid: String, text: String, offsetMs: Int64) async -> [String: Any] { ["ok": false, "error": "弹幕不可用"] }
+    func remoteCommentLike(commentId: String, liked: Bool) async -> [String: Any] { ["ok": false, "error": "评论点赞不可用"] }
+    func remoteReviewLike(bookId: String, commentId: String, liked: Bool) async -> [String: Any] { ["ok": false, "error": "剧评点赞不可用"] }
+    func remoteCommentReply(id: String, vid: String, commentId: String, text: String, images: [[String: Any]]) async -> [String: Any] { ["ok": false, "error": "回复不可用"] }
+    func remoteCommentUpload(name: String, mime: String, data: String) async -> [String: Any] { ["ok": false, "error": "图片上传不可用"] }
+    func remoteSendReview(id: String, text: String, score: Int) async -> [String: Any] { ["ok": false, "error": "剧评发送不可用"] }
+    func remoteDownloadAdd(id: String, scope: String, index: Int) async -> [String: Any] { ["ok": false, "error": "下载添加不可用"] }
+    func remoteDownloadMerge(seriesId: String, outputName: String) async -> [String: Any] { ["ok": false, "error": "整剧合并不可用"] }
+    func remotePhoneSendCode(phone: String) async -> [String: Any] { ["ok": false, "error": "登录不可用"] }
+    func remotePhoneLogin(phone: String, code: String, sessionId: String) async -> [String: Any] { ["ok": false, "error": "登录不可用"] }
 }
 
 /// 默认桥接：直接操作 PlaybackEngine，并用 CoreAudio 读写系统输出音量。

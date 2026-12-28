@@ -78,13 +78,17 @@ public struct RootView: View {
             if w.title != want { w.title = want }
         })
         .onChange(of: state.path) { newPath in
+            RemoteFocusNavigator.shared.clear()
             refreshMainWindowTitle()
             if state.reopenAccountSwitcherAfterLogin, newPath.last != .login, !state.loginAddAccount {
                 showAccountSwitcher = true
                 state.reopenAccountSwitcherAfterLogin = false
             }
         }
-        .onChange(of: state.activeTab) { _ in refreshMainWindowTitle() }
+        .onChange(of: state.activeTab) { _ in
+            RemoteFocusNavigator.shared.clear()
+            refreshMainWindowTitle()
+        }
         .onChange(of: state.autoDetachPlayerRequest) { _ in
             openWindow(id: "player")
             // 独立小窗置顶显示，但把焦点还给主窗口，方便继续浏览/搜索。
@@ -487,15 +491,22 @@ public struct RootView: View {
         case "playpause":
             if inPlayer { state.engine.togglePlayPause() }
         case "ok":
-            if phase == "tap", inPlayer { state.engine.togglePlayPause() }
+            if phase == "tap" {
+                if inPlayer { state.engine.togglePlayPause() }
+                else { RemoteFocusNavigator.shared.activate() }
+            }
         case "left":
-            if inPlayer { state.engine.skip(by: -10) } else { state.goBack() }
+            if inPlayer { state.engine.skip(by: -10) }
+            else { RemoteFocusNavigator.shared.move("left") }
         case "right":
             if inPlayer { state.engine.skip(by: 10) }
+            else { RemoteFocusNavigator.shared.move("right") }
         case "up":
             if inPlayer { state.playEpisode(state.engine.meta.episodeIndex - 1, usePlaybackContext: true) }
+            else { RemoteFocusNavigator.shared.move("up") }
         case "down":
             if inPlayer { state.playEpisode(state.engine.meta.episodeIndex + 1, usePlaybackContext: true) }
+            else { RemoteFocusNavigator.shared.move("down") }
         default:
             break
         }

@@ -1365,13 +1365,43 @@ function openComments(s,episode=0){
   const tabs=seg?h('div',{class:'comment-tabs-sticky'},h('div',{class:'me-seg'},seg)):null;
   const sheet=openSheet({title:live?'剧评和评论':'剧评',body:h('div',{},tabs,list,end)});
   sheet.panel.classList.add('sheet-fixed','comment-sheet');   // 固定高度：评论弹层略高，加载中不会忽高忽低
-  let st={},token=0,composeWrap=null;
+  let st={},token=0,composeWrap=null,composePending=[];
+  async function resolveVid(num){
+    let d=detailCache.get(String(s.id));if(!d)d=await getDetail(String(s.id));
+    const ep=(d.episodes||[]).find(e=>Number(e.number)===num)||(d.episodes||[])[num-1];
+    return ep&&ep.vid?ep.vid:'';
+  }
   if(live){
     const ta=h('textarea',{placeholder:'发一条本集评论…',rows:2,style:'width:100%;box-sizing:border-box;border:1px solid var(--sep);border-radius:12px;background:var(--fill-2);color:var(--t1);padding:10px 12px;font-size:14px;resize:vertical;min-height:44px'});
     const btn=h('button',{class:'btn btn-primary',text:'发送',style:'flex:0 0 auto'});
-    composeWrap=h('div',{style:'padding:10px 16px;display:grid;gap:8px;border-bottom:.5px solid var(--sep)'},ta,h('div',{style:'display:flex;justify-content:flex-end'},btn));
-    btn.onclick=async()=>{const txt=ta.value.trim();if(!txt){toast('请输入评论内容');return}btn.disabled=true;try{let d=detailCache.get(String(s.id));if(!d)d=await getDetail(String(s.id));const num=st.ep||Number(S.tv.episode)||1;const ep=(d.episodes||[]).find(e=>Number(e.number)===num)||(d.episodes||[])[num-1];if(!ep||!ep.vid)throw Error('找不到当前分集评论编号');await api('/api/comments/send',{id:String(s.id),vid:ep.vid,text:txt});ta.value='';toast('评论已发送');load(num)}catch(e){toast(e.message)}finally{btn.disabled=false}};
+    const fi=h('input',{type:'file',accept:'image/*',style:'display:none'});
+    const imgBtn=h('button',{class:'btn btn-fill',text:'添加图片'});
+    const chip=h('span',{class:'hint',hidden:true});
+    imgBtn.onclick=()=>fi.click();
+    fi.onchange=()=>{const f=fi.files&&fi.files[0];if(!f)return;const fr=new FileReader();fr.onload=async()=>{try{const b64=String(fr.result||'').split(',')[1]||'';const r=await api('/api/comments/upload',{name:f.name,mime:f.type||'image/jpeg',data:b64});composePending.push(r.image||{});chip.textContent='已添加图片 '+composePending.length;chip.hidden=false;toast('图片已上传')}catch(e){toast(e.message)}finally{fi.value=''}};fr.readAsDataURL(f)};
+    btn.onclick=async()=>{const txt=ta.value.trim();if(!txt&&!composePending.length){toast('请输入评论内容');return}btn.disabled=true;try{const num=st.ep||Number(S.tv.episode)||1;const vid=await resolveVid(num);if(!vid)throw Error('找不到当前分集评论编号');await api('/api/comments/send',{id:String(s.id),vid,text:txt,images:composePending});ta.value='';composePending=[];chip.hidden=true;toast('评论已发送');load(num)}catch(e){toast(e.message)}finally{btn.disabled=false}};
+    composeWrap=h('div',{style:'padding:10px 16px;display:grid;gap:8px;border-bottom:.5px solid var(--sep)'},ta,h('div',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap'},imgBtn,fi,chip,h('span',{style:'flex:1'}),btn));
     sheet.body.insertBefore(composeWrap,sheet.body.children[1]||null);
+  }
+  function openReplies(c){
+    const rList=h('div'),rEnd=h('div',{class:'list-end'});let offset='',busy=false,more=true,seen=new Set();
+    const ta=h('textarea',{placeholder:'回复 '+(c.name||'观众')+'…',rows:2,style:'width:100%;box-sizing:border-box;border:1px solid var(--sep);border-radius:12px;background:var(--fill-2);color:var(--t1);padding:10px 12px;font-size:14px;min-height:40px'});
+    const send=h('button',{class:'btn btn-primary',text:'回复'});
+    send.onclick=async()=>{const txt=ta.value.trim();if(!txt){toast('请输入回复内容');return}send.disabled=true;try{const vid=await resolveVid(st.ep);if(!vid)throw Error('找不到当前分集评论编号');await api('/api/comments/reply',{id:s.id,vid,commentId:c.id,text:txt});ta.value='';toast('回复已发送');offset='';more=true;seen=new Set();rList.replaceChildren();rEnd.replaceChildren();load()}catch(e){toast(e.message)}finally{send.disabled=false}};
+    async function load(){
+      if(busy||!more)return;busy=true;
+      try{const j=await api('/api/comments/replies?id='+s.id+'&commentId='+encodeURIComponent(c.id)+'&episode='+encodeURIComponent(st.ep||0)+'&offset='+encodeURIComponent(offset));offset=j.offset||'';more=!!j.more;
+        for(const r of j.items||[]){if(seen.has(r.id))continue;seen.add(r.id);const imgs=(Array.isArray(r.images)?r.images:[]).filter(u=>typeof u==='string'&&u);const name=r.name||'观众';const av=h('div',{class:'avatar',style:'background:'+AVATAR[[...name].reduce((a,ch)=>a+ch.charCodeAt(0),0)%AVATAR.length],text:[...name][0]});if(/^https?:/.test(r.avatar||'')){const im=h('img',{alt:'',referrerpolicy:'no-referrer',loading:'lazy'});im.onload=()=>im.classList.add('ready');im.onerror=()=>im.remove();im.src=r.avatar;av.append(im)}
+          const tx=h('div',{class:'comment-text'});appendText(tx,r.text);
+          rList.append(h('article',{class:'comment'},av,h('div',{class:'comment-main'},h('div',{class:'comment-top'},h('strong',{text:name}),h('span',{},icon('heart'),String(r.likes||0))),tx,imgs.length?h('div',{class:'comment-imgs'},imgs.slice(0,3).map(u=>{const im=h('img');loadImg(im,u,true);return im})):null)));
+        }
+        rEnd.replaceChildren(more?h('span',{text:'上滑加载更多'}):h('span',{text:rList.childElementCount?'没有更多回复':'还没有回复'}));
+      }catch(e){rEnd.replaceChildren(h('span',{text:e.message}))}
+      finally{busy=false}
+    }
+    const rs=openSheet({title:'回复',body:h('div',{},h('div',{style:'padding:10px 16px;border-bottom:.5px solid var(--sep);display:grid;gap:8px'},ta,h('div',{style:'display:flex;justify-content:flex-end'},send)),rList,rEnd)});
+    rs.body.addEventListener('scroll',()=>{const b=rs.body;if(b.scrollTop+b.clientHeight>b.scrollHeight-260)load()},{passive:true});
+    load();
   }
   function load(ep){
     token++;st={ep,offset:0,more:true,busy:false,seen:new Set()};list.replaceChildren();end.replaceChildren(h('span',{text:'正在加载…'}));if(composeWrap)composeWrap.hidden=!ep;
@@ -1396,8 +1426,12 @@ function openComments(s,episode=0){
         /* 真实头像：图片铺在首字占位上，加载成功后淡入；加载失败仍保留首字 */
         const av=h('div',{class:'avatar',style:'background:'+AVATAR[[...name].reduce((a,ch)=>a+ch.charCodeAt(0),0)%AVATAR.length],text:[...name][0]});
         if(/^https?:/.test(c.avatar||'')){const im=h('img',{alt:'',referrerpolicy:'no-referrer',decoding:'async',loading:'lazy'});im.onload=()=>im.classList.add('ready');im.onerror=()=>im.remove();im.src=c.avatar;av.append(im)}
+        const isReview=!st.ep;
+        const likeBtn=h('button',{class:'link',style:'display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;color:'+(c.liked?'var(--accent)':'var(--t2)')},icon('heart'),String(c.likes||0));
+        likeBtn.onclick=async()=>{likeBtn.disabled=true;const was=!!c.liked,want=!was;try{const r=isReview?await api('/api/reviews/like',{bookId:s.id,commentId:c.id,liked:want}):await api('/api/comments/like',{commentId:c.id,liked:want});c.liked=r.liked??want;c.likes=Math.max(0,Number(c.likes||0)+((c.liked?1:0)-(was?1:0)));likeBtn.style.color=c.liked?'var(--accent)':'var(--t2)';likeBtn.replaceChildren(icon('heart'),String(c.likes||0))}catch(e){toast(e.message)}finally{likeBtn.disabled=false}};
+        const replyBtn=isReview?null:h('button',{class:'link',style:'border:0;background:none;padding:0',text:c.replyCount>0?('回复 '+c.replyCount):'回复',onclick:()=>openReplies(c)});
         list.append(h('article',{class:'comment'},av,
-          h('div',{class:'comment-main'},h('div',{class:'comment-top'},h('strong',{text:name}),h('span',{},icon('heart'),String(c.likes||0))),text,
+          h('div',{class:'comment-main'},h('div',{class:'comment-top'},h('strong',{text:name}),h('span',{style:'display:inline-flex;align-items:center;gap:8px'},likeBtn,replyBtn)),text,
             imgs.length?h('div',{class:'comment-imgs'},imgs.slice(0,3).map(u=>{const im=h('img');loadImg(im,u,true);return im})):null)));
       }
       end.replaceChildren(st.more?h('span',{text:'上滑加载更多'}):h('span',{text:list.childElementCount?'没有更多评论了':'还没有评论'}));
@@ -1567,11 +1601,12 @@ function DetailPage(route){
   const favBtn=h('button',{class:'btn btn-fill pressable',disabled:true},icon('star'),'追剧');
   const comBtn=h('button',{class:'btn btn-fill pressable',onclick:()=>openComments(s)},icon('bubble'),'评论');
   const resvBtn=h('button',{class:'btn btn-fill pressable',disabled:true},icon('bell'),'预约上线');
+  const dlBtn=h('button',{class:'btn btn-fill pressable',disabled:true},icon('grid'),'下载剧集');
   const eps=episodePanel({onPick:(ser,index)=>play(ser,index)});
   const el=h('section',{class:'page detail'},h('div',{class:'detail-bg'},bgImg),navbar({title:s.title,left:[backBtn(),barTitle],cls:'detail-navbar'}),
     h('div',{class:'detail-content'},
       h('div',{class:'detail-head'},h('div',{class:'poster'},posterImg),h('div',{class:'meta'},title,pills,intro)),
-      h('div',{class:'detail-actions'},primary,resvBtn,h('div',{class:'row'},favBtn,comBtn)),eps.el));
+      h('div',{class:'detail-actions'},primary,resvBtn,dlBtn,h('div',{class:'row'},favBtn,comBtn)),eps.el));
   loadImg(posterImg,s.cover,true);loadImg(bgImg,s.cover,true);
   let d=null;
   function paintPills(){pills.replaceChildren(...[d?.episodes?.length?'全 '+d.episodes.length+' 集':epText(s),s.heat].filter(Boolean).map(t=>h('span',{class:'pill',text:t})),
@@ -1584,9 +1619,11 @@ function DetailPage(route){
     primary.onclick=()=>live?switchTab('remote'):play(s,d?.lastEpisode?(d.lastIndex||0):0,!!d?.lastEpisode);
     favBtn.disabled=!d;favBtn.classList.toggle('on',!!d?.favorite);favBtn.replaceChildren(icon(d?.favorite?'star-fill':'star'),d?.favorite?'已追剧':'追剧');
     const hasEps=!!(d?.episodes&&d.episodes.length);resvBtn.hidden=!d||hasEps||isOtherID(s.id);resvBtn.disabled=!d;resvBtn.classList.toggle('on',!!d?.reserved);resvBtn.replaceChildren(icon(d?.reserved?'check':'bell'),d?.reserved?'已预约':'预约上线');
+    dlBtn.hidden=!d||!hasEps||isOtherID(s.id);dlBtn.disabled=!d;
   }
   favBtn.onclick=async()=>{if(!d)return;favBtn.disabled=true;try{d.favorite=await setFavorite(s,!d.favorite)}catch(e){toast(e.message)}finally{paintAll()}};
   resvBtn.onclick=async()=>{if(!d)return;resvBtn.disabled=true;try{const want=!d.reserved;const j=await api('/api/reservation',{id:s.id,add:want});if(j.ok===false)throw Error(j.error||'预约失败');d.reserved=!!j.reservation;toast(d.reserved?'已预约上线':'已取消预约');paintAll()}catch(e){toast(e.message)}finally{resvBtn.disabled=false}};
+  dlBtn.onclick=()=>{if(!d||!d.episodes?.length)return;const n=(d.episodes||[]).length;const acts=[];if(n>10)acts.push({label:'下载前 10 集',scope:'first'});acts.push({label:'下载全部 '+n+' 集',scope:'all'});acts.push({label:'只下载第 1 集',scope:'episode',index:0});openSheet({title:'下载剧集',body:h('div',{},...acts.map(a=>h('button',{class:'option',onclick:async()=>{history.back();try{const r=await api('/api/download/add',{id:s.id,scope:a.scope,index:a.index??0});toast('已加入下载队列'+(r.count?'：'+r.count+' 集':''))}catch(e){toast(e.message)}}},a.label)))});};
   paintPills();
   async function load(){
     try{d=await getDetail(s.id);
@@ -1996,6 +2033,7 @@ function SettingsPage(){
       if(a.key==='notice'){ask({title:'使用须知',message:NOTICE,actions:[{label:'好',value:'',style:'strong'}]});return}
       if(a.key==='diag'){diagnostics();return}
       if(a.confirm&&await ask({title:a.title+'？',message:a.confirm,actions:[{label:'取消',value:''},{label:'确定',value:'y',style:'danger strong'}]})!=='y')return;
+      if(a.key==='login_account'){openLoginSheet();return}
       if(a.key==='switch_account'){try{await api('/api/accounts/switch',{id:a.id});data=await api('/api/tv/settings');render();toast('已切换账号')}catch(e){toast(e.message)}return}
       if(a.key==='logout'){try{await api('/api/logout',{});data=await api('/api/tv/settings');render();toast('已退出当前账号')}catch(e){toast(e.message)}return}
       await setTv(a.key,true);toast('已完成')};
@@ -2027,6 +2065,19 @@ function SettingsPage(){
   return {el,title:'设置'};
 }
 
+async function openLoginSheet(){
+  const inpStyle='height:48px;font-size:16px;text-align:left;padding:0 14px;letter-spacing:0';
+  const phoneIn=h('input',{type:'tel',inputmode:'numeric',placeholder:'手机号',style:inpStyle});
+  const codeIn=h('input',{type:'text',inputmode:'numeric',placeholder:'短信验证码',style:inpStyle+'flex:1;min-width:0'});
+  const msg=h('div',{class:'hint',text:'验证码会发送到手机号；登录后电视端同步切换到该账号'});
+  const sendBtn=h('button',{class:'btn btn-fill',text:'获取验证码'});
+  const loginBtn=h('button',{class:'btn btn-primary btn-block',text:'登录'});
+  let sessionId='',busy=false;
+  sendBtn.onclick=async()=>{if(busy)return;const p=phoneIn.value.trim();if(!/^\d{6,}$/.test(p)){msg.textContent='请输入正确的手机号';return}busy=true;sendBtn.disabled=true;try{const j=await api('/api/login/phone/send',{phone:p});sessionId=j.sessionId||'';msg.textContent=j.message||'验证码已发送';if(!sessionId)throw Error('未获取到登录会话')}catch(e){msg.textContent=e.message}finally{busy=false;sendBtn.disabled=false}};
+  loginBtn.onclick=async()=>{if(busy)return;const p=phoneIn.value.trim(),c=codeIn.value.trim();if(!sessionId){msg.textContent='请先获取验证码';return}if(!c){msg.textContent='请输入验证码';return}busy=true;loginBtn.disabled=true;try{await api('/api/login/phone/login',{phone:p,code:c,sessionId});toast('登录成功');history.back();setTimeout(()=>location.reload(),700)}catch(e){msg.textContent=e.message}finally{busy=false;loginBtn.disabled=false}};
+  openSheet({title:'登录红果账号',body:h('div',{class:'time-sheet'},h('div',{style:'display:grid;gap:10px'},phoneIn,h('div',{style:'display:flex;gap:8px'},codeIn,sendBtn),msg,loginBtn))});
+}
+
 async function openDownloadsSheet(){
   const body=h('div',{class:'detail-sheet'});
   async function load(){
@@ -2034,7 +2085,10 @@ async function openDownloadsSheet(){
     const items=j.items||[];
     if(!items.length){body.replaceChildren(h('div',{class:'list-end'},h('span',{text:'电视上没有下载任务'})));return}
     const act=async(id,action)=>{try{await api('/api/download/action',{id,action});await load();toast('已操作')}catch(e){toast(e.message)}};
-    body.replaceChildren(...items.map(t=>{
+    const mergeAct=async(sid,title)=>{try{await api('/api/download/merge',{seriesId:sid,outputName:title||''});await load();toast('整剧合并完成')}catch(e){toast(e.message)}};
+    const g={};items.forEach(t=>{if(t.status==='completed'&&t.seriesId)g[t.seriesId]=(g[t.seriesId]||0)+1});
+    const merges=Object.entries(g).filter(([,n])=>n>=2).map(([sid,n])=>{const it=items.find(t=>t.seriesId===sid)||{};return h('button',{class:'btn btn-fill',text:'合并 '+(it.title||'本剧')+'（'+n+' 集）',onclick:()=>mergeAct(sid,it.title||'')})});
+    const list=[...items.map(t=>{
       const pct=Math.max(0,Math.min(100,Math.round((t.progress||0)*100)));
       const st=h('div',{style:'font-size:12px;color:var(--t2);margin-top:4px',text:(t.statusLabel||t.status||'')+' · '+pct+'% · 第 '+(t.episode||1)+' 集'+(t.error?' · '+t.error:'')});
       const bar=h('div',{style:'height:4px;border-radius:2px;background:var(--fill-2);margin-top:8px;overflow:hidden'},h('div',{style:'height:100%;width:'+pct+'%;background:var(--accent)'}));
@@ -2044,7 +2098,8 @@ async function openDownloadsSheet(){
       if(t.status==='completed')btns.append(h('button',{class:'btn btn-fill',text:'打开',onclick:()=>act(t.id,'open')}));
       btns.append(h('button',{class:'btn btn-fill',text:'删除',onclick:()=>act(t.id,'delete')}));
       return h('div',{style:'padding:12px;border-radius:14px;background:var(--fill-2);margin-bottom:10px'},h('div',{style:'font-size:15px;font-weight:600',text:t.title||'未命名'}),st,bar,btns);
-    }));
+    })];
+    body.replaceChildren(...(merges.length?[h('div',{style:'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px'},...merges)]:[]),...list);
   }
   await load();
   openSheet({title:'下载任务',body});
