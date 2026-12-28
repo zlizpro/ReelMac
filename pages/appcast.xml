@@ -3,36 +3,52 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.1.0</title>
-            <pubDate>Sun, 27 Dec 2026 17:43:24 +0800</pubDate>
-            <sparkle:version>1</sparkle:version>
-            <sparkle:shortVersionString>0.1.0</sparkle:shortVersionString>
+            <title>0.2.0</title>
+            <pubDate>Mon, 28 Dec 2026 10:14:02 +0800</pubDate>
+            <sparkle:version>2</sparkle:version>
+            <sparkle:shortVersionString>0.2.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.1.0
+            <description sparkle:format="markdown"><![CDATA[## 幕客（ReelMac）0.2.0
 
-首个公开版本。
+自 0.1.0 以来的功能与稳定性大版本；Universal（Apple Silicon + Intel）通用二进制。
 
-### 主要功能
+### 播放器
+- 在线「多集合一」：本季合并为连续时间轴，进度条可跨集拖动，标题与合集胶囊显示集数
+- 系统画中画（PiP，顶部「画中画」/ `I`）、Now Playing 控制中心信息与媒体键
+- 当前画面 PNG 截图到 `~/Downloads/幕客截图/`
+- 画面适应 / 铺满裁切 / 虚化氛围、0°/90°/180°/270° 旋转
+- 倍速 0.25×–2.0×（滑块 + S/D、[ / ]）、长按空格 350ms 纯净 2×、A 自动连播
+- 按剧记忆跳过片头/片尾；45 秒卡顿看门狗与备用线路轮换；防休眠
+- 播放诊断「一键自动修复」：刷新取流 → 换清晰度 → 备用线路，展示修复记录
+- 分享链接 / 剧集 ID 粘贴即可搜索定位
 
-- 桌面短剧浏览：首页推荐、爆款轮播、8 个榜单、分类筛选、搜索、收藏、历史、预约、下载
-- 播放器：AVPlayer 播放、清晰度切换、倍速、选集、自动连播、弹幕、环境光、独立播放窗口
-- 三源内容：红果 / 西饭 / 河马
-- 手机遥控：局域网扫码遥控（网页遥控 + 果多 TV 协议兼容）、搜索、收藏、选集、进度控制
-- 关怀：观看时长提醒、休息锁屏
-- 自动更新：Sparkle 2（应用更新 + lvguo-core 热更新）
-- 原生 SwiftUI 界面，浅色 / 深色主题，简体中文菜单栏
+### 数据与同步
+- SQLite WAL 主存储（`reelmac.sqlite3`），JSON 镜像/备份自动修复；JSON 双文件损坏仍可从 SQLite 恢复
+- 离线待同步队列（收藏、历史删除、观看进度）：未登录或云端失败入队，启动/登录/每 60 秒回放
+- 修复幕客状态与 lvguo-core `library.json` 同名互相覆盖
+
+### 安全 / 片源 / 手机遥控
+- 西饭 / 河马片源策略改为 Ed25519 签名 JSON：内置签名 v1 + 本地/远程更新 + `.bak` 回滚；设置页「片源策略」卡片
+- 手机遥控：同步电视搜索框、操作电视弹窗（使用须知/更新提示/休息屏）、预约上线接口
+- 手机遥控页按浏览器语言切换 English / 繁體中文
+
+### 本地化与桌面
+- English / 繁體中文界面：侧边栏、设置、播放器、玻璃菜单、登录、诊断、首页/搜索/收藏与动态文案（Episode N / 合集 N 集等）
+- Universal 通用二进制：arm64 + x86_64（App、lvguo-core、Sparkle）
+- 中文系统安装名「幕客.app」，英文/繁体系统显示 ReelMac
 
 ### 安装说明
-
-- 要求 macOS 13 及以上
+- 要求 macOS 13 及以上（Apple Silicon 或 Intel）
 - 当前版本为自签名（未公证）：首次打开若提示无法验证开发者，请在「应用程序」中右键幕客 → 打开；或执行：
   ```bash
   xattr -dr com.apple.quarantine "/Applications/ReelMac.app"
   ```
 - 首次打开后后续版本通过 Sparkle 自动更新
+- 官方 Core 渠道为 1.5.2 签名基线
+
+完整更新记录见仓库 `CHANGELOG.md`。
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.1.0/ReelMac-0.1.0.dmg" length="6212921" type="application/octet-stream" sparkle:edSignature="EFwBTH9yp7r0PwGlGtNOB3QkJz9lNqRDgAqoAnJpCvdaHuUPqEF/7YPqrjUdoDgTcLFFDsITe6ggzqPn2sMMAA=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.2.0/ReelMac-0.2.0.dmg" length="12526514" type="application/octet-stream" sparkle:edSignature="2Gjwdg6LbhrwhFauzAKscygv7SChziEWqgtSzuhgFdrl4oz/bCn2Ilog+mR1g8E7f4w8UBsw29HbU0QqxnKKDQ=="/>
         </item>
     </channel>
 </rss>
