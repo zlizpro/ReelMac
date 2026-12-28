@@ -55,6 +55,7 @@ struct IndependentPlayerView: View {
             }
             .onChange(of: state.isPlayerDetached) { detached in
                 if !detached {
+                    state.autoDetachedCompact = false
                     focusMainWindow()
                     window?.close()
                 }
@@ -75,6 +76,7 @@ struct IndependentPlayerView: View {
                 guard let closing = note.object as? NSWindow, closing === window else { return }
                 if state.isPlayerDetached {
                     state.isPlayerDetached = false
+                    state.autoDetachedCompact = false
                     state.engine.pause()
                 }
             }
@@ -82,6 +84,7 @@ struct IndependentPlayerView: View {
                 // 用户点独立窗口红叉关闭：暂停并回到主窗口（主窗口若仍在）。
                 if state.isPlayerDetached {
                     state.isPlayerDetached = false
+                    state.autoDetachedCompact = false
                     state.engine.pause()
                 }
             }
@@ -141,8 +144,9 @@ struct IndependentPlayerView: View {
 
         let screen = window.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let maxW = visible.width * 0.72
-        let maxH = visible.height * 0.84
+        let compact = state.autoDetachedCompact
+        let maxW = visible.width * (compact ? 0.36 : 0.72)
+        let maxH = visible.height * (compact ? 0.42 : 0.84)
         var w = maxW
         var h = w / ratio
         if h > maxH {
@@ -154,7 +158,15 @@ struct IndependentPlayerView: View {
         let size = NSSize(width: round(w), height: round(h))
         window.setContentSize(size)
         if first || !didPosition || force {
-            window.center()
+            if compact {
+                var frame = window.frame
+                let margin: CGFloat = 18
+                frame.origin.x = visible.maxX - frame.width - margin
+                frame.origin.y = visible.maxY - frame.height - margin
+                window.setFrame(frame, display: true)
+            } else {
+                window.center()
+            }
         } else {
             var frame = window.frame
             if frame.maxX > visible.maxX { frame.origin.x = visible.maxX - frame.width }

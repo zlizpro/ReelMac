@@ -86,6 +86,8 @@ public final class AppState: ObservableObject {
     @Published public var rankBoard = "ranklist_hot_sc"
     @Published public var isPlayerDetached = false
     @Published public var playerWindowAlwaysOnTop = false
+    @Published public var autoDetachPlayerRequest = 0
+    @Published public var autoDetachedCompact = false
     @Published public var path: [AppRoute] = []
     @Published public var home: HomeResponse?
     @Published public var homeDeck = HomeDeck()
@@ -1328,10 +1330,15 @@ public final class AppState: ObservableObject {
 
     // MARK: - 导航与播放
 
-    public func selectTab(_ tab: MainTab) {
+    public func selectTab(_ tab: MainTab, autoDetachPlayer: Bool = true) {
+        if autoDetachPlayer, path.last?.isPlayer == true, hasLivePlayback {
+            detachEmbeddedPlayerForBrowsing(to: tab)
+            return
+        }
         if path.last?.isPlayer == true {
             engine.pause()
             isPlayerDetached = false
+            autoDetachedCompact = false
         }
         activeTab = tab
         path.removeAll()
@@ -1339,11 +1346,33 @@ public final class AppState: ObservableObject {
         if tab == .history { historyItems = store.history() }
     }
 
+    /// 正在内嵌播放器播放时换栏目：不暂停，自动转到独立播放器继续播放。
+    private var hasLivePlayback: Bool {
+        switch engine.state {
+        case .loading, .playing, .paused, .buffering: return true
+        default: return false
+        }
+    }
+
+    private func detachEmbeddedPlayerForBrowsing(to tab: MainTab) {
+        syncMenuConfig()
+        isPlayerDetached = true
+        autoDetachedCompact = true
+        playerWindowAlwaysOnTop = true
+        activeTab = tab
+        path.removeAll()
+        preview.cancel()
+        if tab == .history { historyItems = store.history() }
+        autoDetachPlayerRequest &+= 1
+        showNotice("已自动转入独立播放器继续播放", seconds: 2.2)
+    }
+
     /// 收回独立播放器：主窗口切回内嵌播放器，独立窗口自行关闭，播放不中断。
     public func attachPlayer() {
         guard isPlayerDetached else { return }
         let id = playbackDetail?.id ?? detail?.id ?? engine.meta.seriesId
         isPlayerDetached = false
+        autoDetachedCompact = false
         if !id.isEmpty { path = [.detail(id), .player(id)] }
     }
 
@@ -1364,6 +1393,7 @@ public final class AppState: ObservableObject {
         if leavingPlayer {
             engine.pause()
             isPlayerDetached = false
+            autoDetachedCompact = false
         }
         if !path.isEmpty { path.removeLast() }
         else if activeTab != .home { activeTab = .home }
@@ -2661,7 +2691,7 @@ extension AppState: RemoteControlDelegate {
             }
         case "home":
             engine.pause()
-            selectTab(.home)
+            selectTab(.home, autoDetachPlayer: false)
         case "playpause":
             engine.togglePlayPause()
         default: break
@@ -2698,7 +2728,7 @@ extension AppState: RemoteControlDelegate {
                                             object: nil, userInfo: ["panel": panel])
         case "home":
             engine.pause()
-            selectTab(.home)
+            selectTab(.home, autoDetachPlayer: false)
         default:
             _ = bridge.remoteControl(action, body: body)
         }
@@ -2780,7 +2810,7 @@ extension AppState: RemoteControlDelegate {
     public func remoteInput(text: String, submit: Bool) -> Bool {
         searchQuery = text
         // 手机通过「扫码输入」(#search) 打字时，电视自动切到搜索页并保持同步；
-        // 若当前在播放页，selectTab 会暂停并回到搜索页。
+        // 若当前正在播放，会转入独立播放器继续播放，不打断视频。
         if activeTab != .search || !path.isEmpty {
             selectTab(.search)
         }

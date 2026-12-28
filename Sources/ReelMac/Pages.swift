@@ -1932,6 +1932,7 @@ public struct PlayerContainerView: View {
         guard !inIndependentWindow, !state.isPlayerDetached else { return }
         let seriesId = state.playbackDetail?.id ?? state.detail?.id ?? state.engine.meta.seriesId
         state.syncMenuConfig()
+        state.autoDetachedCompact = false
         state.isPlayerDetached = true
         state.path = seriesId.isEmpty ? [] : [.detail(seriesId)]
         openWindow(id: "player")

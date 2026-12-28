@@ -10,6 +10,7 @@ public struct RootView: View {
     @State private var showAccountSwitcher = false
     @State private var searchFocusRequest = 0
     @State private var hostWindow: NSWindow?
+    @Environment(\.openWindow) private var openWindow
 
     public init(state: AppState) {
         self.state = state
@@ -84,6 +85,17 @@ public struct RootView: View {
             }
         }
         .onChange(of: state.activeTab) { _ in refreshMainWindowTitle() }
+        .onChange(of: state.autoDetachPlayerRequest) { _ in
+            openWindow(id: "player")
+            // 独立小窗置顶显示，但把焦点还给主窗口，方便继续浏览/搜索。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                if let w = hostWindow {
+                    NSApp.unhide(nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                    w.makeKeyAndOrderFront(nil)
+                }
+            }
+        }
         .onChange(of: state.detail?.title) { _ in refreshMainWindowTitle() }
         .onChange(of: state.nowPlayingEpisodeNo) { _ in refreshMainWindowTitle() }
         .preferredColorScheme(state.isDark ? .dark : .light)
@@ -110,8 +122,7 @@ public struct RootView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .guoduoFocusSearch)) { _ in
             if state.path.last?.isPlayer == true {
-                state.path = []
-                state.activeTab = .search
+                state.selectTab(.search, autoDetachPlayer: true)
             }
             searchFocusRequest += 1
         }
@@ -230,7 +241,7 @@ public struct RootView: View {
     private func navButton(_ tab: MainTab) -> some View {
         let selected = state.path.isEmpty && state.activeTab == tab
         return Button {
-            state.selectTab(tab)
+            state.selectTab(tab, autoDetachPlayer: true)
         } label: {
             HStack(spacing: sidebarCollapsed ? 0 : 9) {
                 Image(systemName: tab.symbol)
@@ -475,7 +486,7 @@ public struct RootView: View {
             } else { state.goBack() }
         case "home":
             state.engine.pause()
-            state.selectTab(.home)
+            state.selectTab(.home, autoDetachPlayer: false)
         case "playpause":
             if inPlayer { state.engine.togglePlayPause() }
         case "ok":
