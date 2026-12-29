@@ -107,10 +107,18 @@ public final class CatalogService {
 
     // MARK: - 播放与互动
 
-    public func play(vid: String, fresh: Bool = false) throws -> PlayResponse {
+    public func play(vid: String, fresh: Bool = false, quality: String = "",
+                     prefetch: Bool = false) throws -> PlayResponse {
         var params: [String: Any] = ["vid": vid]
         if fresh { params["fresh"] = true }
+        if !quality.isEmpty { params["q"] = quality }
+        if prefetch { params["prefetch"] = true }
         return try call("play", params: params, as: PlayResponse.self)
+    }
+
+    /// 让核心 media_server 预热指定分集的媒体缓存（不播放）。
+    public func prefetch(vid: String, quality: String = "") {
+        _ = try? play(vid: vid, quality: quality, prefetch: true)
     }
 
     public func danmaku(id: String, vid: String, durationSec: Int = 0) throws -> DanmakuResponse {

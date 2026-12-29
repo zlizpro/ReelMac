@@ -737,3 +737,29 @@ final class PlayerLayoutTests: XCTestCase {
         XCTAssertEqual(PlayerView.controlLayout(forWidth: 1280), .full)
     }
 }
+
+final class AdaptiveQualityTests: XCTestCase {
+    private func gear(_ def: String, shortSide: Int) -> Gear {
+        Gear(definition: def, codec: "h264", fps: nil,
+             width: shortSide, height: Int(Double(shortSide) * 16.0 / 9.0),
+             mainUrl: "http://127.0.0.1/\(def)")
+    }
+
+    func testAutoPickGearUsesBandwidthWhenMeasured() {
+        let gears = [gear("1080p", shortSide: 1080), gear("720p", shortSide: 720),
+                     gear("480p", shortSide: 480), gear("360p", shortSide: 360)]
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: nil)?.definition, "1080p")
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: 3_000_000)?.definition, "1080p")
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: 1_500_000)?.definition, "720p")
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: 1_400_000)?.definition, "720p")
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: 1_300_000)?.definition, "480p")
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: 900_000)?.definition, "360p")
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: 1)?.definition, "360p")
+    }
+
+    func testAutoPickGearRespectsMaxShortSide() {
+        let gears = [gear("1080p", shortSide: 1080), gear("720p", shortSide: 720)]
+        XCTAssertEqual(MediaService.autoPickGear(gears, bps: 10_000_000, maxShortSide: 720)?.definition, "720p")
+    }
+
+}

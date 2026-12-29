@@ -386,6 +386,7 @@ extension AppState {
             Task.detached { [weak self] in
                 guard let list = try? media.gears(for: nextEp.vid),
                       let gear = media.pickGear(list, prefer: quality) else { return }
+                media.prefetch(vid: nextEp.vid, quality: gear.definition)
                 await MainActor.run {
                     guard let self, self.prefs.gaplessPlayback, self.prefs.autoplayNext, !self.prefs.singleLoop, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
                           self.engine.meta.episodeIndex == currentIndex else { return }

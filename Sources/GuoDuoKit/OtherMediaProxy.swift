@@ -27,6 +27,8 @@ public final class OtherMediaProxy: @unchecked Sendable {
     private let lock = NSLock()
     private let startLock = NSLock()
     private let validator: @Sendable (URL) async -> Bool
+    private let sessionDelegate: ProxySessionDelegate
+    private let upstreamSession: URLSession
 
     private var targets: [String: Target] = [:]
     private var targetOrder: [String] = []
@@ -40,6 +42,22 @@ public final class OtherMediaProxy: @unchecked Sendable {
         return await SSRFGuard.resolveAllPublic(host)
     }) {
         validator = validateTarget
+        let delegate = ProxySessionDelegate()
+        self.sessionDelegate = delegate
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 300
+        configuration.httpMaximumConnectionsPerHost = 4
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        self.upstreamSession = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    }
+
+    fileprivate func makeUpstreamTask(context: StreamContext, request: URLRequest,
+                                      generation: Int) -> URLSessionDataTask {
+        let task = upstreamSession.dataTask(with: request)
+        sessionDelegate.register(taskIdentifier: task.taskIdentifier, context: context,
+                                 generation: generation)
+        return task
     }
 
     /// 注册一个上游地址并返回一次性代理地址。默认只接受公网 HTTPS 上游。
@@ -206,7 +224,6 @@ public final class OtherMediaProxy: @unchecked Sendable {
         private var responseSent = false
         private var closed = false
         private var generation = 0
-        private var session: URLSession?
         private var task: URLSessionDataTask?
 
         init(proxy: OtherMediaProxy, connection: NWConnection) {
@@ -304,7 +321,6 @@ public final class OtherMediaProxy: @unchecked Sendable {
         private func openUpstream(_ url: URL, hop: Int) {
             guard let target else { return }
             cancelUpstream()
-            generatorAdvance()
             let gen = generation
             var req = URLRequest(url: url)
             req.httpMethod = headOnly ? "HEAD" : "GET"
@@ -314,18 +330,8 @@ public final class OtherMediaProxy: @unchecked Sendable {
             if let currentReferer, !currentReferer.isEmpty {
                 req.setValue(currentReferer, forHTTPHeaderField: "Referer")
             }
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 20
-            configuration.timeoutIntervalForResource = 300
-            configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-            let delegate = ProxyStreamDelegate()
-            delegate.owner = self
-            delegate.generation = gen
-            let opQueue = OperationQueue()
-            opQueue.maxConcurrentOperationCount = 1
-            let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: opQueue)
-            let task = session.dataTask(with: req)
-            self.session = session
+            guard let proxy else { return }
+            let task = proxy.makeUpstreamTask(context: self, request: req, generation: gen)
             self.task = task
             self.redirects = hop
             task.resume()
@@ -336,11 +342,9 @@ public final class OtherMediaProxy: @unchecked Sendable {
         }
 
         private func cancelUpstream() {
+            generatorAdvance()
             task?.cancel()
             task = nil
-            session?.invalidateAndCancel()
-            session = nil
-            generatorAdvance()
         }
 
         fileprivate func receivedResponse(_ response: URLResponse, generation gen: Int) {
@@ -463,9 +467,7 @@ public final class OtherMediaProxy: @unchecked Sendable {
             guard !closed else { return }
             closed = true
             task?.cancel()
-            session?.invalidateAndCancel()
             task = nil
-            session = nil
             connection.cancel()
             proxy?.detach(self)
         }
@@ -490,29 +492,50 @@ public final class OtherMediaProxy: @unchecked Sendable {
         }
     }
 
-    private final class ProxyStreamDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-        weak var owner: StreamContext?
-        var generation = 0
+    private final class ProxySessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private struct Handler {
+            weak var context: StreamContext?
+            let generation: Int
+        }
+
+        private let lock = NSLock()
+        private var handlers: [Int: Handler] = [:]
+
+        func register(taskIdentifier: Int, context: StreamContext, generation: Int) {
+            lock.lock()
+            handlers[taskIdentifier] = Handler(context: context, generation: generation)
+            lock.unlock()
+        }
+
+        private func handler(for taskIdentifier: Int) -> Handler? {
+            lock.lock(); defer { lock.unlock() }
+            return handlers[taskIdentifier]
+        }
+
+        private func remove(_ taskIdentifier: Int) {
+            lock.lock()
+            handlers.removeValue(forKey: taskIdentifier)
+            lock.unlock()
+        }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask,
                         didReceive response: URLResponse,
                         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
             completionHandler(.allow)
-            let owner = self.owner
-            let gen = generation
-            owner?.enqueue { $0.receivedResponse(response, generation: gen) }
+            guard let h = handler(for: dataTask.taskIdentifier) else { return }
+            h.context?.enqueue { $0.receivedResponse(response, generation: h.generation) }
         }
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            let owner = self.owner
-            let gen = generation
-            owner?.enqueue { $0.receivedData(data, generation: gen) }
+            guard let h = handler(for: dataTask.taskIdentifier) else { return }
+            PlaybackNetMeter.shared.add(data.count)
+            h.context?.enqueue { $0.receivedData(data, generation: h.generation) }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            let owner = self.owner
-            let gen = generation
-            owner?.enqueue { $0.completed(error, generation: gen) }
+            guard let h = handler(for: task.taskIdentifier) else { return }
+            remove(task.taskIdentifier)
+            h.context?.enqueue { $0.completed(error, generation: h.generation) }
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask,
