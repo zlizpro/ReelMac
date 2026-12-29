@@ -167,6 +167,7 @@ public final class AppState: ObservableObject {
     private var noticeTask: Task<Void, Never>?
     private var errorDismissTask: Task<Void, Never>?
     private var playbackRecoveryAttempts = 0
+    private var crossSourceRecoveryTried = false
     private var playbackRecoveryTask: Task<Void, Never>?
     private let maxPlaybackRecoveryAttempts = 4
     private var lastCareTick = Date()
@@ -1631,6 +1632,7 @@ public final class AppState: ObservableObject {
         playbackRecoveryTask?.cancel()
         playbackRecoveryTask = nil
         playbackRecoveryAttempts = 0
+        if !forceFresh { crossSourceRecoveryTried = false }
         let ep = detail.episodes[clamped]
         let seriesID = detail.id
         let seriesTitle = detail.title
@@ -1911,6 +1913,7 @@ public final class AppState: ObservableObject {
         playbackRecoveryTask?.cancel()
         playbackRecoveryTask = nil
         playbackRecoveryAttempts = 0
+        crossSourceRecoveryTried = false
         if !OtherSources.isOther(d.id) { media.invalidate(vid) }
         let pos = Int64(max(0, engine.currentTime) * 1000)
         showNotice("正在重试第 \(d.episodes[idx].index) 集…")
@@ -1921,13 +1924,18 @@ public final class AppState: ObservableObject {
     /// 先同清晰度重试，之后按 1080→720→540→480→360 逐级降档；同时加 online=1 绕过异常离线文件。
     private func recoverFromPlaybackFailure(reason: String) {
         guard let d = playbackDetail ?? detail, !d.episodes.isEmpty else { return }
+        let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
+        guard idx >= 0, idx < d.episodes.count else { return }
         guard playbackRecoveryAttempts < maxPlaybackRecoveryAttempts else {
+            if OtherSources.isOther(d.id), !crossSourceRecoveryTried {
+                crossSourceRecoveryTried = true
+                attemptCrossSourceRecovery(detail: d, episodeIndex: idx, position: engine.currentTime)
+                return
+            }
             let friendly = "本集暂无可用播放源（已自动刷新 \(playbackRecoveryAttempts) 次）。可换一集、切换清晰度或稍后重试。"
             if engine.errorMessage != friendly { engine.surfaceFailure(friendly) }
             return
         }
-        let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
-        guard idx >= 0, idx < d.episodes.count else { return }
         playbackRecoveryAttempts += 1
         let attempt = playbackRecoveryAttempts
         let token = playRequestToken
@@ -1975,6 +1983,50 @@ public final class AppState: ObservableObject {
                 } else {
                     self.scheduleNextPlaybackRecovery(reason: errText ?? "没有可用播放清晰度")
                 }
+            }
+        }
+    }
+
+    private func attemptCrossSourceRecovery(detail d: Detail, episodeIndex idx: Int, position: Double) {
+        guard let currentKind = OtherSources.otherSourceKind(of: d.id) else { return }
+        let targetKind: OtherSourceKind = currentKind == .xifan ? .hema : .xifan
+        let ep = d.episodes[idx]
+        let title = d.title
+        let episodeNo = ep.index
+        let token = playRequestToken
+        showNotice("当前片源不可用，正在尝试切换到\(targetKind.label)…", seconds: 2.4)
+        Task.detached { [weak self] in
+            var newDetail: Detail?
+            var targetIndex: Int?
+            do {
+                let page = try await OtherSources.shared.search(source: targetKind.rawValue,
+                                                                keyword: title, page: 1)
+                if let series = pickCrossSourceSeries(page.items, title: title) {
+                    let detail = try await OtherSources.shared.detail(seriesId: series.id)
+                    if let i = pickCrossSourceEpisode(in: detail, episodeNo: episodeNo) {
+                        newDetail = detail
+                        targetIndex = i
+                    }
+                }
+            } catch {
+                // 换源失败时按原错误提示用户，不覆盖当前播放状态。
+            }
+            await MainActor.run { [weak self] in
+                guard let self, self.playRequestToken == token else { return }
+                guard let newDetail, let targetIndex else {
+                    let friendly = "本集暂无可用播放源（已自动刷新 \(self.playbackRecoveryAttempts) 次）。可换一集、切换清晰度或稍后重试。"
+                    if self.engine.errorMessage != friendly { self.engine.surfaceFailure(friendly) }
+                    return
+                }
+                self.detail = newDetail
+                self.playbackDetail = newDetail
+                self.gears = []
+                self.danmaku = []
+                self.comments = []
+                self.path = [.detail(newDetail.id), .player(newDetail.id)]
+                self.showNotice("已切换到\(OtherSources.sourceLabel(forSeriesID: newDetail.id) ?? "其他片源")：\(newDetail.title)")
+                self.playEpisode(targetIndex, startAtMs: Int64(max(0, position) * 1000),
+                                 usePlaybackContext: true, forceFresh: true)
             }
         }
     }

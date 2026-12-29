@@ -186,6 +186,27 @@ public enum SSRFGuard {
     }
 }
 
+public func normalizedOtherTitle(_ raw: String) -> String {
+    raw.lowercased().filter { $0.isLetter || $0.isNumber }
+}
+
+public func pickCrossSourceSeries(_ items: [Series], title: String) -> Series? {
+    let target = normalizedOtherTitle(title)
+    guard !target.isEmpty else { return nil }
+    if let exact = items.first(where: { normalizedOtherTitle($0.title) == target }) {
+        return exact
+    }
+    return items.first { item in
+        let candidate = normalizedOtherTitle(item.title)
+        guard !candidate.isEmpty else { return false }
+        return candidate.contains(target) || target.contains(candidate)
+    }
+}
+
+public func pickCrossSourceEpisode(in detail: Detail, episodeNo: Int) -> Int? {
+    detail.episodes.firstIndex { $0.index == episodeNo && $0.locked != true }
+}
+
 func deriveOtherDefinition(width: Int, height: Int) -> String {
     let short = min(width, height)
     guard short > 0 else { return "自动" }
@@ -271,6 +292,12 @@ public final class OtherSources {
     public static func sourceLabel(forSeriesID id: String) -> String? {
         if id.hasPrefix("xifan:") { return "西饭" }
         if id.hasPrefix("hema:") { return "河马" }
+        return nil
+    }
+
+    public static func otherSourceKind(of id: String) -> OtherSourceKind? {
+        if id.hasPrefix("xifan:") { return .xifan }
+        if id.hasPrefix("hema:") { return .hema }
         return nil
     }
 

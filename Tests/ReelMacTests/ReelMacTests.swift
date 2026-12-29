@@ -675,3 +675,45 @@ final class OtherMediaProxyTests: XCTestCase {
         XCTAssertTrue(referers.contains("https://alt.example/"))
     }
 }
+
+final class CrossSourceRecoveryTests: XCTestCase {
+    private func series(_ id: String, _ title: String) -> Series {
+        Series(id: id, title: title)
+    }
+
+    func testNormalizedTitle() {
+        XCTAssertEqual(normalizedOtherTitle(" 天龙·战神！ "), "天龙战神")
+        XCTAssertEqual(normalizedOtherTitle("ABC 123"), "abc123")
+    }
+
+    func testPickCrossSourceSeriesPrefersExactThenContains() {
+        let items = [series("hema:1", "天龙战神番外"), series("hema:2", "天龙战神")]
+        XCTAssertEqual(pickCrossSourceSeries(items, title: "天龙·战神")?.id, "hema:2")
+        XCTAssertEqual(pickCrossSourceSeries([series("hema:3", "天龙战神 第二季")], title: "天龙战神")?.id, "hema:3")
+        XCTAssertNil(pickCrossSourceSeries([series("hema:4", "别的剧")], title: "天龙战神"))
+        XCTAssertNil(pickCrossSourceSeries(items, title: "  "))
+    }
+
+    func testPickCrossSourceEpisodeSkipsLockedAndMissing() {
+        let detail = Detail(id: "hema:2", title: "天龙战神", cover: nil, intro: nil,
+                            count: 3, serialStatus: nil, statusText: nil, rating: nil,
+                            heat: nil, tag: nil, plays: nil, follows: nil,
+                            multiSeason: false, seasonIndex: nil, relatedAlbumId: nil,
+                            originalBook: nil, bookId: nil, actors: nil, cast: nil,
+                            episodes: [
+                                DetailEpisode(index: 1, title: "一", vid: "hema:2:1", locked: false),
+                                DetailEpisode(index: 2, title: "二", vid: "hema:2:2", locked: true),
+                                DetailEpisode(index: 3, title: "三", vid: "hema:2:3", locked: false)
+                            ])
+        XCTAssertEqual(pickCrossSourceEpisode(in: detail, episodeNo: 1), 0)
+        XCTAssertNil(pickCrossSourceEpisode(in: detail, episodeNo: 2))
+        XCTAssertEqual(pickCrossSourceEpisode(in: detail, episodeNo: 3), 2)
+        XCTAssertNil(pickCrossSourceEpisode(in: detail, episodeNo: 9))
+    }
+
+    func testOtherSourceKind() {
+        XCTAssertEqual(OtherSources.otherSourceKind(of: "xifan:a:b"), .xifan)
+        XCTAssertEqual(OtherSources.otherSourceKind(of: "hema:123"), .hema)
+        XCTAssertNil(OtherSources.otherSourceKind(of: "abc"))
+    }
+}
