@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import ImageIO
 import SwiftUI
 
@@ -152,10 +153,61 @@ final class RMImageLoader {
     static let shared = RMImageLoader()
     private let cache = NSCache<NSString, NSImage>()
     private var inflight: [String: Task<NSImage?, Never>] = [:]
+    private static let diskLimit: Int64 = 300 << 20
+    nonisolated private static let trimLock = NSLock()
+    nonisolated(unsafe) private static var lastTrimAt: TimeInterval = 0
+    nonisolated private static let diskDirectory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return base.appendingPathComponent("reelmac-covers", isDirectory: true)
+    }()
 
     private init() {
         cache.totalCostLimit = 48 * 1024 * 1024
         cache.countLimit = 160
+        try? FileManager.default.createDirectory(at: Self.diskDirectory, withIntermediateDirectories: true)
+    }
+
+    func clearAll() {
+        cache.removeAllObjects()
+        inflight.removeAll()
+        let fm = FileManager.default
+        try? fm.removeItem(at: Self.diskDirectory)
+        try? fm.createDirectory(at: Self.diskDirectory, withIntermediateDirectories: true)
+    }
+
+    nonisolated private static func diskFile(for urlString: String) -> URL {
+        let digest = SHA256.hash(data: Data(urlString.utf8))
+            .map { String(format: "%02x", $0) }.joined()
+        return diskDirectory.appendingPathComponent(digest)
+    }
+
+    nonisolated private static func trimDiskIfNeeded() {
+        trimLock.lock()
+        let now = Date.timeIntervalSinceReferenceDate
+        if now - lastTrimAt < 60 { trimLock.unlock(); return }
+        lastTrimAt = now
+        trimLock.unlock()
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        guard let urls = try? fm.contentsOfDirectory(at: diskDirectory,
+                                                     includingPropertiesForKeys: keys) else { return }
+        struct Entry { let url: URL; let date: Date; let size: Int64 }
+        var entries: [Entry] = []
+        var total: Int64 = 0
+        for u in urls {
+            guard let v = try? u.resourceValues(forKeys: Set(keys)) else { continue }
+            let size = Int64(v.fileSize ?? 0)
+            total += size
+            entries.append(Entry(url: u, date: v.contentModificationDate ?? .distantPast, size: size))
+        }
+        guard total > diskLimit else { return }
+        let target = Int64(Double(diskLimit) * 0.8)
+        for e in entries.sorted(by: { $0.date < $1.date }) {
+            if total <= target { break }
+            try? fm.removeItem(at: e.url)
+            total -= e.size
+        }
     }
 
     func cached(url: String, maxPixel: Int) -> NSImage? {
@@ -168,12 +220,31 @@ final class RMImageLoader {
         if let running = inflight[key] { return await running.value }
         let task = Task.detached(priority: .utility) { () -> NSImage? in
             guard let url = URL(string: urlString) else { return nil }
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 15
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode) else { return nil }
-            return Self.downsample(data: data, maxPixel: maxPixel)
+            let file = Self.diskFile(for: urlString)
+            var bytes: Data?
+            if !url.isFileURL,
+               let cached = try? Data(contentsOf: file), !cached.isEmpty {
+                try? FileManager.default.setAttributes([.modificationDate: Date()],
+                                                       ofItemAtPath: file.path)
+                bytes = cached
+            }
+            if bytes == nil {
+                var request = URLRequest(url: url)
+                request.timeoutInterval = 15
+                request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+                guard let (data, response) = try? await URLSession.shared.data(for: request),
+                      let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode), !data.isEmpty else { return nil }
+                bytes = data
+                if !url.isFileURL {
+                    try? FileManager.default.createDirectory(at: Self.diskDirectory,
+                                                             withIntermediateDirectories: true)
+                    try? data.write(to: file, options: .atomic)
+                    Self.trimDiskIfNeeded()
+                }
+            }
+            guard let bytes, let image = Self.downsample(data: bytes, maxPixel: maxPixel) else { return nil }
+            return image
         }
         inflight[key] = task
         let image = await task.value

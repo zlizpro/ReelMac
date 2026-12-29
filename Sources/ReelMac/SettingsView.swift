@@ -137,8 +137,8 @@ public struct SettingsView: View {
     @State private var coreCustomUrlDraft = ""
     @State private var sourcePolicyURLDraft = ""
 
-    private let qualityLabels = ["360P", "540P", "720P", "1080P"]
-    private let qualityValues = ["360p", "540p", "720p", "1080p"]
+    private let qualityLabels = ["自动", "360P", "540P", "720P", "1080P"]
+    private let qualityValues = ["auto", "360p", "540p", "720p", "1080p"]
 
     public var body: some View {
         HStack(spacing: 0) {
@@ -325,7 +325,7 @@ public struct SettingsView: View {
     private var playbackPage: some View {
         VStack(alignment: .leading, spacing: 16) {
             card("播放体验") {
-                let qIdx = qualityValues.firstIndex(of: state.prefs.quality.lowercased()) ?? 2
+                let qIdx = qualityValues.firstIndex(of: state.prefs.quality.lowercased()) ?? 3
                 row("默认清晰度") {
                     RMSegmented(labels: qualityLabels, index: Binding(
                         get: { qIdx },
@@ -1111,7 +1111,9 @@ public struct SettingsView: View {
                 divider()
                 row("清理缓存", subtitle: "清除封面与页面缓存，不影响账号和下载") {
                     ghostButton("清理") {
-                        PageCache.cleanup()
+                        PageCache.clearAll()
+                        RMImageLoader.shared.clearAll()
+                        Task { await OtherSources.shared.clearCaches() }
                         state.showNotice("缓存已清理")
                     }
                 }

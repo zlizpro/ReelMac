@@ -123,6 +123,15 @@ enum PageCache {
         }
     }
 
+    static func clearAll() {
+        lock.lock()
+        defer { lock.unlock() }
+        let fm = FileManager.default
+        let urls = (try? fm.contentsOfDirectory(at: directory,
+                                               includingPropertiesForKeys: nil)) ?? []
+        for url in urls { try? fm.removeItem(at: url) }
+    }
+
     static func isFresh(_ savedAt: TimeInterval, maxAge: TimeInterval) -> Bool {
         Date().timeIntervalSince1970 - savedAt <= maxAge
     }
