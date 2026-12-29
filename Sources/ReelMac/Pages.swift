@@ -1679,23 +1679,26 @@ public struct SeriesDetailView: View {
                 }
 
                 HStack(spacing: 9) {
-                    if !d.episodes.isEmpty {
+                    if let firstPlayable = d.episodes.firstIndex(where: { $0.locked != true }) {
                         Button {
-                            state.playEpisode(0, startAtMs: 0)
+                            state.playEpisode(firstPlayable, startAtMs: 0)
                         } label: {
-                            Label("播放第 1 集", systemImage: "play.fill")
+                            Label("播放第 \(d.episodes[firstPlayable].index) 集", systemImage: "play.fill")
                         }
                         .buttonStyle(RMPrimaryButtonStyle())
 
-                        if let resume, resume.episodeIndex > 0 {
+                        if let resume, resume.episodeIndex > 0,
+                           let resumeIndex = d.episodes.firstIndex(where: {
+                               $0.index == resume.episodeIndex && $0.locked != true
+                           }) {
                             Button {
-                                state.playEpisode(resume.episodeIndex - 1, startAtMs: Int64(resume.positionMs))
+                                state.playEpisode(resumeIndex, startAtMs: Int64(resume.positionMs))
                             } label: {
                                 Label("续播第 \(resume.episodeIndex) 集", systemImage: "clock.arrow.circlepath")
                             }
                             .buttonStyle(RMGhostButtonStyle())
                         }
-                    } else if OtherSources.isOther(d.id) {
+                    } else if OtherSources.isOther(d.id) || !d.episodes.isEmpty {
                         Text("暂无可免费播放的分集")
                             .font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
                     } else if state.isReserved(d.id) {
@@ -1780,19 +1783,31 @@ public struct SeriesDetailView: View {
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
                 LazyVGrid(columns: episodeColumns, spacing: 7) {
                     ForEach(d.episodes) { ep in
-                        let current = state.detail?.id == d.id && state.engine.meta.episodeIndex == ep.index - 1
+                        let locked = ep.locked == true
+                        let position = d.episodes.firstIndex(where: { $0.vid == ep.vid }) ?? (ep.index - 1)
+                        let current = !locked && state.detail?.id == d.id && state.engine.meta.episodeIndex == position
                         let watched = (state.store.watched(d.id)?.episodeIndex ?? 0) >= ep.index
                         Button {
-                            state.playEpisode(ep.index - 1)
+                            if locked {
+                                state.showNotice("第 \(ep.index) 集当前锁定，请前往官方平台观看")
+                            } else {
+                                state.playEpisode(position)
+                            }
                         } label: {
-                            Text("\(ep.index)")
-                                .font(.system(size: 11, weight: current ? .semibold : .regular))
-                                .foregroundStyle(current ? .white : (watched ? Color.rmMuted : Color.rmText))
-                                .frame(maxWidth: .infinity, minHeight: 32)
-                                .background(current ? Color.rmAccent : (watched ? Color.rmSurface2 : Color.rmSurface),
-                                            in: RoundedRectangle(cornerRadius: 6))
-                                .overlay(RoundedRectangle(cornerRadius: 6)
-                                    .stroke(current ? Color.clear : Color.rmBorder, lineWidth: 1))
+                            HStack(spacing: 2) {
+                                if locked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.system(size: 8, weight: .semibold))
+                                }
+                                Text("\(ep.index)")
+                            }
+                            .font(.system(size: 11, weight: current ? .semibold : .regular))
+                            .foregroundStyle(current ? .white : ((watched || locked) ? Color.rmMuted : Color.rmText))
+                            .frame(maxWidth: .infinity, minHeight: 32)
+                            .background(current ? Color.rmAccent : (watched ? Color.rmSurface2 : Color.rmSurface),
+                                        in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6)
+                                .stroke(current ? Color.clear : Color.rmBorder, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }

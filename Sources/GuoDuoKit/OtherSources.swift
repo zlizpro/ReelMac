@@ -239,6 +239,45 @@ private enum PublicHTTP {
     }
 }
 
+struct OtherMediaResolution: Equatable, Sendable {
+    let url: String
+    let warning: String?
+}
+
+/// HEAD 只用来发现播放地址跳转，不能阻塞起播；跳转后的每一跳都必须通过 SSRF 校验。
+func resolveOtherMediaURL(_ raw: String, maxRedirects: Int = 5,
+                          head: (URL) async throws -> (URL?, Int)) async throws -> OtherMediaResolution {
+    guard let original = URL(string: raw), SSRFGuard.isPublicURL(original),
+          let originalHost = original.host,
+          await SSRFGuard.resolveAllPublic(originalHost) else {
+        throw OtherSourceError.blockedURL
+    }
+    var current = original
+    var hops = 0
+    while hops < maxRedirects {
+        guard SSRFGuard.isPublicURL(current), let host = current.host,
+              await SSRFGuard.resolveAllPublic(host) else { throw OtherSourceError.blockedURL }
+        do {
+            let (next, status) = try await head(current)
+            guard (300..<400).contains(status), let next else {
+                return OtherMediaResolution(url: current.absoluteString, warning: nil)
+            }
+            guard SSRFGuard.isPublicURL(next), let nextHost = next.host,
+                  await SSRFGuard.resolveAllPublic(nextHost) else {
+                throw OtherSourceError.blockedURL
+            }
+            current = next
+            hops += 1
+        } catch let error as OtherSourceError {
+            if case .blockedURL = error { throw error }
+            return OtherMediaResolution(url: original.absoluteString, warning: "解析播放跳转失败，已使用原始地址")
+        } catch {
+            return OtherMediaResolution(url: original.absoluteString, warning: "解析播放跳转失败，已使用原始地址")
+        }
+    }
+    return OtherMediaResolution(url: original.absoluteString, warning: "播放地址跳转次数过多，已使用原始地址")
+}
+
 // MARK: - 西饭 / 河马
 
 public final class OtherSources {
@@ -427,21 +466,10 @@ public final class OtherSources {
             else { path = bp + "/\(slug)" + (pg > 1 ? "/\(pg)" : "") }
             let html = try await hemaGet(path)
             let data = try hemaPageData(html: html)
-            if let dataPage = int(data["page"]), dataPage != pg {
-                throw OtherSourceError.unavailable("河马返回的目录与请求不一致")
-            }
-            if let typeThreeId = data["typeThreeId"] {
-                let tid = str(typeThreeId)
-                if !tid.isEmpty && tid != slug && !(slug == "0" && tid == "0") {
-                    throw OtherSourceError.unavailable("河马返回的目录与请求不一致")
-                }
-            }
+            try validateHemaBrowse(data: data, requestedPage: pg, slug: slug)
             let books = (data["bookList"] as? [[String: Any]]) ?? []
             let items = books.compactMap { hemaSeries($0) }
-            let nextHref = "\(bp)/\(slug)/\(pg + 1)"
-            let more = !items.isEmpty && (html.contains("href=\"\(bp)/\(slug)/\(pg + 1)\"")
-                                          || html.contains("href='\(bp)/\(slug)/\(pg + 1)'")
-                                          || html.contains(nextHref))
+            let more = !items.isEmpty && hemaHasNextPage(html: html, browsePath: bp, slug: slug, page: pg)
             return OtherPage(items: items, hasMore: more)
         }
     }
@@ -548,37 +576,58 @@ public final class OtherSources {
         return (p[1], p[2], p.count == 4 ? p[3] : nil)
     }
 
-    private func xifanDetail(seriesId: String) async throws -> Detail {
+    // 只列出经过上游明确核实、会误导用户的标题冲突，不做标题相似推断。
+    private static let xifanTitleConflicts: [String: Set<String>] = [
+        "xifan:jiuzhou:253\u{0}天龙战神": ["爱归良辰"]
+    ]
+
+    func xifanEpisodeDisplayTitle(seriesId: String, seriesTitle: String, title: String) -> String {
+        let blocked = Self.xifanTitleConflicts["\(seriesId)\u{0}\(seriesTitle)"]
+        return blocked?.contains(title) == true ? "" : title
+    }
+
+    func parseXifanDetail(result: [String: Any], seriesId: String) throws -> Detail {
         let (source, duanjuId, _) = try xifanParse(seriesId)
-        let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.detailPath, params: [
-            "source": source, "duanjuId": duanjuId
-        ])
         guard str(result["source"]) == source, str(result["duanjuId"]) == duanjuId,
               let rawList = result["episodeList"] as? [[String: Any]] else {
             throw OtherSourceError.unavailable("西饭返回的剧集与请求不一致")
         }
+        let canonicalID = "xifan:\(source):\(duanjuId)"
+        let rawTitle = plain(result["title"])
+        let title = rawTitle.isEmpty ? "未命名短剧" : rawTitle
         var episodes: [DetailEpisode] = []
+        var seen = Set<String>()
         for (i, e) in rawList.enumerated() {
-            guard (e["unlock"] as? Bool) == true else { continue }
             let eid = str(e["episodeId"])
-            guard isID(eid) else { continue }
+            guard isID(eid), seen.insert(eid).inserted else { continue }
+            let locked = (e["unlock"] as? Bool) != true
             episodes.append(DetailEpisode(
                 index: int(e["index"]) ?? i + 1,
-                title: plain(e["title"]),
-                vid: "\(seriesId):\(eid)",
+                title: xifanEpisodeDisplayTitle(seriesId: canonicalID, seriesTitle: title,
+                                                title: plain(e["title"])),
+                vid: "\(canonicalID):\(eid)",
                 duration: int(e["videoDuration"]),
                 cover: httpsURL(e["coverImageUrl"]),
-                likes: nil, comments: nil))
+                likes: nil, comments: nil,
+                locked: locked))
         }
         episodes.sort { $0.index < $1.index }
-        let title = plain(result["title"])
-        return Detail(id: seriesId, title: title.isEmpty ? "未命名短剧" : title,
+        guard !episodes.isEmpty else { throw OtherSourceError.unavailable("西饭分集列表为空") }
+        return Detail(id: canonicalID, title: title,
                       cover: httpsURL(result["coverImageUrl"]), intro: plain(result["desc"]),
                       count: episodes.count, serialStatus: nil, statusText: nil,
                       rating: nil, heat: nil, tag: "西饭", plays: heat(result["playViewText"]),
                       follows: nil, multiSeason: false, seasonIndex: nil,
                       relatedAlbumId: nil, originalBook: nil, bookId: nil,
                       actors: nil, cast: nil, episodes: episodes)
+    }
+
+    private func xifanDetail(seriesId: String) async throws -> Detail {
+        let (source, duanjuId, _) = try xifanParse(seriesId)
+        let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.detailPath, params: [
+            "source": source, "duanjuId": duanjuId
+        ])
+        return try parseXifanDetail(result: result, seriesId: seriesId)
     }
 
     func hemaParse(_ seriesId: String) throws -> (bookId: String, chapterId: String?) {
@@ -603,37 +652,65 @@ public final class OtherSources {
         return pageProps
     }
 
-    private func hemaDetail(seriesId: String) async throws -> Detail {
+    func validateHemaBrowse(data: [String: Any], requestedPage: Int, slug: String) throws {
+        guard int(data["page"]) == requestedPage else {
+            throw OtherSourceError.unavailable("河马返回的目录与请求不一致")
+        }
+        let rawTid = str(data["typeThreeId"])
+        let tid = rawTid.isEmpty ? "0" : rawTid
+        guard tid == slug else {
+            throw OtherSourceError.unavailable("河马返回的目录与请求不一致")
+        }
+    }
+
+    func hemaHasNextPage(html: String, browsePath: String, slug: String, page: Int) -> Bool {
+        let target = "\(browsePath)/\(slug)/\(page + 1)"
+        let escaped = NSRegularExpression.escapedPattern(for: target)
+        let pattern = "<a\\b[^>]*\\shref=[\"']\(escaped)[\"']"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+            return false
+        }
+        let range = NSRange(location: 0, length: (html as NSString).length)
+        return regex.firstMatch(in: html, range: range) != nil
+    }
+
+    func parseHemaDetail(html: String, seriesId: String) throws -> Detail {
         let (bookId, _) = try hemaParse(seriesId)
-        let data = try hemaPageData(html: try await hemaGet(SourcePolicyStore.shared.snapshot().hema.dramaPathPrefix + bookId))
+        let data = try hemaPageData(html: html)
         guard let info = data["bookInfoVo"] as? [String: Any],
               str(info["bookId"]) == bookId,
               let chapters = data["chapterList"] as? [[String: Any]] else {
             throw OtherSourceError.unavailable("河马返回的剧集与请求不一致")
         }
         var episodes: [DetailEpisode] = []
+        var seen = Set<String>()
         for (i, e) in chapters.enumerated() {
-            guard str(e["isCharge"]) == "0" else { continue }
+            if let rawBook = e["bookId"], !str(rawBook).isEmpty, str(rawBook) != bookId { continue }
             let cid = str(e["chapterId"])
-            guard isHemaID(cid) else { continue }
-            let video = e["chapterVideoVo"] as? [String: Any]
-            let url = httpsURL(video?["mp4720p"]).isEmpty ? httpsURL(video?["mp4"]) : httpsURL(video?["mp4720p"])
-            guard !url.isEmpty else { continue }
+            guard isHemaID(cid), seen.insert(cid).inserted else { continue }
             episodes.append(DetailEpisode(
                 index: int(e["chapterIndex"]) ?? i + 1,
                 title: plain(e["chapterName"]),
-                vid: "\(seriesId):\(cid)",
-                duration: nil, cover: nil, likes: nil, comments: nil))
+                vid: "hema:\(bookId):\(cid)",
+                duration: nil, cover: nil, likes: nil, comments: nil,
+                locked: str(e["isCharge"]) != "0"))
         }
         episodes.sort { $0.index < $1.index }
+        guard !episodes.isEmpty else { throw OtherSourceError.unavailable("河马分集列表为空") }
         let title = plain(info["bookName"])
-        return Detail(id: seriesId, title: title.isEmpty ? "未命名短剧" : title,
+        return Detail(id: "hema:\(bookId)", title: title.isEmpty ? "未命名短剧" : title,
                       cover: httpsURL(info["coverWap"]), intro: plain(info["introduction"]),
                       count: episodes.count, serialStatus: nil, statusText: nil,
                       rating: nil, heat: nil, tag: "河马", plays: nil,
                       follows: nil, multiSeason: false, seasonIndex: nil,
                       relatedAlbumId: nil, originalBook: nil, bookId: nil,
                       actors: nil, cast: nil, episodes: episodes)
+    }
+
+    private func hemaDetail(seriesId: String) async throws -> Detail {
+        let (bookId, _) = try hemaParse(seriesId)
+        let html = try await hemaGet(SourcePolicyStore.shared.snapshot().hema.dramaPathPrefix + bookId)
+        return try parseHemaDetail(html: html, seriesId: seriesId)
     }
 
     /// 播放前重新拉取上游详情并确认分集仍免费/解锁，绝不信任缓存里的锁定状态。
@@ -700,29 +777,26 @@ public final class OtherSources {
     }
 
     private func resolveMediaURL(_ url: URL) async throws -> String {
-        var current = url
-        for _ in 0..<5 {
-            guard SSRFGuard.isPublicURL(current), let host = current.host,
-                  await SSRFGuard.resolveAllPublic(host) else { throw OtherSourceError.blockedURL }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 8
+        configuration.timeoutIntervalForResource = 8
+        let session = URLSession(configuration: configuration, delegate: NoRedirectDelegate(), delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        let outcome = try await resolveOtherMediaURL(url.absoluteString) { current in
             var req = URLRequest(url: current)
             req.httpMethod = "HEAD"
             req.timeoutInterval = 8
             req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 8
-            let session = URLSession(configuration: configuration, delegate: NoRedirectDelegate(), delegateQueue: nil)
-            defer { session.finishTasksAndInvalidate() }
             let (_, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse else { return current.absoluteString }
+            guard let http = response as? HTTPURLResponse else { return (nil, 200) }
             if (300..<400).contains(http.statusCode),
                let location = http.value(forHTTPHeaderField: "Location"),
                let next = URL(string: location, relativeTo: current) {
-                current = next
-                continue
+                return (next, http.statusCode)
             }
-            return current.absoluteString
+            return (nil, http.statusCode)
         }
-        return current.absoluteString
+        return outcome.url
     }
 
     // MARK: network helpers

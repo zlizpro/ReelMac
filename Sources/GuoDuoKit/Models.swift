@@ -144,6 +144,7 @@ public struct DetailEpisode: Codable, Identifiable, Sendable {
     public var cover: String?
     public var likes: Int64?
     public var comments: Int64?
+    public var locked: Bool? = nil
 
     public var id: String { vid }
 }

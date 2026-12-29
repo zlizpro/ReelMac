@@ -359,7 +359,8 @@ public enum RemoteContentAPI {
 
     @MainActor
     private static func detailJSON(_ d: Detail, reserved: Bool, bridge: RemoteControlDelegate) -> [String: Any] {
-        let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index, "vid": $0.vid] }
+        let eps = d.episodes.map { ["index": $0.index - 1, "number": $0.index, "vid": $0.vid,
+                                    "locked": $0.locked == true] }
         let actorList = Array((d.actors ?? []).prefix(3)).filter { !$0.isEmpty }
         let base: [String: Any] = ["id": d.id, "title": d.title, "intro": d.intro ?? "",
                       "cover": d.cover ?? "", "episodes": eps,

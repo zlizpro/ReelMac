@@ -233,3 +233,148 @@ final class SourcePolicyTests: XCTestCase {
         XCTAssertThrowsError(try SourcePolicyStore.verify(Data("{}".utf8)))
     }
 }
+
+final class OtherMediaResolutionTests: XCTestCase {
+    private final class CallCounter: @unchecked Sendable {
+        var value = 0
+    }
+
+    func testHeadFailureFallsBackToOriginal() async throws {
+        let original = "https://1.1.1.1/video.mp4"
+        let outcome = try await resolveOtherMediaURL(original) { _ in
+            throw URLError(.timedOut)
+        }
+        XCTAssertEqual(outcome.url, original)
+        XCTAssertNotNil(outcome.warning)
+    }
+
+    func testRedirectToPrivateAddressIsRejected() async {
+        do {
+            _ = try await resolveOtherMediaURL("https://1.1.1.1/a") { _ in
+                (URL(string: "https://127.0.0.1/b"), 302)
+            }
+            XCTFail("expected blockedURL")
+        } catch let error as OtherSourceError {
+            guard case .blockedURL = error else {
+                return XCTFail("expected blockedURL, got \(error)")
+            }
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
+
+    func testMaxRedirectsFallsBackToOriginal() async throws {
+        let original = "https://1.1.1.1/start"
+        let counter = CallCounter()
+        let outcome = try await resolveOtherMediaURL(original) { _ in
+            counter.value += 1
+            return (URL(string: "https://1.1.1.1/r\(counter.value)"), 302)
+        }
+        XCTAssertEqual(counter.value, 5)
+        XCTAssertEqual(outcome.url, original)
+        XCTAssertNotNil(outcome.warning)
+    }
+}
+
+final class OtherSourcesP0Tests: XCTestCase {
+    func testHemaBrowseValidation() {
+        let source = OtherSources.shared
+        XCTAssertNoThrow(try source.validateHemaBrowse(
+            data: ["page": 2, "typeThreeId": "3"], requestedPage: 2, slug: "3"))
+        XCTAssertNoThrow(try source.validateHemaBrowse(
+            data: ["page": 1], requestedPage: 1, slug: "0"))
+        XCTAssertThrowsError(try source.validateHemaBrowse(
+            data: ["page": 1, "typeThreeId": "3"], requestedPage: 2, slug: "3"))
+        XCTAssertThrowsError(try source.validateHemaBrowse(
+            data: ["page": 2, "typeThreeId": "4"], requestedPage: 2, slug: "3"))
+        XCTAssertThrowsError(try source.validateHemaBrowse(
+            data: ["typeThreeId": "3"], requestedPage: 2, slug: "3"))
+    }
+
+    func testHemaHasNextPage() {
+        let source = OtherSources.shared
+        XCTAssertTrue(source.hemaHasNextPage(
+            html: #"<a class="next" href="/browse/3/2">下一页</a>"#,
+            browsePath: "/browse", slug: "3", page: 1))
+        XCTAssertTrue(source.hemaHasNextPage(
+            html: #"<a href='/browse/3/2'>下一页</a>"#,
+            browsePath: "/browse", slug: "3", page: 1))
+        XCTAssertFalse(source.hemaHasNextPage(
+            html: #"<a href="/browse/3/2?from=next">下一页</a>"#,
+            browsePath: "/browse", slug: "3", page: 1))
+        XCTAssertFalse(source.hemaHasNextPage(
+            html: #"<a href="/browse/3/2">下一页</a>"#,
+            browsePath: "/browse", slug: "3", page: 2))
+    }
+
+    func testHemaDetailKeepsLockedEpisodesAndFiltersBadRows() throws {
+        let pageProps: [String: Any] = [
+            "bookInfoVo": ["bookId": "456", "bookName": "测试短剧"],
+            "chapterList": [
+                ["chapterId": "1", "chapterIndex": 1, "chapterName": "第一集",
+                 "isCharge": "0", "bookId": "456", "chapterVideoVo": ["mp4720p": "https://cdn.example.com/1.mp4"]],
+                ["chapterId": "1", "chapterIndex": 1, "chapterName": "重复分集",
+                 "isCharge": "0", "bookId": "456"],
+                ["chapterId": "2", "chapterIndex": 2, "chapterName": "错误剧集",
+                 "isCharge": "0", "bookId": "999"],
+                ["chapterId": "3", "chapterIndex": 3, "chapterName": "第三集",
+                 "isCharge": "1", "bookId": "456"]
+            ]
+        ]
+        let html = try makeHemaHTML(pageProps)
+        let detail = try OtherSources.shared.parseHemaDetail(html: html, seriesId: "hema:456")
+        XCTAssertEqual(detail.id, "hema:456")
+        XCTAssertEqual(detail.count, 2)
+        XCTAssertEqual(detail.episodes.map(\.index), [1, 3])
+        XCTAssertEqual(detail.episodes.map(\.vid), ["hema:456:1", "hema:456:3"])
+        XCTAssertEqual(detail.episodes.map(\.locked), [false, true])
+    }
+
+    func testHemaDetailRejectsMismatchedBookInfo() throws {
+        let html = try makeHemaHTML(["bookInfoVo": ["bookId": "999"], "chapterList": []])
+        XCTAssertThrowsError(try OtherSources.shared.parseHemaDetail(html: html, seriesId: "hema:456"))
+    }
+
+    func testXifanDetailNormalizesVidKeepsLockedAndFiltersConflict() throws {
+        let result: [String: Any] = [
+            "source": "jiuzhou",
+            "duanjuId": "253",
+            "title": "天龙战神",
+            "playViewText": "1.2万",
+            "coverImageUrl": "https://cdn.example.com/cover.jpg",
+            "episodeList": [
+                ["episodeId": "e1", "index": 1, "title": "爱归良辰", "unlock": true,
+                 "playUrl": "https://cdn.example.com/1.mp4", "videoDuration": 120],
+                ["episodeId": "e2", "index": 2, "title": "第二集", "unlock": false],
+                ["episodeId": "bad id", "index": 3, "title": "无效分集", "unlock": true]
+            ]
+        ]
+        let detail = try OtherSources.shared.parseXifanDetail(
+            result: result, seriesId: "xifan:jiuzhou:253:ep4")
+        XCTAssertEqual(detail.id, "xifan:jiuzhou:253")
+        XCTAssertEqual(detail.count, 2)
+        XCTAssertEqual(detail.episodes.map(\.vid), ["xifan:jiuzhou:253:e1", "xifan:jiuzhou:253:e2"])
+        XCTAssertEqual(detail.episodes.map(\.title), ["", "第二集"])
+        XCTAssertEqual(detail.episodes.map(\.locked), [false, true])
+        XCTAssertEqual(detail.plays, 12000)
+    }
+
+    func testXifanEpisodeDisplayTitleUnchangedWhenNoConflict() {
+        let title = OtherSources.shared.xifanEpisodeDisplayTitle(
+            seriesId: "xifan:abc:1", seriesTitle: "普通剧", title: "第一集")
+        XCTAssertEqual(title, "第一集")
+    }
+
+    func testDetailEpisodeDecodesLegacyWithoutLocked() throws {
+        let ep = try JSONDecoder().decode(DetailEpisode.self,
+                                          from: Data(#"{"index":1,"vid":"hema:1:2"}"#.utf8))
+        XCTAssertNil(ep.locked)
+    }
+
+    private func makeHemaHTML(_ pageProps: [String: Any]) throws -> String {
+        let root: [String: Any] = ["props": ["pageProps": pageProps]]
+        let data = try JSONSerialization.data(withJSONObject: root)
+        let json = String(decoding: data, as: UTF8.self)
+        return "<script id=\"__NEXT_DATA__\" type=\"application/json\">\(json)</script>"
+    }
+}
