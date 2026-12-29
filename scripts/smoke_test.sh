@@ -18,8 +18,18 @@ for arg in "$@"; do
 done
 
 mkdir -p "$WORK"
+if [ -z "${SDKROOT:-}" ]; then
+  for sdk in /Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk \
+             /Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk; do
+    if [ -d "$sdk" ]; then export SDKROOT="$sdk"; break; fi
+  done
+fi
+SWIFTC_BIN="$(command -v swiftc)"
+if [ -x /Library/Developer/CommandLineTools/usr/bin/swiftc ]; then
+  SWIFTC_BIN=/Library/Developer/CommandLineTools/usr/bin/swiftc
+fi
 OCR="$WORK/ocr"
-swiftc "$ROOT/scripts/ocr.swift" -o "$OCR" >/dev/null 2>&1 || { echo "FAIL: compile ocr.swift"; exit 1; }
+"$SWIFTC_BIN" "$ROOT/scripts/ocr.swift" -o "$OCR" >/dev/null 2>&1 || { echo "FAIL: compile ocr.swift"; exit 1; }
 
 fail=0
 pass() { echo "PASS: $1"; }
