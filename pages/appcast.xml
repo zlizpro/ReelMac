@@ -3,25 +3,30 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.5</title>
-            <pubDate>Mon, 28 Dec 2026 17:45:51 +0800</pubDate>
-            <sparkle:version>8</sparkle:version>
-            <sparkle:shortVersionString>0.3.5</sparkle:shortVersionString>
+            <title>0.3.6</title>
+            <pubDate>Tue, 29 Dec 2026 09:13:43 +0800</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>0.3.6</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.5
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.6 (build 9)
 
-设置有效性修复版。
+播放自动恢复 + 休息模式修复版。
+
+## 播放
+- 本地流式代理失败（上游取流/解密失败返回 502）时，不再对同一个失效地址退避重试约 40 秒，立即刷新播放模型
+- 自动恢复：强制 fresh=1 刷新播放地址并失效媒体索引，首次同清晰度重试，之后 1080→720→540→480→360 逐级降档；降档后走在线线路绕过异常离线文件；最多 4 次，稳定播放 2 秒后重置
+- 诊断面板「重试」与自动修复现在真正强制 fresh=1
+- 首帧前不再阻塞等待弹幕/评论，起播后异步加载
+- 恢复耗尽显示可读提示；其他片源失败同样自动重取
+
+## 休息模式
+- 修复强制休息结束后黑色安静屏永久停在 00:00、挡住全部点击（看起来像电脑卡死）的问题：isResting 改为发布状态，休息结束 1 秒内自动撤下安静屏
+- 倒计时按分钟边界精确计算；独立播放窗口同样覆盖休息安静屏；修改休息设置立即生效
 
 ## 修复
-- 单集循环与无缝连播冲突：开启单集循环、关闭无缝连播或自动连播时清掉已预加载的下一集，确保单集循环真正生效
-- 换集保持倍速：关闭后立即恢复 1.0×，开启后立即应用已保存倍速
-- 默认清晰度：播放中切换时立即切到对应清晰度档位
-- 环境光：修正档位方向，弱 / 中 / 强 对应 0.26 / 0.38 / 0.50
-- 主题：跟随系统或按时间段时，会随 macOS 外观与时间自动刷新
-- 手机遥控：弹幕开关同步到播放器；允许手机遥控与密码状态即时刷新；画质选项补齐 360P
-- 下载完成后提醒：轮询活动任务，完成 / 失败 / 取消时在应用内提示并弹 Dock 提醒
+- 修复清空错误提示时 setErrorMessage(nil) 无限递归导致的崩溃（SIGSEGV）
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.5/ReelMac-0.3.5.dmg" length="13499831" type="application/octet-stream" sparkle:edSignature="C1RDMYRTCu+ioSAnIjiN+5mKw28n6cmBa8oajXE1DlutcOV7xKMzI8ZLby0+Dkbm0fkLonQRS6jIgjmgNCkeAg=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.6/ReelMac-0.3.6.dmg" length="13506324" type="application/octet-stream" sparkle:edSignature="UMKUyScYqc86Y/njH4GnMmuxBVlNyZKDQFgnM7yO5BMgTMkMWMRxMLR9drZ0mOjoJqO7Z4q1RaGuwNtmw0WmAg=="/>
         </item>
     </channel>
 </rss>

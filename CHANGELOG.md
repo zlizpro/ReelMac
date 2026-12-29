@@ -1,6 +1,8 @@
 # 更新日志
 
-## 未发布
+## 0.3.6 (build 9) — 2026-12-29
+
+播放自动恢复 + 休息模式修复版。
 
 - 播放异常 / 无可用资源自动恢复（参考绿果 PC autoRecover + 果多 TV PlaybackError/RecoveryPolicy）：
   - 本地 media_server 流式代理失败（AVPlayer 只看到 502，实际是上游取流/解密失败）不再对同一个坏地址做最长 ~40 秒退避重试，立即交由宿主刷新
