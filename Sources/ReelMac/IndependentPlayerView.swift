@@ -28,6 +28,11 @@ struct IndependentPlayerView: View {
     var body: some View {
         PlayerContainerView(state: state, inIndependentWindow: true)
             .frame(minWidth: 320, minHeight: 240)
+            .overlay {
+                if state.prefs.usageConsent && state.isResting {
+                    RestModeView(state: state)
+                }
+            }
             .background(WindowAccessor { w in
                 guard let w else { return }
                 if window !== w {

@@ -60,10 +60,13 @@ public final class WatchCare {
     public func restEndsAt(prefs: AppPreferences, now: Date = Date()) -> Date? {
         guard prefs.restOn, isResting(prefs: prefs, now: now) else { return nil }
         let cal = Calendar.current
-        let nowMin = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
-        let target = prefs.restEnd
-        let delta = ((target - nowMin) % 1440 + 1440) % 1440
-        return cal.date(byAdding: .minute, value: max(1, delta), to: now)
+        var comps = cal.dateComponents([.year, .month, .day], from: now)
+        comps.hour = prefs.restEnd / 60
+        comps.minute = prefs.restEnd % 60
+        comps.second = 0
+        guard var end = cal.date(from: comps) else { return nil }
+        if end <= now { end = cal.date(byAdding: .day, value: 1, to: end) ?? end }
+        return end
     }
 
     public func secondsUntilRest(prefs: AppPreferences, now: Date = Date()) -> Int? {

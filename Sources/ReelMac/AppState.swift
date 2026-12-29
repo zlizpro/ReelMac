@@ -221,6 +221,7 @@ public final class AppState: ObservableObject {
         }
         media = MediaService(catalog: catalog)
         prefs = store.prefs
+        isResting = care.isResting(prefs: prefs)
         themeMode = ThemeMode(rawValue: prefs.themeMode) ?? .light
         danmakuSettings = DanmakuSettings(
             enabled: prefs.danmakuEnabled, speedIndex: prefs.danmakuSpeedIndex,
@@ -425,7 +426,7 @@ public final class AppState: ObservableObject {
         return activeAccount?.avatar ?? ""
     }
     public var remoteAddressText: String { remote.lanBaseURL?.absoluteString ?? "局域网不可用" }
-    public var isResting: Bool { care.isResting(prefs: prefs) }
+    @Published public private(set) var isResting: Bool = false
 
     // MARK: - 启动 / 停止
 
@@ -2071,7 +2072,20 @@ public final class AppState: ObservableObject {
             preloadNextEpisodeIfNeeded(currentIndex: engine.meta.episodeIndex)
         }
         if old.homePreview && !prefs.homePreview { preview.cancel() }
+        syncRestingState()
         syncMenuConfig()
+    }
+
+    /// 休息时段是计算属性驱动的状态：必须发布 isResting，否则休息结束后 SwiftUI
+    /// 不会重算 RootView，安静屏会永远停在 00:00 遮住整个窗口（看起来像卡死）。
+    private func syncRestingState(now: Date = Date()) {
+        let resting = care.isResting(prefs: prefs, now: now)
+        if isResting != resting { isResting = resting }
+        if resting {
+            if engine.state == .playing { engine.pause() }
+            lastCareTick = now
+            if restSecondsLeft != 0 { restSecondsLeft = 0 }
+        }
     }
 
     public func updateDanmakuSettings(_ s: DanmakuSettings) {
@@ -2829,17 +2843,13 @@ public final class AppState: ObservableObject {
     private func careTick() {
         let now = Date()
         refreshTimeBasedThemeIfNeeded()
+        syncRestingState(now: now)
         downloadPollTicks += 1
         if downloadPollTicks % 2 == 0,
            downloadTasks.contains(where: { let s = $0.status ?? ""; return s == "downloading" || s == "queued" }) {
             refreshDownloads()
         }
-        if isResting {
-            if engine.state == .playing { engine.pause() }
-            lastCareTick = now
-            if restSecondsLeft != 0 { restSecondsLeft = 0 }
-            return
-        }
+        if isResting { return }
         guard engine.state == .playing else {
             lastCareTick = now
             return
