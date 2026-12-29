@@ -626,29 +626,25 @@ public final class AppState: ObservableObject {
         let fallbackBoards = ["ranklist_hot_sc", "ranklist_hot_play_sc", "ranklist_new_rank_sc",
                               "ranklist_prestige", "ranklist_hot_search_sc",
                               "ranklist_chase_update", "ranklist_must_watch", "ranklist_followed"]
-        var bi = 0
-        var boff = 0
-        var bsess = ""
-        while shown.count < target && bi < fallbackBoards.count {
-            if token != homeFeedToken { return }
-            let board = fallbackBoards[bi]
-            let off = boff
-            let sess = bsess
-            let page = try? await Task.detached { () -> ItemPage? in
-                try? c.rank(board: board, offset: off, session: sess)
-            }.value
-            guard let page, !page.items.isEmpty else {
-                bi += 1; boff = 0; bsess = ""; continue
+        if shown.count < target {
+            let fetched: [[Series]] = await withTaskGroup(of: (Int, [Series]).self) { group in
+                for (i, board) in fallbackBoards.enumerated() {
+                    group.addTask {
+                        let page = try? await Task.detached { () -> ItemPage? in
+                            try? c.rank(board: board, offset: 0, session: "")
+                        }.value
+                        return (i, page?.items ?? [])
+                    }
+                }
+                var out = [[Series]](repeating: [], count: fallbackBoards.count)
+                for await (i, items) in group { out[i] = items }
+                return out
             }
-            var added = 0
-            for s in page.items where !seen.contains(s.id) {
-                shown.append(s); seen.insert(s.id); added += 1
-            }
-            if added == 0 || !(page.more ?? false) {
-                bi += 1; boff = 0; bsess = ""
-            } else {
-                boff = page.next ?? boff
-                bsess = page.session ?? bsess
+            for items in fetched where shown.count < target {
+                for s in items where !seen.contains(s.id) {
+                    shown.append(s); seen.insert(s.id)
+                    if shown.count >= target { break }
+                }
             }
         }
         guard token == homeFeedToken else { return }
