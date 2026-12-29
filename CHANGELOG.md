@@ -1,5 +1,13 @@
 # 更新日志
 
+## 0.3.7 (build 10) — 2026-12-29
+
+安装名称本地化修复版。
+
+- 修复其他机器安装后应用名称不随系统语言显示：`Info.plist` 基础 `CFBundleDisplayName` / `CFBundleName` 改为中性 `ReelMac`，中文系统由各语言 `InfoPlist.strings` 显示「幕客」，英文系统显示 `ReelMac`（此前基础名直接写成「幕客」且与中文本地化名相同，Finder 在中文系统仍显示文件名 `ReelMac.app`）
+- 新增单元测试 `ReelMacTests` 与 `scripts/test.sh`，覆盖核心加载版本比较、SSRF 守卫、西饭/河马片源解析、待同步队列、设置兼容解码、本地数据库与签名片源策略校验
+- 构建脚本优先使用 `MacOSX26.5.sdk` 并自动回退可用 SDK；优先调用 CommandLineTools 的 `swift`，避免与 swiftly 工具链混用导致构建失败
+
 ## 0.3.6 (build 9) — 2026-12-29
 
 播放自动恢复 + 休息模式修复版。
