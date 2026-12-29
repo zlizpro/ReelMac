@@ -717,3 +717,23 @@ final class CrossSourceRecoveryTests: XCTestCase {
         XCTAssertNil(OtherSources.otherSourceKind(of: "abc"))
     }
 }
+
+
+final class PlayerLayoutTests: XCTestCase {
+    func testGlassMenuNarrowBreakpoint() {
+        XCTAssertTrue(GlassMenu.isNarrow(width: 320))
+        XCTAssertTrue(GlassMenu.isNarrow(width: 479))
+        XCTAssertFalse(GlassMenu.isNarrow(width: 480))
+        XCTAssertFalse(GlassMenu.isNarrow(width: 1024))
+    }
+
+    func testResponsiveControlBreakpoints() {
+        XCTAssertEqual(PlayerView.controlLayout(forWidth: 320), .compact)
+        XCTAssertEqual(PlayerView.controlLayout(forWidth: 370), .compact)
+        XCTAssertEqual(PlayerView.controlLayout(forWidth: 429), .compact)
+        XCTAssertEqual(PlayerView.controlLayout(forWidth: 430), .medium)
+        XCTAssertEqual(PlayerView.controlLayout(forWidth: 679), .medium)
+        XCTAssertEqual(PlayerView.controlLayout(forWidth: 680), .full)
+        XCTAssertEqual(PlayerView.controlLayout(forWidth: 1280), .full)
+    }
+}

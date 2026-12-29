@@ -5,6 +5,8 @@ import SwiftUI
 public struct GlassMenu: View {
     public static let autoHideSeconds: TimeInterval = 5
 
+    static func isNarrow(width: CGFloat) -> Bool { width < 480 }
+
     public struct Configuration {
         public var speed: Float = 1.0
         public var speedLocked: Bool = false
@@ -143,17 +145,20 @@ public struct GlassMenu: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .trailing) {
-            if isShowing {
-                capsule
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+        GeometryReader { geo in
+            let narrow = Self.isNarrow(width: geo.size.width)
+            ZStack(alignment: .trailing) {
+                if isShowing, !(narrow && sheet != nil) {
+                    capsule(narrow: narrow)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+                if let sheet, isShowing {
+                    sheetPanel(sheet, narrow: narrow, availableWidth: geo.size.width)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
             }
-            if let sheet, isShowing {
-                sheetPanel(sheet)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topTrailing)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .environment(\.colorScheme, .dark)
         .task(id: isShowing) {
             guard isShowing else { return }
@@ -185,22 +190,24 @@ public struct GlassMenu: View {
         return target == current
     }
 
-    private func capsuleItem(icon: String, label: String, highlighted: Bool) -> some View {
-        VStack(spacing: 4) {
+    private func capsuleItem(icon: String, label: String, highlighted: Bool,
+                             narrow: Bool = false) -> some View {
+        VStack(spacing: narrow ? 2 : 4) {
             Image(systemName: icon)
-                .font(.system(size: 20, weight: .medium))
+                .font(.system(size: narrow ? 17 : 20, weight: .medium))
             Text(L10n.t(label))
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: narrow ? 9 : 10, weight: .medium))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
-        .frame(width: 68, height: 58)
+        .frame(width: narrow ? 54 : 68, height: narrow ? 48 : 58)
         .foregroundStyle(.white)
         .background(highlighted ? Color.white.opacity(0.22) : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 22))
+                    in: RoundedRectangle(cornerRadius: narrow ? 16 : 22))
     }
 
-    private var capsule: some View {
-        VStack(spacing: 4) {
+    private func capsule(narrow: Bool) -> some View {
+        VStack(spacing: narrow ? 2 : 4) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 Button {
                     poke()
@@ -213,29 +220,32 @@ public struct GlassMenu: View {
                     }
                 } label: {
                     capsuleItem(icon: item.icon, label: item.label,
-                                highlighted: isHighlighted(item.sheet))
+                                highlighted: isHighlighted(item.sheet), narrow: narrow)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(6)
+        .padding(narrow ? 4 : 6)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().stroke(Color.white.opacity(0.22), lineWidth: 1))
         .shadow(color: .black.opacity(0.35), radius: 16, y: 4)
-        .padding(.trailing, 18)
+        .padding(.trailing, narrow ? 8 : 18)
         .help("菜单 5 秒后自动收起")
     }
 
     @ViewBuilder
-    private func sheetPanel(_ target: Sheet) -> some View {
+    private func sheetPanel(_ target: Sheet, narrow: Bool, availableWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(L10n.t(target.title)).font(.headline).foregroundStyle(.white)
                 Spacer()
                 Button { withAnimation(.easeOut(duration: 0.16)) { sheet = nil; poke() } } label: {
                     Image(systemName: "xmark").font(.caption).foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(.white.opacity(0.14), in: Circle())
                 }
                 .buttonStyle(.plain)
+                .help("关闭")
             }
             switch target {
             case .episodes: episodesPanel
@@ -247,12 +257,12 @@ public struct GlassMenu: View {
             case .more: morePanel
             }
         }
-        .padding(16)
-        .frame(width: 340)
+        .padding(narrow ? 12 : 16)
+        .frame(width: narrow ? max(240, availableWidth - 24) : 340)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.2), lineWidth: 1))
         .shadow(color: .black.opacity(0.4), radius: 18, y: 6)
-        .padding(.trailing, 104)
+        .padding(.trailing, narrow ? 12 : 104)
     }
 
     private var episodesPanel: some View {

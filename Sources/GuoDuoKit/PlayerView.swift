@@ -267,6 +267,21 @@ public struct AVPlayerLayerView: NSViewRepresentable {
     }
 }
 
+private struct PlayerViewWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+private struct PlayerViewWidthReader: View {
+    var body: some View {
+        GeometryReader { geo in
+            Color.clear.preference(key: PlayerViewWidthKey.self, value: geo.size.width)
+        }
+    }
+}
+
 /// 完整播放壳：环境光 + AVPlayer + 弹幕 + 控制条。
 public struct PlayerView: View {
     @ObservedObject public var engine: PlaybackEngine
@@ -300,6 +315,7 @@ public struct PlayerView: View {
     public var onSeekMerged: ((Double) -> Void)? = nil
     public var compactControls: Bool = false
     @State private var scrubValue: Double? = nil
+    @State private var playerWidth: CGFloat = 0
 
     public init(engine: PlaybackEngine,
                 title: String? = nil,
@@ -433,19 +449,11 @@ public struct PlayerView: View {
 
             VStack {
                 if let onRevealMenu {
-            if compactControls {
+            if compactControls || playerWidth < 560 {
                 HStack(spacing: 6) {
                     Spacer()
                     if let onAttach {
-                        Button(action: onAttach) {
-                            Label("收回", systemImage: "rectangle.compress.vertical")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 9).padding(.vertical, 5)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .help("收回主窗口播放")
+                        compactControlIcon("rectangle.compress.vertical", "收回主窗口播放", action: onAttach)
                     }
                     compactControlIcon("pip", "系统画中画 (I)") {
                         NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
@@ -538,31 +546,64 @@ public struct PlayerView: View {
             }
                 }
                 if let title, let onBack {
-                    HStack {
+                    let tightTitle = compactControls || playerWidth < 430
+                    HStack(spacing: tightTitle ? 8 : 12) {
                         Button(action: onBack) {
-                            Label("返回", systemImage: "chevron.left")
+                            if tightTitle {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .frame(width: 26, height: 26)
+                                    .background(.ultraThinMaterial, in: Circle())
+                            } else {
+                                Label("返回", systemImage: "chevron.left")
+                            }
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.white)
-                        Text(L10n.t(title)).font(.headline).foregroundStyle(.white)
-                        Spacer()
+                        .help("返回")
+                        Text(L10n.t(title)).font(tightTitle ? .subheadline.weight(.semibold) : .headline)
+                            .foregroundStyle(.white)
+                            .lineLimit(1).truncationMode(.tail)
+                            .layoutPriority(1)
+                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 20).padding(.top, 16)
+                    .padding(.horizontal, tightTitle ? 14 : 20).padding(.top, 16)
                 } else if let title {
+                    let tightTitle = compactControls || playerWidth < 430
                     HStack {
-                        Text(L10n.t(title)).font(.headline).foregroundStyle(.white)
-                        Spacer()
+                        Text(L10n.t(title)).font(tightTitle ? .subheadline.weight(.semibold) : .headline)
+                            .foregroundStyle(.white)
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 20).padding(.top, 16)
+                    .padding(.horizontal, tightTitle ? 14 : 20).padding(.top, 16)
                 }
                 Spacer()
                 controls
             }
         }
         .clipped()
+        .background(PlayerViewWidthReader())
+        .onPreferenceChange(PlayerViewWidthKey.self) { width in
+            if abs(width - playerWidth) > 0.5 { playerWidth = width }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .guoduoRevealGlassMenu)) { _ in
             onRevealMenu?()
         }
+    }
+
+    enum ControlLayout: Equatable {
+        case compact, medium, full
+    }
+
+    static func controlLayout(forWidth width: CGFloat) -> ControlLayout {
+        if width < 430 { return .compact }
+        if width < 680 { return .medium }
+        return .full
+    }
+
+    private var controlLayout: ControlLayout {
+        Self.controlLayout(forWidth: playerWidth)
     }
 
     private var timelineCurrent: Double {
@@ -574,111 +615,221 @@ public struct PlayerView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                Text(Self.formatTime(scrubValue ?? timelineCurrent))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
-                Slider(value: Binding(
-                    get: { scrubValue ?? timelineCurrent },
-                    set: { scrubValue = $0 }
-                ), in: 0...max(1, timelineDuration), onEditingChanged: { editing in
-                    if !editing {
-                        if let value = scrubValue {
-                            if mergedEnabled, let onSeekMerged {
-                                onSeekMerged(value)
-                            } else {
-                                engine.seek(to: value)
-                            }
-                        }
-                        scrubValue = nil
-                    }
-                })
-                .tint(.white)
-                Text(Self.formatTime(timelineDuration))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.85))
-                if mergedEnabled && mergedEpisodeCount > 0 {
-                    Text(L10n.format("合集 %d 集", mergedEpisodeCount))
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.white.opacity(0.16), in: Capsule())
-                        .help("连续时间轴：拖动进度条可跨集跳转")
-                }
+        Group {
+            switch controlLayout {
+            case .full: fullControls
+            case .medium: mediumControls
+            case .compact: compactControlsLayout
             }
-
-            HStack(spacing: 16) {
-                if let onPrev { Button(action: onPrev) { Image(systemName: "backward.end.fill") } }
-                Button(action: { engine.togglePlayPause() }) {
-                    Image(systemName: engine.state == .playing || engine.state == .buffering ? "pause.fill" : "play.fill")
-                        .font(.title2)
-                }
-                if let onNext { Button(action: onNext) { Image(systemName: "forward.end.fill") } }
-                Button(action: { engine.skip(by: -10) }) { Image(systemName: "10.arrow.trianglehead.counterclockwise") }
-                    .help("后退 10 秒 (← / J)")
-                Button(action: { engine.skip(by: 10) }) { Image(systemName: "10.arrow.trianglehead.clockwise") }
-                    .help("前进 10 秒 (→ / L)")
-                Button(action: toggleFullscreen) { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                    .help("全屏 (F)")
-
-                Spacer()
-
-                if !gears.isEmpty {
-                    Menu {
-                        ForEach(gears, id: \.id) { g in
-                            Button(g.label) {
-                                engine.switchGear(to: g)
-                                onSelectGear?(g)
-                            }
-                        }
-                    } label: {
-                        Label(engine.currentGear?.definition ?? "清晰度", systemImage: "gearshape.2")
-                    }
-                }
-
-                Menu {
-                    ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
-                        Button("\(String(format: "%g", r))x") {
-                            if let onSelectSpeed { onSelectSpeed(Float(r)) } else { engine.setRate(Float(r)) }
-                        }
-                    }
-                } label: {
-                    Text("\(String(format: "%g", engine.rate))x")
-                }
-                .help("倍速 ([ / ] 或 S / D 微调)")
-
-                Menu {
-                    Button("适应窗口") { onSelectFit?(0) }
-                    Button("铺满裁切") { onSelectFit?(1) }
-                    Button("虚化氛围") { onSelectFit?(2) }
-                    Divider()
-                    Button("旋转 0°") { onRotate?(0) }
-                    Button("旋转 90°") { onRotate?(1) }
-                    Button("旋转 180°") { onRotate?(2) }
-                    Button("旋转 270°") { onRotate?(3) }
-                } label: {
-                    Label(fitLabel, systemImage: "aspectratio")
-                }
-                .help("画面适配与旋转")
-
-                HStack(spacing: 4) {
-                    Button(action: { engine.toggleMute() }) {
-                        Image(systemName: engine.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    }
-                    .help(engine.isMuted ? "取消静音 (M)" : "静音 (M)")
-                    Slider(value: Binding(
-                        get: { engine.volume },
-                        set: { engine.setVolume($0) }
-                    ), in: 0...1)
-                    .frame(width: 80)
-                    .help("音量 (↑ / ↓)")
-                }
-            }
-            .foregroundStyle(.white)
-            .buttonStyle(.plain)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-        .background(LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom))
+        .foregroundStyle(.white)
+        .buttonStyle(.plain)
+        .padding(.horizontal, controlLayout == .compact ? 14 : 20)
+        .padding(.vertical, controlLayout == .compact ? 10 : 12)
+        .background(LinearGradient(colors: [.clear, .black.opacity(0.72)],
+                                   startPoint: .top, endPoint: .bottom))
+    }
+
+    @ViewBuilder
+    private func timelineRow(compact: Bool) -> some View {
+        HStack(spacing: compact ? 8 : 12) {
+            Text(Self.formatTime(scrubValue ?? timelineCurrent))
+                .font((compact ? Font.caption2 : Font.caption).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .fixedSize()
+            Slider(value: Binding(
+                get: { scrubValue ?? timelineCurrent },
+                set: { scrubValue = $0 }
+            ), in: 0...max(1, timelineDuration), onEditingChanged: { editing in
+                if !editing {
+                    if let value = scrubValue {
+                        if mergedEnabled, let onSeekMerged {
+                            onSeekMerged(value)
+                        } else {
+                            engine.seek(to: value)
+                        }
+                    }
+                    scrubValue = nil
+                }
+            })
+            .tint(.white)
+            .layoutPriority(1)
+            Text(Self.formatTime(timelineDuration))
+                .font((compact ? Font.caption2 : Font.caption).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.85))
+                .fixedSize()
+            if mergedEnabled && mergedEpisodeCount > 0 && !compact {
+                Text(L10n.format("合集 %d 集", mergedEpisodeCount))
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.white.opacity(0.16), in: Capsule())
+                    .fixedSize()
+                    .help("连续时间轴：拖动进度条可跨集跳转")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func transportButtons(compact: Bool) -> some View {
+        let iconSize: CGFloat = compact ? 13 : 17
+        let playSize: CGFloat = compact ? 18 : 22
+        let spacing: CGFloat = compact ? 8 : 16
+        HStack(spacing: spacing) {
+            if let onPrev {
+                Button(action: onPrev) {
+                    Image(systemName: "backward.end.fill").font(.system(size: iconSize, weight: .semibold))
+                }
+                .help("上一集")
+            }
+            Button(action: { engine.togglePlayPause() }) {
+                Image(systemName: engine.state == .playing || engine.state == .buffering ? "pause.fill" : "play.fill")
+                    .font(.system(size: playSize, weight: .semibold))
+            }
+            .help("播放 / 暂停")
+            if let onNext {
+                Button(action: onNext) {
+                    Image(systemName: "forward.end.fill").font(.system(size: iconSize, weight: .semibold))
+                }
+                .help("下一集")
+            }
+            Button(action: { engine.skip(by: -10) }) {
+                Image(systemName: "10.arrow.trianglehead.counterclockwise")
+                    .font(.system(size: iconSize, weight: .semibold))
+            }
+            .help("后退 10 秒 (← / J)")
+            Button(action: { engine.skip(by: 10) }) {
+                Image(systemName: "10.arrow.trianglehead.clockwise")
+                    .font(.system(size: iconSize, weight: .semibold))
+            }
+            .help("前进 10 秒 (→ / L)")
+            Button(action: toggleFullscreen) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: iconSize, weight: .semibold))
+            }
+            .help("全屏 (F)")
+        }
+    }
+
+    @ViewBuilder
+    private func gearMenu(iconOnly: Bool) -> some View {
+        if !gears.isEmpty {
+            Menu {
+                ForEach(gears, id: \.id) { g in
+                    Button(g.label) {
+                        engine.switchGear(to: g)
+                        onSelectGear?(g)
+                    }
+                }
+            } label: {
+                if iconOnly {
+                    Image(systemName: "gearshape.2")
+                } else {
+                    Label(engine.currentGear?.definition ?? "清晰度", systemImage: "gearshape.2")
+                }
+            }
+            .help("清晰度")
+        }
+    }
+
+    private var speedMenu: some View {
+        Menu {
+            ForEach([0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { r in
+                Button("\(String(format: "%g", r))x") {
+                    if let onSelectSpeed { onSelectSpeed(Float(r)) } else { engine.setRate(Float(r)) }
+                }
+            }
+        } label: {
+            Text("\(String(format: "%g", engine.rate))x")
+        }
+        .help("倍速 ([ / ] 或 S / D 微调)")
+    }
+
+    @ViewBuilder
+    private func fitMenu(iconOnly: Bool) -> some View {
+        Menu {
+            Button("适应窗口") { onSelectFit?(0) }
+            Button("铺满裁切") { onSelectFit?(1) }
+            Button("虚化氛围") { onSelectFit?(2) }
+            Divider()
+            Button("旋转 0°") { onRotate?(0) }
+            Button("旋转 90°") { onRotate?(1) }
+            Button("旋转 180°") { onRotate?(2) }
+            Button("旋转 270°") { onRotate?(3) }
+        } label: {
+            if iconOnly {
+                Image(systemName: "aspectratio")
+            } else {
+                Label(fitLabel, systemImage: "aspectratio")
+            }
+        }
+        .help("画面适配与旋转")
+    }
+
+    private var muteButton: some View {
+        Button(action: { engine.toggleMute() }) {
+            Image(systemName: engine.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+        }
+        .help(engine.isMuted ? "取消静音 (M)" : "静音 (M)")
+    }
+
+    private var volumeSlider: some View {
+        Slider(value: Binding(
+            get: { engine.volume },
+            set: { engine.setVolume($0) }
+        ), in: 0...1)
+            .help("音量 (↑ / ↓)")
+    }
+
+    private var fullControls: some View {
+        VStack(spacing: 8) {
+            timelineRow(compact: false)
+            HStack(spacing: 16) {
+                transportButtons(compact: false)
+                Spacer()
+                gearMenu(iconOnly: false)
+                speedMenu
+                fitMenu(iconOnly: false)
+                HStack(spacing: 4) {
+                    muteButton
+                    volumeSlider.frame(width: 80)
+                }
+            }
+        }
+    }
+
+    private var mediumControls: some View {
+        VStack(spacing: 8) {
+            timelineRow(compact: false)
+            HStack(spacing: 8) {
+                transportButtons(compact: true)
+                Spacer(minLength: 4)
+                gearMenu(iconOnly: true)
+                speedMenu
+                fitMenu(iconOnly: true)
+                HStack(spacing: 4) {
+                    muteButton
+                    volumeSlider.frame(width: 54)
+                }
+            }
+        }
+    }
+
+    private var compactControlsLayout: some View {
+        VStack(spacing: 6) {
+            timelineRow(compact: true)
+            HStack(spacing: 8) {
+                transportButtons(compact: true)
+                Spacer(minLength: 4)
+                gearMenu(iconOnly: true)
+                speedMenu
+                fitMenu(iconOnly: true)
+            }
+            HStack(spacing: 6) {
+                muteButton
+                volumeSlider
+            }
+        }
     }
 
     private func toggleFullscreen() {
