@@ -137,6 +137,7 @@ public final class AppState: ObservableObject {
     private var lastTimeBasedDark: Bool?
     public var downloadTasks: [DownloadTaskItem] { downloads.tasks }
     public var downloadSettings: DownloadSettings { downloads.settings }
+    public var mergeProgressText: String? { downloads.mergeProgressText }
     @Published public var sourcePolicyStatus: SourcePolicyStatus = SourcePolicyStore.shared.status()
     @Published public var sourcePolicyBusy = false
     @Published public var sourcePolicyMessage: String?
@@ -186,7 +187,8 @@ public final class AppState: ObservableObject {
         DownloadCoordinator(
             catalog: catalog,
             onNotice: { [weak self] msg, seconds in self?.showNotice(msg, seconds: seconds) },
-            onAttention: { NSApp.requestUserAttention(.informationalRequest) }
+            onAttention: { NSApp.requestUserAttention(.informationalRequest) },
+            onTaskCompleted: { [weak self] vid in self?.media.invalidate(vid) }
         )
     }()
 
@@ -1011,6 +1013,7 @@ public final class AppState: ObservableObject {
     }
     public func downloadAction(id: String, action: String) { downloads.action(id: id, action: action) }
     public func deleteDownload(id: String) { downloads.delete(id: id) }
+    public func deleteCompletedDownloads() { downloads.deleteCompleted(removeFile: true) }
     public func mergeDownloadSeries(seriesId: String, seriesTitle: String) {
         downloads.mergeSeries(seriesId: seriesId, seriesTitle: seriesTitle)
     }

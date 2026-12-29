@@ -1376,6 +1376,7 @@ public struct LibraryPageView: View {
 
 public struct DownloadsPageView: View {
     @ObservedObject public var state: AppState
+    @State private var confirmDeleteCompleted = false
 
     private var activeCount: Int {
         state.downloadTasks.filter { ["queued", "downloading", "paused", "failed"].contains($0.status ?? "") }.count
@@ -1425,6 +1426,8 @@ public struct DownloadsPageView: View {
                         if completedCount > 0 {
                             Button("清理已完成") { state.downloadAction(id: "", action: "clear_completed") }
                                 .buttonStyle(RMGhostButtonStyle())
+                            Button("删除已完成文件") { confirmDeleteCompleted = true }
+                                .buttonStyle(RMGhostButtonStyle())
                         }
                     }
                     if !mergeableSeries.isEmpty {
@@ -1438,6 +1441,11 @@ public struct DownloadsPageView: View {
                             }
                             Spacer()
                         }
+                    }
+                    if let progress = state.mergeProgressText {
+                        Text(progress)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.rmSecondary)
                     }
                     VStack(spacing: 0) {
                         ForEach(state.downloadTasks) { task in
@@ -1455,6 +1463,13 @@ public struct DownloadsPageView: View {
             .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 34)
         }
         .background(Color.rmCanvas)
+        .confirmationDialog("删除已完成的下载文件？", isPresented: $confirmDeleteCompleted,
+                            titleVisibility: .visible) {
+            Button("删除已完成文件和任务", role: .destructive) { state.deleteCompletedDownloads() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会从磁盘删除已完成分集文件，无法恢复。")
+        }
         .task {
             state.refreshDownloads()
             while !Task.isCancelled {

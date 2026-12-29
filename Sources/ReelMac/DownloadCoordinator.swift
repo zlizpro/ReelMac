@@ -7,20 +7,25 @@ import GuoDuoKit
 public final class DownloadCoordinator: ObservableObject {
     @Published public var tasks: [DownloadTaskItem] = []
     @Published public var settings = DownloadSettings()
+    @Published public var mergeProgressText: String?
 
     private let catalog: CatalogService
     private let onNotice: @MainActor (String, Double) -> Void
     private let onAttention: @MainActor () -> Void
+    private let onTaskCompleted: @MainActor (String) -> Void
     private var lastStatuses: [String: String] = [:]
     private var pollTicks = 0
     private var pollInFlight = false
+    private var activeMergeToken: String?
 
     public init(catalog: CatalogService,
                 onNotice: @escaping @MainActor (String, Double) -> Void,
-                onAttention: @escaping @MainActor () -> Void) {
+                onAttention: @escaping @MainActor () -> Void,
+                onTaskCompleted: @escaping @MainActor (String) -> Void = { _ in }) {
         self.catalog = catalog
         self.onNotice = onNotice
         self.onAttention = onAttention
+        self.onTaskCompleted = onTaskCompleted
     }
 
     public func loadInitial() {
@@ -64,6 +69,9 @@ public final class DownloadCoordinator: ObservableObject {
                 else if new == "failed" { msg = "下载失败：\(name)" }
                 else { msg = "下载已取消：\(name)" }
                 onNotice(msg, 4)
+                if new == "completed" {
+                    if let vid = t.vid, !vid.isEmpty { onTaskCompleted(vid) }
+                }
                 if new == "completed" || new == "failed" { onAttention() }
             }
         }
@@ -132,18 +140,82 @@ public final class DownloadCoordinator: ObservableObject {
         action(id: id, action: "delete")
     }
 
-    public func mergeSeries(seriesId: String, seriesTitle: String) {
+    public func deleteBatch(ids: [String], removeFile: Bool = true) {
+        guard !ids.isEmpty else { return }
         let c = catalog
         Task.detached { [weak self] in
             do {
-                let res = try c.downloadMerge(seriesId: seriesId, outputName: seriesTitle)
-                let path = (res["outputPath"] as? String) ?? ""
+                try c.downloadDeleteBatch(ids: ids, removeFile: removeFile)
                 await MainActor.run {
                     self?.refresh()
-                    self?.onNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)", 3)
+                    self?.onNotice("已删除 \(ids.count) 个下载任务", 2.4)
                 }
             } catch {
-                await MainActor.run { self?.onNotice("合并失败：\(error.localizedDescription)", 2.4) }
+                await MainActor.run { self?.onNotice("批量删除失败：\(error.localizedDescription)", 2.4) }
+            }
+        }
+    }
+
+    public func deleteCompleted(removeFile: Bool = true) {
+        let ids = tasks.filter { $0.status == "completed" }.map(\.id)
+        deleteBatch(ids: ids, removeFile: removeFile)
+    }
+
+    public func mergeSeries(seriesId: String, seriesTitle: String) {
+        let c = catalog
+        let token = UUID().uuidString
+        activeMergeToken = token
+        mergeProgressText = "正在准备合并 \(seriesTitle)…"
+        let poller = Task.detached { [weak self] in
+            while !Task.isCancelled {
+                if let st = try? c.downloadMergeStatus(progressToken: token) {
+                    let status = (st["status"] as? String) ?? ""
+                    let percent = (st["percent"] as? NSNumber)?.doubleValue ?? 0
+                    let engine = (st["engine"] as? String) ?? ""
+                    let done = (st["completedEpisodes"] as? NSNumber)?.intValue ?? 0
+                    let total = (st["totalEpisodes"] as? NSNumber)?.intValue ?? 0
+                    let err = (st["error"] as? String) ?? ""
+                    await MainActor.run {
+                        guard let self, self.activeMergeToken == token else { return }
+                        if status == "completed" {
+                            self.mergeProgressText = nil
+                        } else if status == "failed" {
+                            self.mergeProgressText = "合并失败：\(err)"
+                        } else {
+                            let suffix = engine.isEmpty ? "" : " · \(engine)"
+                            self.mergeProgressText = "合并中 \(Int(percent.rounded()))% (\(done)/\(total))\(suffix)"
+                        }
+                    }
+                    if status == "completed" || status == "failed" { break }
+                }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+        }
+        Task.detached { [weak self] in
+            do {
+                let res = try c.downloadMerge(seriesId: seriesId, outputName: seriesTitle,
+                                              progressToken: token)
+                let path = (res["outputPath"] as? String) ?? ""
+                await MainActor.run {
+                    poller.cancel()
+                    guard let self else { return }
+                    if self.activeMergeToken == token {
+                        self.activeMergeToken = nil
+                        self.mergeProgressText = nil
+                    }
+                    self.refresh()
+                    self.onNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)", 3)
+                }
+            } catch {
+                await MainActor.run {
+                    poller.cancel()
+                    guard let self else { return }
+                    if self.activeMergeToken == token {
+                        self.activeMergeToken = nil
+                        self.mergeProgressText = nil
+                    }
+                    self.onNotice("合并失败：\(error.localizedDescription)", 2.4)
+                }
             }
         }
     }
