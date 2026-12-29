@@ -134,11 +134,9 @@ public final class AppState: ObservableObject {
     @Published public var menuConfig = GlassMenu.Configuration()
     @Published public var onlineReservations: [ReservationItem] = []
     @Published public var upcomingReservations: [ReservationItem] = []
-    @Published public var downloadTasks: [DownloadTaskItem] = []
-    private var lastDownloadStatuses: [String: String] = [:]
     private var lastTimeBasedDark: Bool?
-    private var downloadPollTicks = 0
-    @Published public var downloadSettings = DownloadSettings()
+    public var downloadTasks: [DownloadTaskItem] { downloads.tasks }
+    public var downloadSettings: DownloadSettings { downloads.settings }
     @Published public var sourcePolicyStatus: SourcePolicyStatus = SourcePolicyStore.shared.status()
     @Published public var sourcePolicyBusy = false
     @Published public var sourcePolicyMessage: String?
@@ -173,6 +171,14 @@ public final class AppState: ObservableObject {
         )
     }()
 
+    public lazy var downloads: DownloadCoordinator = {
+        DownloadCoordinator(
+            catalog: catalog,
+            onNotice: { [weak self] msg, seconds in self?.showNotice(msg, seconds: seconds) },
+            onAttention: { NSApp.requestUserAttention(.informationalRequest) }
+        )
+    }()
+
     private var started = false
     private var okPressTask: Task<Void, Never>?
     private var rateBeforeBoost: Float?
@@ -193,7 +199,7 @@ public final class AppState: ObservableObject {
     private var nowPlayingArtwork: [String: MPMediaItemArtwork] = [:]
     private var nowPlayingArtworkLoading = Set<String>()
     private var coreUpdateCancellable: AnyCancellable?
-    private var downloadPollInFlight = false
+    private var downloadCancellable: AnyCancellable?
     private var lastProgressPersistAt: TimeInterval = 0
     private var lastProgressReportAt: TimeInterval = 0
     private var lastProgressEpisodeKey = ""
@@ -461,26 +467,14 @@ public final class AppState: ObservableObject {
             }
         }
         coreUpdate.start()
-        startSourcePolicyPolling()
-        startPendingSyncTimer()
-        // 下载设置/任务与 Core 状态不阻塞启动首帧，后台读取后再发布。
-        let startupCatalog = catalog
-        Task.detached { [weak self] in
-            var ds = (try? startupCatalog.downloadSettings()) ?? DownloadSettings()
-            let trimmed = ds.downloadDir.trimmingCharacters(in: .whitespacesAndNewlines)
-            if AppPaths.isLegacyDownloadDirectory(trimmed) {
-                ds.downloadDir = AppPaths.defaultDownloadDirectory()
-                _ = try? startupCatalog.downloadSetSettings(ds)
-            } else if trimmed != ds.downloadDir {
-                ds.downloadDir = trimmed
-            }
-            let tasks = (try? startupCatalog.downloadList()) ?? []
-            await MainActor.run {
-                guard let self else { return }
-                self.downloadSettings = ds
-                self.applyDownloadTasks(tasks, notify: false)
+        if downloadCancellable == nil {
+            downloadCancellable = downloads.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
             }
         }
+        downloads.loadInitial()
+        startSourcePolicyPolling()
+        startPendingSyncTimer()
         await loadAccount()
         do {
             let catalog = self.catalog
@@ -1013,130 +1007,19 @@ public final class AppState: ObservableObject {
 
     // MARK: - 离线下载（Phase 3）
 
-    private func applyDownloadTasks(_ items: [DownloadTaskItem], notify: Bool) {
-        if notify, downloadSettings.notifyOnComplete {
-            for t in items {
-                let new = t.status ?? ""
-                guard let old = lastDownloadStatuses[t.id], old != new,
-                      new == "completed" || new == "failed" || new == "canceled" else { continue }
-                let ep = (t.episodeIndex ?? 0) > 0 ? "第 \(t.episodeIndex ?? 0) 集" : ""
-                let name = "\((t.seriesTitle ?? "离线下载")) \(ep)".trimmingCharacters(in: .whitespaces)
-                let msg: String
-                if new == "completed" { msg = "下载完成：\(name)" }
-                else if new == "failed" { msg = "下载失败：\(name)" }
-                else { msg = "下载已取消：\(name)" }
-                showNotice(msg, seconds: 4)
-                if new == "completed" || new == "failed" {
-                    NSApp.requestUserAttention(.informationalRequest)
-                }
-            }
-        }
-        lastDownloadStatuses = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.status ?? "") })
-        if downloadTasks != items { downloadTasks = items }
-    }
-
-    public func refreshDownloads() {
-        guard !downloadPollInFlight else { return }
-        downloadPollInFlight = true
-        let c = catalog
-        Task.detached { [weak self] in
-            let items = (try? c.downloadList()) ?? []
-            await MainActor.run {
-                guard let self else { return }
-                self.downloadPollInFlight = false
-                self.applyDownloadTasks(items, notify: true)
-            }
-        }
-    }
-
+    public func refreshDownloads() { downloads.refresh() }
     public func addDownload(detail: Detail, episodes: [DetailEpisode]) {
-        guard !episodes.isEmpty else { return }
-        let c = catalog
-        let quality = prefs.quality
-        let items: [[String: Any]] = episodes.map { ep in
-            [
-                "seriesId": detail.id,
-                "seriesTitle": detail.title,
-                "cover": detail.cover ?? "",
-                "vid": ep.vid,
-                "episodeIndex": ep.index,
-                "episodeTitle": ep.title ?? "",
-                "definition": quality
-            ]
-        }
-        Task.detached { [weak self] in
-            do {
-                let count = try c.downloadAddBatch(items: items)
-                await MainActor.run {
-                    self?.showNotice(count > 0 ? "已加入下载队列：\(count) 集" : "没有新增下载任务")
-                    self?.refreshDownloads()
-                }
-            } catch {
-                await MainActor.run { self?.showNotice("加入下载失败：\(error.localizedDescription)") }
-            }
-        }
+        downloads.addDownload(detail: detail, episodes: episodes, quality: prefs.quality)
     }
-
-    public func downloadAction(id: String, action: String) {
-        let c = catalog
-        Task.detached { [weak self] in
-            do {
-                try c.downloadAction(id: id, action: action,
-                                     removeFile: action == "delete" || action == "cancel")
-                await MainActor.run {
-                    self?.refreshDownloads()
-                    if action == "clear_completed" { self?.showNotice("已清理完成任务") }
-                }
-            } catch {
-                await MainActor.run { self?.showNotice("下载操作失败：\(error.localizedDescription)") }
-            }
-        }
-    }
-
-    public func deleteDownload(id: String) {
-        downloadAction(id: id, action: "delete")
-    }
-
+    public func downloadAction(id: String, action: String) { downloads.action(id: id, action: action) }
+    public func deleteDownload(id: String) { downloads.delete(id: id) }
     public func mergeDownloadSeries(seriesId: String, seriesTitle: String) {
-        let c = catalog
-        Task.detached { [weak self] in
-            do {
-                let res = try c.downloadMerge(seriesId: seriesId, outputName: seriesTitle)
-                let path = (res["outputPath"] as? String) ?? ""
-                await MainActor.run {
-                    self?.refreshDownloads()
-                    self?.showNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)")
-                }
-            } catch {
-                await MainActor.run { self?.showNotice("合并失败：\(error.localizedDescription)") }
-            }
-        }
+        downloads.mergeSeries(seriesId: seriesId, seriesTitle: seriesTitle)
     }
-
-    public func openDownloadFolder(id: String) {
-        let c = catalog
-        Task.detached { [weak self] in
-            do { try c.downloadOpen(id: id) }
-            catch { await MainActor.run { self?.showNotice("打开失败：\(error.localizedDescription)") } }
-        }
-    }
-
-    public func updateDownloadSettings(_ next: DownloadSettings) {
-        downloadSettings = next
-        let c = catalog
-        Task.detached { [weak self] in
-            if let saved = try? c.downloadSetSettings(next) {
-                await MainActor.run { self?.downloadSettings = saved }
-            }
-        }
-    }
-
+    public func openDownloadFolder(id: String) { downloads.openFolder(id: id) }
+    public func updateDownloadSettings(_ next: DownloadSettings) { downloads.updateSettings(next) }
     public func mutateDownloadSettings(_ mutate: (inout DownloadSettings) -> Void) {
-        var next = downloadSettings
-        mutate(&next)
-        let trimmed = next.downloadDir.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.downloadDir = trimmed.isEmpty ? AppPaths.defaultDownloadDirectory() : trimmed
-        updateDownloadSettings(next)
+        downloads.mutateSettings(mutate)
     }
 
     // MARK: - Core 热更（宿主式 dylib 热替换 + Ed25519 签名源）
@@ -2778,11 +2661,7 @@ public final class AppState: ObservableObject {
         let now = Date()
         refreshTimeBasedThemeIfNeeded()
         syncRestingState(now: now)
-        downloadPollTicks += 1
-        if downloadPollTicks % 2 == 0,
-           downloadTasks.contains(where: { let s = $0.status ?? ""; return s == "downloading" || s == "queued" }) {
-            refreshDownloads()
-        }
+        downloads.tick()
         if isResting { return }
         guard engine.state == .playing else {
             lastCareTick = now
@@ -3102,7 +2981,7 @@ extension AppState: RemoteControlDelegate {
                     try c.downloadAction(id: id, action: action, removeFile: action == "delete" || action == "cancel")
                     let items = (try? c.downloadList()) ?? []
                     await MainActor.run {
-                        self?.applyDownloadTasks(items, notify: true)
+                        self?.downloads.applyTasks(items, notify: true)
                         cont.resume(returning: ["ok": true])
                     }
                 } catch {
@@ -3143,7 +3022,7 @@ extension AppState: RemoteControlDelegate {
                     let count = try c.downloadAddBatch(items: items)
                     let list = (try? c.downloadList()) ?? []
                     await MainActor.run {
-                        self?.applyDownloadTasks(list, notify: true)
+                        self?.downloads.applyTasks(list, notify: true)
                         if count > 0 { self?.showNotice("已加入下载队列：\(count) 集") }
                         cont.resume(returning: ["ok": true, "count": count, "items": self?.remoteDownloads() ?? []])
                     }
@@ -3164,7 +3043,7 @@ extension AppState: RemoteControlDelegate {
                     let list = (try? c.downloadList()) ?? []
                     let path = (res["outputPath"] as? String) ?? ""
                     await MainActor.run {
-                        self?.applyDownloadTasks(list, notify: true)
+                        self?.downloads.applyTasks(list, notify: true)
                         self?.showNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)")
                         cont.resume(returning: ["ok": true, "path": path, "result": res])
                     }
