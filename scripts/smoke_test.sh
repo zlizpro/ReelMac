@@ -73,9 +73,15 @@ if [ "$COLD" = "1" ]; then
   else
     pass "cold first frame has no old loading spinner text"
   fi
-  sleep 12
+  shown=0
+  for _ in $(seq 1 30); do
+    if [ -f "$CACHE/home_snapshot.json" ]; then
+      shown=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1])).get('shown',[])))" "$CACHE/home_snapshot.json" 2>/dev/null || echo 0)
+    fi
+    [ "${shown:-0}" -ge 12 ] && break
+    sleep 1
+  done
   if [ -f "$CACHE/home_snapshot.json" ]; then
-    shown=$(python3 -c "import json,sys; print(len(json.load(open(sys.argv[1])).get('shown',[])))" "$CACHE/home_snapshot.json" 2>/dev/null || echo 0)
     if [ "${shown:-0}" -ge 12 ]; then
       pass "cold start built home snapshot (shown=$shown)"
     else
