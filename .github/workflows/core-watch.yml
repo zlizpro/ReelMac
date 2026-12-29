@@ -42,7 +42,7 @@ jobs:
             --title "上游核心有新版本 $TAG" \
             --body "检测到上游 lvguo-core 新版本 \`$TAG\`。
 
-请人工跟进：
-1. 检查 \`core/patches\` 是否需要适配；
-2. 运行 \`scripts/release_core.sh <version>\` 构建、签名并更新 \`pages/core-manifest.json\`；
-3. 本地验证后再提交并推送 Pages。"
+          请人工跟进：
+          1. 检查 \`core/patches\` 是否需要适配；
+          2. 运行 \`scripts/release_core.sh <version>\` 构建、签名并更新 \`pages/core-manifest.json\`；
+          3. 本地验证后再提交并推送 Pages。"
