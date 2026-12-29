@@ -139,16 +139,16 @@ public final class AppState: ObservableObject {
     private var lastTimeBasedDark: Bool?
     private var downloadPollTicks = 0
     @Published public var downloadSettings = DownloadSettings()
-    @Published public var coreUpdateStatus: CoreUpdateStatus?
-    @Published public var coreUpdateBusy = false
     @Published public var sourcePolicyStatus: SourcePolicyStatus = SourcePolicyStore.shared.status()
     @Published public var sourcePolicyBusy = false
     @Published public var sourcePolicyMessage: String?
     @Published public var mergedPlan: MergedPlaylistPlan?
     private var mergedKnownDurations: [String: Double] = [:]
-    @Published public var coreRestartPrompt: CoreUpdateStatus?
-    @Published public var autoRestartCountdown: Int?
-    @Published public var coreRollbackRestartPending = false
+    public var coreUpdateStatus: CoreUpdateStatus? { coreUpdate.status }
+    public var coreUpdateBusy: Bool { coreUpdate.busy }
+    public var coreRestartPrompt: CoreUpdateStatus? { coreUpdate.restartPrompt }
+    public var autoRestartCountdown: Int? { coreUpdate.autoRestartCountdown }
+    public var coreRollbackRestartPending: Bool { coreUpdate.rollbackRestartPending }
 
     public let catalog: CatalogService
     public let media: MediaService
@@ -158,6 +158,20 @@ public final class AppState: ObservableObject {
     public let store = LocalStore.shared
     public let care = WatchCare.shared
     public let preview = ShelfPreviewPlayer()
+
+    public lazy var coreUpdate: CoreUpdateCoordinator = {
+        CoreUpdateCoordinator(
+            catalog: catalog,
+            autoRestartEnabled: { [weak self] in self?.prefs.autoRestartOnCoreUpdate ?? false },
+            canAutoCheck: { [weak self] in
+                guard let self else { return false }
+                return self.started && self.prefs.usageConsent
+                    && ![.playing, .paused, .buffering, .loading].contains(self.engine.state)
+            },
+            onNotice: { [weak self] msg in self?.showNotice(msg) },
+            onRestart: { [weak self] in self?.restartApp() }
+        )
+    }()
 
     private var started = false
     private var okPressTask: Task<Void, Never>?
@@ -172,19 +186,13 @@ public final class AppState: ObservableObject {
     private let maxPlaybackRecoveryAttempts = 4
     private var lastCareTick = Date()
     private var sleepAccumMs: Double = 0
-    private var coreUpdateTimer: Timer?
     private var sourcePolicyTask: Task<Void, Never>?
     private var pendingSyncTimer: Timer?
     private var pendingSyncInFlight = false
     private var mediaCancellables = Set<AnyCancellable>()
     private var nowPlayingArtwork: [String: MPMediaItemArtwork] = [:]
     private var nowPlayingArtworkLoading = Set<String>()
-    private var autoRestartTask: Task<Void, Never>?
-    private var promptedCoreVersion = ""
-    private var corePollInFlight = false
-    private var coreAutoCheckInFlight = false
-    private var lastCoreAutoCheckAttempt: Date?
-    private var coreActiveObserver: NSObjectProtocol?
+    private var coreUpdateCancellable: AnyCancellable?
     private var downloadPollInFlight = false
     private var lastProgressPersistAt: TimeInterval = 0
     private var lastProgressReportAt: TimeInterval = 0
@@ -447,7 +455,12 @@ public final class AppState: ObservableObject {
         remoteConnected = remote.isRunning
         syncMenuConfig()
         startCareTimer()
-        startCoreUpdatePolling()
+        if coreUpdateCancellable == nil {
+            coreUpdateCancellable = coreUpdate.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+        }
+        coreUpdate.start()
         startSourcePolicyPolling()
         startPendingSyncTimer()
         // 下载设置/任务与 Core 状态不阻塞启动首帧，后台读取后再发布。
@@ -493,18 +506,11 @@ public final class AppState: ObservableObject {
 
     public func stop() {
         careTimer?.invalidate()
-        coreUpdateTimer?.invalidate()
-        coreUpdateTimer = nil
-        if let observer = coreActiveObserver {
-            NotificationCenter.default.removeObserver(observer)
-            coreActiveObserver = nil
-        }
+        coreUpdate.stop()
         sourcePolicyTask?.cancel()
         sourcePolicyTask = nil
         pendingSyncTimer?.invalidate()
         pendingSyncTimer = nil
-        autoRestartTask?.cancel()
-        autoRestartTask = nil
         preview.cancel()
         remote.stop()
         catalog.shutdown()
@@ -1135,102 +1141,6 @@ public final class AppState: ObservableObject {
 
     // MARK: - Core 热更（宿主式 dylib 热替换 + Ed25519 签名源）
 
-    private func startCoreUpdatePolling() {
-        coreUpdateTimer?.invalidate()
-        if let observer = coreActiveObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        coreActiveObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.maybeAutoCheckCoreUpdate() }
-        }
-        pollCoreUpdateStatus()
-        coreUpdateTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.pollCoreUpdateStatus() }
-        }
-    }
-
-    private func pollCoreUpdateStatus() {
-        guard !corePollInFlight else { return }
-        corePollInFlight = true
-        let c = catalog
-        Task.detached { [weak self] in
-            let st = try? c.coreUpdateStatus()
-            await MainActor.run {
-                self?.corePollInFlight = false
-                if let st { self?.applyCoreUpdateStatus(st) }
-                self?.maybeAutoCheckCoreUpdate()
-            }
-        }
-    }
-
-    private func maybeAutoCheckCoreUpdate() {
-        guard started, prefs.usageConsent, !coreUpdateBusy, !coreAutoCheckInFlight,
-              coreRestartPrompt == nil,
-              ![.playing, .paused, .buffering, .loading].contains(engine.state) else { return }
-        if let last = lastCoreAutoCheckAttempt,
-           Date().timeIntervalSince(last) < 60 { return }
-        guard CoreUpdateCadence.shouldCheck(lastCheckAt: coreUpdateStatus?.lastCheckAt) else { return }
-        lastCoreAutoCheckAttempt = Date()
-        coreAutoCheckInFlight = true
-        let c = catalog
-        Task.detached { [weak self] in
-            let st = try? c.coreUpdateCheck(autoDownload: true)
-            await MainActor.run {
-                self?.coreAutoCheckInFlight = false
-                if let st { self?.applyCoreUpdateStatus(st) }
-            }
-        }
-    }
-
-    private func applyCoreUpdateStatus(_ st: CoreUpdateStatus, promptIfReady: Bool = true) {
-        if coreUpdateStatus != st { coreUpdateStatus = st }
-        guard promptIfReady, st.isRestartReady else { return }
-        let ver = st.readyVersion
-        guard !ver.isEmpty, coreRestartPrompt == nil, promptedCoreVersion != ver else { return }
-        coreRestartPrompt = st
-        startAutoRestartCountdownIfNeeded()
-    }
-
-    private func startAutoRestartCountdownIfNeeded() {
-        autoRestartTask?.cancel()
-        autoRestartTask = nil
-        guard prefs.autoRestartOnCoreUpdate else {
-            autoRestartCountdown = nil
-            return
-        }
-        autoRestartCountdown = 5
-        autoRestartTask = Task { @MainActor [weak self] in
-            for n in stride(from: 4, through: 0, by: -1) {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                if Task.isCancelled { return }
-                guard let self, !Task.isCancelled else { return }
-                self.autoRestartCountdown = n
-            }
-            if Task.isCancelled { return }
-            self?.restartForCoreUpdate()
-        }
-    }
-
-    public func restartForCoreUpdate() {
-        autoRestartTask?.cancel()
-        autoRestartTask = nil
-        autoRestartCountdown = nil
-        coreRestartPrompt = nil
-        coreRollbackRestartPending = false
-        restartApp()
-    }
-
-    public func snoozeCoreUpdate() {
-        autoRestartTask?.cancel()
-        autoRestartTask = nil
-        if let st = coreRestartPrompt { promptedCoreVersion = st.readyVersion }
-        coreRestartPrompt = nil
-        autoRestartCountdown = nil
-        showNotice("已暂缓重启，可在设置 → 更新中立即重启")
-    }
-
     public func restartApp() {
         let path = Bundle.main.bundlePath
         let p = Process()
@@ -1240,77 +1150,14 @@ public final class AppState: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { NSApp.terminate(nil) }
     }
 
-    public func refreshCoreUpdateStatus() {
-        let c = catalog
-        Task.detached { [weak self] in
-            if let st = try? c.coreUpdateStatus() {
-                await MainActor.run { self?.applyCoreUpdateStatus(st, promptIfReady: false) }
-            }
-        }
-    }
-
-    public func checkCoreUpdate() {
-        guard !coreUpdateBusy else { return }
-        coreUpdateBusy = true
-        let c = catalog
-        Task.detached { [weak self] in
-            do {
-                let st = try c.coreUpdateCheck(autoDownload: true)
-                await MainActor.run {
-                    self?.coreUpdateBusy = false
-                    self?.applyCoreUpdateStatus(st)
-                    if st.isRestartReady {
-                        // 弹窗与自动重启已在 applyCoreUpdateStatus 中触发
-                    } else if let err = st.lastError, !err.isEmpty {
-                        self?.showNotice("Core 更新检查失败：\(err)")
-                    } else {
-                        self?.showNotice("Core 已是最新（v\(st.currentVersion ?? self?.catalog.coreVersion ?? "")）")
-                    }
-                }
-            } catch {
-                await MainActor.run {
-                    self?.coreUpdateBusy = false
-                    self?.showNotice("Core 更新检查失败：\(error.localizedDescription)")
-                }
-            }
-        }
-    }
-
+    public func restartForCoreUpdate() { coreUpdate.restartForCoreUpdate() }
+    public func snoozeCoreUpdate() { coreUpdate.snooze() }
+    public func refreshCoreUpdateStatus() { coreUpdate.refreshStatus() }
+    public func checkCoreUpdate() { coreUpdate.check() }
     public func setCoreUpdateChannel(mode: String, customUrl: String? = nil) {
-        let c = catalog
-        Task.detached { [weak self] in
-            do {
-                let st = try c.coreUpdateChannel(mode: mode, customUrl: customUrl)
-                await MainActor.run {
-                    self?.applyCoreUpdateStatus(st, promptIfReady: false)
-                    self?.showNotice("Core 更新渠道：\(st.modeLabel)")
-                }
-            } catch {
-                await MainActor.run { self?.showNotice("切换 Core 更新渠道失败：\(error.localizedDescription)") }
-            }
-        }
+        coreUpdate.setChannel(mode: mode, customUrl: customUrl)
     }
-
-    public func rollbackCoreUpdate() {
-        autoRestartTask?.cancel()
-        autoRestartTask = nil
-        autoRestartCountdown = nil
-        coreRestartPrompt = nil
-        promptedCoreVersion = ""
-        let c = catalog
-        Task.detached { [weak self] in
-            do {
-                let st = try c.coreUpdateRollback()
-                await MainActor.run {
-                    self?.applyCoreUpdateStatus(st, promptIfReady: false)
-                    self?.coreRollbackRestartPending = true
-                    self?.showNotice("已清除热更 Core，重启应用后恢复内置基线")
-                }
-            } catch {
-                await MainActor.run { self?.showNotice("回滚 Core 失败：\(error.localizedDescription)") }
-            }
-        }
-    }
+    public func rollbackCoreUpdate() { coreUpdate.rollback() }
 
     public func toggleFavorite(_ id: String, enabled: Bool? = nil) {
         guard let detail = detail, detail.id == id else {
@@ -2124,11 +1971,7 @@ public final class AppState: ObservableObject {
         prefs = store.prefs
         if prefs.sleepTimerMinutes == 0 { sleepAccumMs = 0 }
         if let mode = ThemeMode(rawValue: prefs.themeMode) { themeMode = mode }
-        if !prefs.autoRestartOnCoreUpdate, autoRestartCountdown != nil {
-            autoRestartTask?.cancel()
-            autoRestartTask = nil
-            autoRestartCountdown = nil
-        }
+        coreUpdate.cancelAutoRestartIfDisabled()
         // 遥控 / 恢复默认等只改 prefs 的路径，也要同步到播放器实际读取的弹幕设置副本
         let syncedDanmaku = DanmakuSettings(
             enabled: prefs.danmakuEnabled,
