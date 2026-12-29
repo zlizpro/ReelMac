@@ -539,7 +539,7 @@ public final class OtherSources {
         throw OtherSourceError.invalidID("不是其它片源")
     }
 
-    private func xifanParse(_ seriesId: String) throws -> (source: String, duanjuId: String, episodeId: String?) {
+    func xifanParse(_ seriesId: String) throws -> (source: String, duanjuId: String, episodeId: String?) {
         let p = seriesId.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard p.count == 3 || p.count == 4, p[0] == "xifan",
               isID(p[1]), isID(p[2]), (p.count < 4 || isID(p[3])) else {
@@ -581,7 +581,7 @@ public final class OtherSources {
                       actors: nil, cast: nil, episodes: episodes)
     }
 
-    private func hemaParse(_ seriesId: String) throws -> (bookId: String, chapterId: String?) {
+    func hemaParse(_ seriesId: String) throws -> (bookId: String, chapterId: String?) {
         let p = seriesId.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard p.count == 2 || p.count == 3, p[0] == "hema", isHemaID(p[1]),
               (p.count < 3 || isHemaID(p[2])) else {
@@ -590,7 +590,7 @@ public final class OtherSources {
         return (p[1], p.count == 3 ? p[2] : nil)
     }
 
-    private func hemaPageData(html: String) throws -> [String: Any] {
+    func hemaPageData(html: String) throws -> [String: Any] {
         let pattern = "<script[^>]*id=[\"']__NEXT_DATA__[\"'][^>]*>([\\s\\S]*?)</script>"
         guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
               let m = regex.firstMatch(in: html, range: NSRange(location: 0, length: (html as NSString).length)),

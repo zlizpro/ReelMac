@@ -49,7 +49,7 @@
 
 ## 从源码构建
 
-要求：macOS 13+、Xcode Command Line Tools（Swift 5.9+）。`scripts/build.sh` 固定使用 `MacOSX26.5.sdk` 以兼容 `@State` 属性包装器。
+要求：macOS 13+、Xcode Command Line Tools（Swift 5.9+）。`scripts/build.sh` 优先使用 `MacOSX26.5.sdk` 以兼容 `@State` 属性包装器，缺少该 SDK 时回退默认 SDK（可用 `SDKROOT` 覆盖）。
 
 ```bash
 # 1. 拉取并构建 lvguo-core（生成 Vendor/liblvguo_core.a + dylib）
@@ -69,6 +69,7 @@
 
 其他脚本：
 
+- `./scripts/test.sh`：运行单元测试（CoreLoader 版本比较、SSRF 守卫、片源解析、待同步队列、设置兼容、本地库、签名策略校验）
 - `./scripts/smoke_test.sh`：冷/热启动、首页快照、搜索、缓存与启动埋点冒烟
 - `./scripts/sign_and_notarize.sh`：嵌入 Sparkle、签名、生成 DMG；有 Developer ID 时自动公证
 - `./scripts/generate_appcast.sh`：用 Sparkle `generate_appcast` 生成签名 `appcast.xml`

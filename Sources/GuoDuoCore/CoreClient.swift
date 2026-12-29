@@ -15,15 +15,15 @@ public enum CoreError: Error, CustomStringConvertible {
     }
 }
 
-private typealias FnAbiVersion = @convention(c) () -> UInt32
-private typealias FnVersion = @convention(c) () -> UnsafePointer<CChar>?
-private typealias FnInit = @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
-private typealias FnCall = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
-private typealias FnFree = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
-private typealias FnShutdown = @convention(c) () -> Void
+typealias FnAbiVersion = @convention(c) () -> UInt32
+typealias FnVersion = @convention(c) () -> UnsafePointer<CChar>?
+typealias FnInit = @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+typealias FnCall = @convention(c) (UnsafePointer<CChar>?, UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?
+typealias FnFree = @convention(c) (UnsafeMutablePointer<CChar>?) -> Void
+typealias FnShutdown = @convention(c) () -> Void
 
 /// 运行时加载的 lvguo-core 动态库（内置基线或 core_hot 热更库）。
-fileprivate final class CoreLibrary {
+final class CoreLibrary {
     let handle: UnsafeMutableRawPointer
     let path: String
     let version: String
@@ -89,7 +89,7 @@ fileprivate final class CoreLibrary {
 
 /// 绿果宿主式加载器：内置基线 dylib + <dataDir>/core_hot/liblvguo_core.dylib。
 /// 规则：热更版本严格高于基线才加载；`.attempt` 计数连续失败两次回退基线；异常自动清理热更。
-fileprivate enum CoreLoader {
+enum CoreLoader {
     static let filename = "liblvguo_core.dylib"
     static let expectedABI: UInt32 = 1
     private static let minimumHotBytes: Int64 = 16 * 1024

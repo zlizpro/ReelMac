@@ -21,6 +21,10 @@ let package = Package(
             name: "GuoDuoProbe",
             dependencies: ["GuoDuoKit"]
         ),
+        .testTarget(
+            name: "ReelMacTests",
+            dependencies: ["GuoDuoKit", "GuoDuoCore"]
+        ),
         .executableTarget(
             name: "GuoDuoPlayerDemo",
             dependencies: ["GuoDuoKit"]

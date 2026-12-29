@@ -47,11 +47,14 @@ public final class PendingSyncStore {
     private let db: LocalDatabase
     private var ops: [PendingSyncOp] = []
 
-    private init() {
-        let base = AppPaths.supportDirectory()
-        fileURL = base.appendingPathComponent("pending-sync.json")
-        backupURL = base.appendingPathComponent("pending-sync.json.bak")
-        db = LocalDatabase(directory: base)
+    private convenience init() {
+        self.init(directory: AppPaths.supportDirectory())
+    }
+
+    init(directory: URL) {
+        fileURL = directory.appendingPathComponent("pending-sync.json")
+        backupURL = directory.appendingPathComponent("pending-sync.json.bak")
+        db = LocalDatabase(directory: directory)
         load()
     }
 
