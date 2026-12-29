@@ -3,23 +3,37 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.7</title>
-            <pubDate>Tue, 29 Dec 2026 13:39:56 +0800</pubDate>
-            <sparkle:version>10</sparkle:version>
-            <sparkle:shortVersionString>0.3.7</sparkle:shortVersionString>
+            <title>0.3.8</title>
+            <pubDate>Tue, 29 Dec 2026 14:38:59 +0800</pubDate>
+            <sparkle:version>11</sparkle:version>
+            <sparkle:shortVersionString>0.3.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.7 (build 10)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.8 (build 11)
 
-安装名称本地化修复版。
+第三方片源稳定性与内核更新优化版。
 
-## 修复
-- 修复其他机器安装后应用名称不随系统语言显示：基础名称改为 `ReelMac`，中文系统显示「幕客」，英文系统显示 `ReelMac`（此前基础名称写成「幕客」，中文系统在 Finder 中仍显示文件名 `ReelMac.app`）
+## 第三方片源
+- 播放地址解析失败不再阻断起播，重定向逐跳校验 SSRF
+- 河马列表分页/题材校验，详情过滤错配分集并去重；西饭规范化 `vid` 并过滤已知错误标题
+- 锁定集保留并以锁标记展示，不再静默消失
+- 共享网络会话、统一超时/错误分类、短 TTL 缓存、并发请求合并与上游主机冷却
+- 新增本地 HTTP Range 代理：统一 UA/Referer、302 校验、403 换 Referer 重试；西饭/河马播放均经 `127.0.0.1` 代理
+- 河马 `mp4` 作为备用地址；清晰度按实际分辨率推导
+- 第三方自动恢复耗尽后尝试切换到另一第三方源
 
-## 开发与构建
-- 新增 `ReelMacTests` 单元测试与 `scripts/test.sh`，覆盖版本比较、SSRF 守卫、片源解析、待同步队列、设置兼容、本地数据库与签名片源策略校验
-- 构建脚本支持 SDK 自动回退，并优先使用 CommandLineTools 的 Swift 工具链
+## 内核更新
+- 新增上游 `core-v*` 每日检查 Workflow（仅建 issue，不自动发布）
+- 新增 `scripts/release_core.sh`：更新 pin、构建 Universal dylib、双架构签名清单
+- 客户端每 6 小时节流检查内核更新，回到前台触发；回滚后提示立即重启
+- 修复 `sign_core_manifest.py` 示例地址
+
+## 片源策略与设置
+- 策略过期在使用时回退内置策略；默认签名策略 URL 指向 GitHub Pages
+- 新增媒体 UA/Referer 与异常标题覆盖字段
+- 设置新增搜索、环境光/弹幕实时预览、磁盘剩余空间显示
+- `AppState` 拆出内核更新与下载协调器；测试扩展到 41 个
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.7/ReelMac-0.3.7.dmg" length="13510043" type="application/octet-stream" sparkle:edSignature="hb4UaHckg1EFN/i1RMSmzHh/FUspczrirlejbr5geII4rHN1eL4dIHyDUIWjgyeo5f/QRmC2MYJtPgCnqwhAAQ=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.8/ReelMac-0.3.8.dmg" length="13852585" type="application/octet-stream" sparkle:edSignature="7aXWPdh7TZwbSqAoBXNCyeL5ei5teVzFVLPNd4gK6MTnJx6SCMAysAeOvCv0J0DgrAxsck9G4Gxsl34KUVMACw=="/>
         </item>
     </channel>
 </rss>

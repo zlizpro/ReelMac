@@ -1,5 +1,17 @@
 # 更新日志
 
+## 0.3.8 (build 11) — 2026-12-29
+
+第三方片源稳定性与内核更新优化版。
+
+- 第三方片源（西饭/河马）修正：播放地址解析失败不再阻断起播，重定向每一跳做 SSRF 校验；河马列表分页/题材与详情 `bookId`/`chapterId` 校验；西饭 `vid` 规范化与异常标题过滤；锁定集保留并显示锁标记
+- 第三方网络层：共享 `URLSession`、超时与 403/429/5xx 错误分类、短 TTL 缓存与并发请求合并、上游主机失败冷却
+- 第三方播放：新增仅监听 `127.0.0.1` 的本地 HTTP Range 代理，统一处理 UA/Referer、重定向校验与 403 备用 Referer 重试；河马 `mp4` 作为备用地址；按实际分辨率推导清晰度；自动恢复耗尽后尝试切换到另一第三方源
+- 内核更新：新增上游 `core-v*` 每日检查 Workflow（仅建 issue）、`scripts/release_core.sh` 一条式构建与双架构签名清单脚本；客户端每 6 小时节流检查内核更新，回到前台触发；回滚后提示立即重启；修复 `sign_core_manifest.py` 示例地址
+- 片源策略：实际使用时检查 `expiresAt` 并回退内置策略；默认签名策略 URL 指向 Pages；新增 `mediaUserAgent`、`mediaReferer`、`xifanTitleConflicts` 字段
+- 可维护性：`AppState` 拆出 `CoreUpdateCoordinator` 与 `DownloadCoordinator`；测试扩展到 41 个
+- 设置：新增设置搜索、环境光/弹幕实时预览、下载保存卷剩余空间显示；`smoke_test.sh` OCR 编译改用匹配的 CommandLineTools Swift 工具链
+
 ## 0.3.7 (build 10) — 2026-12-29
 
 安装名称本地化修复版。
