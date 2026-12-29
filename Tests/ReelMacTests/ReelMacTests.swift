@@ -475,3 +475,14 @@ final class CoreUpdateCadenceTests: XCTestCase {
         XCTAssertFalse(CoreUpdateCadence.shouldCheck(lastCheckAt: 1_000_050, now: now))
     }
 }
+
+final class OtherGeometryTests: XCTestCase {
+    func testDeriveOtherDefinition() {
+        XCTAssertEqual(deriveOtherDefinition(width: 1920, height: 1080), "1080p")
+        XCTAssertEqual(deriveOtherDefinition(width: 720, height: 1280), "720p")
+        XCTAssertEqual(deriveOtherDefinition(width: 480, height: 854), "480p")
+        XCTAssertEqual(deriveOtherDefinition(width: 360, height: 640), "360p")
+        XCTAssertEqual(deriveOtherDefinition(width: 0, height: 0), "自动")
+        XCTAssertEqual(deriveOtherDefinition(width: 240, height: 426), "240p")
+    }
+}

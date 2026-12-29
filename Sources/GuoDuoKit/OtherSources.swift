@@ -186,6 +186,16 @@ public enum SSRFGuard {
     }
 }
 
+func deriveOtherDefinition(width: Int, height: Int) -> String {
+    let short = min(width, height)
+    guard short > 0 else { return "自动" }
+    if short >= 1000 { return "1080p" }
+    if short >= 680 { return "720p" }
+    if short >= 450 { return "480p" }
+    if short >= 300 { return "360p" }
+    return "\(short)p"
+}
+
 struct OtherMediaResolution: Equatable, Sendable {
     let url: String
     let warning: String?
@@ -704,13 +714,15 @@ public final class OtherSources {
                 throw OtherSourceError.upstream("西饭未提供有效 HTTPS 播放地址")
             }
             let final = try await resolveMediaURL(start)
-            var g = Gear(definition: "720p", codec: "h264", fps: nil,
-                         width: int(episode["videoWidth"]) ?? 720,
-                         height: int(episode["videoHeight"]) ?? 1280,
+            let rawWidth = max(0, int(episode["videoWidth"]) ?? 0)
+            let rawHeight = max(0, int(episode["videoHeight"]) ?? 0)
+            let g = Gear(definition: deriveOtherDefinition(width: rawWidth, height: rawHeight),
+                         codec: "h264", fps: nil,
+                         width: rawWidth > 0 ? rawWidth : 720,
+                         height: rawHeight > 0 ? rawHeight : 1280,
                          size: Int64(int(episode["videoSize"]) ?? 0),
                          mainUrl: final, backupUrl: nil, backupUrls: nil,
                          expiresAtMillis: nil, encrypted: false, spadeA: nil, kid: nil)
-            if (g.width ?? 0) <= 0 || (g.height ?? 0) <= 0 { g.width = 720; g.height = 1280 }
             return [g]
         } else if seriesId.hasPrefix("hema:") {
             let (bookId, _) = try hemaParse(seriesId)
@@ -728,14 +740,25 @@ public final class OtherSources {
                 throw OtherSourceError.locked("第 \(int(episode["chapterIndex"]) ?? 0) 集当前锁定，请在河马官方平台确认可看范围")
             }
             let video = episode["chapterVideoVo"] as? [String: Any]
-            let rawURL = httpsURL(video?["mp4720p"]).isEmpty ? httpsURL(video?["mp4"]) : httpsURL(video?["mp4720p"])
+            let highURL = httpsURL(video?["mp4720p"])
+            let lowURL = httpsURL(video?["mp4"])
+            let rawURL = highURL.isEmpty ? lowURL : highURL
+            let backupRaw = lowURL.isEmpty || lowURL == rawURL ? nil : lowURL
             guard !rawURL.isEmpty, let start = URL(string: rawURL) else {
                 throw OtherSourceError.upstream("河马未提供有效 HTTPS 播放地址")
             }
             let final = try await resolveMediaURL(start)
-            let g = Gear(definition: "720p", codec: "h264", fps: nil,
-                         width: 720, height: 1280, size: nil,
-                         mainUrl: final, backupUrl: nil, backupUrls: nil,
+            var backup: String?
+            if let backupRaw, let backupStart = URL(string: backupRaw) {
+                backup = try? await resolveMediaURL(backupStart)
+            }
+            let rawWidth = max(0, int(video?["videoWidth"]) ?? 0)
+            let rawHeight = max(0, int(video?["videoHeight"]) ?? 0)
+            let g = Gear(definition: deriveOtherDefinition(width: rawWidth, height: rawHeight),
+                         codec: "h264", fps: nil,
+                         width: rawWidth > 0 ? rawWidth : 720,
+                         height: rawHeight > 0 ? rawHeight : 1280, size: nil,
+                         mainUrl: final, backupUrl: backup, backupUrls: nil,
                          expiresAtMillis: nil, encrypted: false, spadeA: nil, kid: nil)
             return [g]
         }
