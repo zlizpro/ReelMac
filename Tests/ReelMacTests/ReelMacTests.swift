@@ -1,4 +1,5 @@
 import XCTest
+import Network
 @testable import GuoDuoCore
 @testable import GuoDuoKit
 
@@ -515,5 +516,162 @@ final class SourcePolicyP2Tests: XCTestCase {
         XCTAssertEqual(p2.xifan.mediaUserAgent, "CustomUA")
         XCTAssertEqual(p2.xifan.mediaReferer, "https://ref.example/")
         XCTAssertEqual(p2.xifanTitleConflicts?["k"], ["bad"])
+    }
+}
+
+
+final class OtherMediaProxyTests: XCTestCase {
+    private final class HeaderBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var values: [[String: String]] = []
+        func append(_ headers: [String: String]) { lock.lock(); values.append(headers); lock.unlock() }
+        func all() -> [[String: String]] { lock.lock(); defer { lock.unlock() }; return values }
+    }
+
+    private final class TestHTTPServer: @unchecked Sendable {
+        typealias Handler = @Sendable (String, [String: String]) -> (Int, [String: String], Data)
+        private let listener: NWListener
+        private let queue = DispatchQueue(label: "reelmac.test.http")
+        private let handler: Handler
+
+        init(handler: @escaping Handler) throws {
+            self.handler = handler
+            let params = NWParameters.tcp
+            params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+            listener = try NWListener(using: params)
+        }
+
+        func start() throws -> UInt16 {
+            let sem = DispatchSemaphore(value: 0)
+            var bound: UInt16?
+            listener.stateUpdateHandler = { state in
+                if case .ready = state { bound = self.listener.port?.rawValue; sem.signal() }
+                if case .failed = state { sem.signal() }
+            }
+            listener.newConnectionHandler = { [weak self] conn in
+                guard let self else { return }
+                conn.start(queue: self.queue)
+                self.receive(conn, Data())
+            }
+            listener.start(queue: queue)
+            _ = sem.wait(timeout: .now() + 2)
+            guard let bound, bound > 0 else { throw NSError(domain: "test", code: 1) }
+            return bound
+        }
+
+        func stop() { listener.cancel() }
+
+        private func receive(_ conn: NWConnection, _ buffer: Data) {
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self] data, _, done, _ in
+                guard let self else { return }
+                var buf = buffer
+                if let data { buf.append(data) }
+                if let end = buf.range(of: Data("\r\n\r\n".utf8)) {
+                    let head = String(decoding: buf[..<end.lowerBound], as: UTF8.self)
+                    let lines = head.split(separator: "\r\n")
+                    let parts = (lines.first.map(String.init) ?? "").split(separator: " ")
+                    let path = parts.count > 1 ? String(parts[1]) : "/"
+                    var headers: [String: String] = [:]
+                    for line in lines.dropFirst() {
+                        guard let colon = line.firstIndex(of: ":") else { continue }
+                        headers[String(line[..<colon]).lowercased()] =
+                            String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+                    }
+                    let (status, extra, body) = self.handler(path, headers)
+                    var out = "HTTP/1.1 \(status) Test\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
+                    for (k, v) in extra { out += "\(k): \(v)\r\n" }
+                    out += "\r\n"
+                    var payload = Data(out.utf8)
+                    payload.append(body)
+                    conn.send(content: payload, completion: .contentProcessed { _ in conn.cancel() })
+                    return
+                }
+                if done { conn.cancel(); return }
+                self.receive(conn, buf)
+            }
+        }
+    }
+
+    func testProxyRejectsPrivateTargetByDefault() async {
+        let proxy = OtherMediaProxy()
+        do {
+            _ = try await proxy.register(target: URL(string: "https://127.0.0.1/video.mp4")!,
+                                         userAgent: "UA", referer: nil)
+            XCTFail("expected upstreamBlocked")
+        } catch let error as OtherMediaProxy.ProxyError {
+            XCTAssertEqual(error, .upstreamBlocked)
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+        proxy.stop()
+    }
+
+    func testProxyPassesRangeAndHeaders() async throws {
+        let box = HeaderBox()
+        let server = try TestHTTPServer { path, headers in
+            box.append(headers)
+            if headers["range"] == "bytes=0-3" {
+                return (206, ["Content-Type": "video/mp4", "Accept-Ranges": "bytes",
+                              "Content-Range": "bytes 0-3/10", "Content-Length": "4"],
+                        Data("0123".utf8))
+            }
+            return (200, ["Content-Type": "video/mp4", "Content-Length": "10"],
+                    Data("0123456789".utf8))
+        }
+        let port = try server.start()
+        defer { server.stop() }
+        let proxy = OtherMediaProxy(validateTarget: { _ in true })
+        defer { proxy.stop() }
+        let target = URL(string: "http://127.0.0.1:\(port)/video.mp4")!
+        let proxied = try await proxy.register(target: target, userAgent: "TestUA",
+                                               referer: "https://ref.example/")
+        XCTAssertTrue(proxied.hasPrefix("http://127.0.0.1:"))
+        var req = URLRequest(url: URL(string: proxied)!)
+        req.setValue("bytes=0-3", forHTTPHeaderField: "Range")
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(for: req)
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, 206)
+        XCTAssertEqual(data, Data("0123".utf8))
+        XCTAssertEqual(http.value(forHTTPHeaderField: "Content-Range"), "bytes 0-3/10")
+        let seen = try XCTUnwrap(box.all().first)
+        XCTAssertEqual(seen["user-agent"], "TestUA")
+        XCTAssertEqual(seen["referer"], "https://ref.example/")
+        XCTAssertEqual(seen["range"], "bytes=0-3")
+    }
+
+    func testProxyFollowsRedirectAndRetriesWithAlternateReferer() async throws {
+        let box = HeaderBox()
+        let server = try TestHTTPServer { path, headers in
+            box.append(headers)
+            if path == "/redirect" {
+                return (302, ["Location": "/video.mp4"], Data())
+            }
+            if headers["referer"] == "https://alt.example/" {
+                return (200, ["Content-Type": "video/mp4", "Content-Length": "2"], Data("ok".utf8))
+            }
+            return (403, ["Content-Type": "text/plain"], Data("forbidden".utf8))
+        }
+        let port = try server.start()
+        defer { server.stop() }
+        let proxy = OtherMediaProxy(validateTarget: { _ in true })
+        defer { proxy.stop() }
+        let target = URL(string: "http://127.0.0.1:\(port)/redirect")!
+        let proxied = try await proxy.register(target: target, userAgent: "TestUA",
+                                               referer: "https://bad.example/",
+                                               alternateReferer: "https://alt.example/")
+        let config = URLSessionConfiguration.ephemeral
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(from: URL(string: proxied)!)
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, 200)
+        XCTAssertEqual(data, Data("ok".utf8))
+        let referers = box.all().compactMap { $0["referer"] }
+        XCTAssertTrue(referers.contains("https://bad.example/"))
+        XCTAssertTrue(referers.contains("https://alt.example/"))
     }
 }

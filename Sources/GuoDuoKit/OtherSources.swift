@@ -727,9 +727,12 @@ public final class OtherSources {
                 throw OtherSourceError.upstream("西饭未提供有效 HTTPS 播放地址")
             }
             let xp = SourcePolicyStore.shared.snapshot().xifan
-            let referer = xp.mediaReferer.trimmingCharacters(in: .whitespacesAndNewlines)
-            let final = try await resolveMediaURL(start, userAgent: xp.mediaUserAgent,
-                                                  referer: referer.isEmpty ? nil : referer)
+            let mediaReferer = xp.mediaReferer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let referer = mediaReferer.isEmpty ? nil : mediaReferer
+            let alternate = xp.baseURL.hasSuffix("/") ? xp.baseURL : xp.baseURL + "/"
+            let final = try await resolveMediaURL(start, userAgent: xp.mediaUserAgent, referer: referer)
+            let proxied = try await registerProxy(final, userAgent: xp.mediaUserAgent,
+                                                  referer: referer, alternateReferer: alternate)
             let rawWidth = max(0, int(episode["videoWidth"]) ?? 0)
             let rawHeight = max(0, int(episode["videoHeight"]) ?? 0)
             let g = Gear(definition: deriveOtherDefinition(width: rawWidth, height: rawHeight),
@@ -764,11 +767,19 @@ public final class OtherSources {
                 throw OtherSourceError.upstream("河马未提供有效 HTTPS 播放地址")
             }
             let hp = SourcePolicyStore.shared.snapshot().hema
-            let referer = hp.mediaReferer.isEmpty ? hp.baseURL + "/" : hp.mediaReferer
+            let siteReferer = hp.baseURL.hasSuffix("/") ? hp.baseURL : hp.baseURL + "/"
+            let mediaReferer = hp.mediaReferer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let referer = mediaReferer.isEmpty ? siteReferer : mediaReferer
+            let alternate = referer == siteReferer ? nil : siteReferer
             let final = try await resolveMediaURL(start, userAgent: hp.mediaUserAgent, referer: referer)
+            let proxied = try await registerProxy(final, userAgent: hp.mediaUserAgent,
+                                                  referer: referer, alternateReferer: alternate)
             var backup: String?
             if let backupRaw, let backupStart = URL(string: backupRaw) {
-                backup = try? await resolveMediaURL(backupStart, userAgent: hp.mediaUserAgent, referer: referer)
+                if let raw = try? await resolveMediaURL(backupStart, userAgent: hp.mediaUserAgent, referer: referer) {
+                    backup = try? await registerProxy(raw, userAgent: hp.mediaUserAgent,
+                                                      referer: referer, alternateReferer: alternate)
+                }
             }
             let rawWidth = max(0, int(video?["videoWidth"]) ?? 0)
             let rawHeight = max(0, int(video?["videoHeight"]) ?? 0)
@@ -776,11 +787,27 @@ public final class OtherSources {
                          codec: "h264", fps: nil,
                          width: rawWidth > 0 ? rawWidth : 720,
                          height: rawHeight > 0 ? rawHeight : 1280, size: nil,
-                         mainUrl: final, backupUrl: backup, backupUrls: nil,
+                         mainUrl: proxied, backupUrl: backup, backupUrls: nil,
                          expiresAtMillis: nil, encrypted: false, spadeA: nil, kid: nil)
             return [g]
         }
         throw OtherSourceError.invalidID("不是其它片源")
+    }
+
+    private func registerProxy(_ raw: String, userAgent: String, referer: String?,
+                               alternateReferer: String?) async throws -> String {
+        guard let url = URL(string: raw) else {
+            throw OtherSourceError.upstream("播放地址无效")
+        }
+        do {
+            return try await OtherMediaProxy.shared.register(
+                target: url, userAgent: userAgent, referer: referer,
+                alternateReferer: alternateReferer)
+        } catch OtherMediaProxy.ProxyError.upstreamBlocked {
+            throw OtherSourceError.blockedURL
+        } catch {
+            throw OtherSourceError.unavailable("本地播放代理启动失败，请稍后重试")
+        }
     }
 
     private func resolveMediaURL(_ url: URL, userAgent: String, referer: String?) async throws -> String {
