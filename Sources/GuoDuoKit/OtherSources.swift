@@ -14,12 +14,13 @@ public enum OtherSourceKind: String, Sendable {
     }
 }
 
-public enum OtherSourceError: LocalizedError {
+public enum OtherSourceError: LocalizedError, Equatable, Sendable {
     case blockedURL
     case invalidID(String)
     case upstream(String)
     case locked(String)
     case unavailable(String)
+    case timeout
 
     public var errorDescription: String? {
         switch self {
@@ -28,6 +29,7 @@ public enum OtherSourceError: LocalizedError {
         case .upstream(let m): return m
         case .locked(let m): return m
         case .unavailable(let m): return m
+        case .timeout: return "请求超时，请检查网络后重试"
         }
     }
 }
@@ -184,61 +186,6 @@ public enum SSRFGuard {
     }
 }
 
-private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-}
-
-private enum PublicHTTP {
-    static func request(url: URL, method: String = "GET", headers: [String: String] = [:],
-                        body: Data? = nil, followRedirects: Bool = false,
-                        timeout: TimeInterval = 10) async throws -> (Data, HTTPURLResponse) {
-        var current = url
-        var redirects = 0
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = timeout
-        configuration.timeoutIntervalForResource = timeout
-        let session = URLSession(configuration: configuration, delegate: NoRedirectDelegate(), delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        while true {
-            guard SSRFGuard.isPublicURL(current), let host = current.host,
-                  await SSRFGuard.resolveAllPublic(host) else {
-                throw OtherSourceError.blockedURL
-            }
-            var req = URLRequest(url: current)
-            req.httpMethod = method
-            req.timeoutInterval = timeout
-            for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
-            if let body { req.httpBody = body }
-            let (data, response) = try await session.data(for: req)
-            guard let http = response as? HTTPURLResponse else {
-                throw OtherSourceError.unavailable("网络响应异常")
-            }
-            if (300..<400).contains(http.statusCode) {
-                guard followRedirects, redirects < 5,
-                      let location = http.value(forHTTPHeaderField: "Location"),
-                      let next = URL(string: location, relativeTo: current) else {
-                    throw OtherSourceError.upstream("HTTP \(http.statusCode)")
-                }
-                redirects += 1
-                current = next
-                continue
-            }
-            guard (200..<300).contains(http.statusCode) else {
-                throw OtherSourceError.upstream("HTTP \(http.statusCode)")
-            }
-            guard data.count <= 8 * 1024 * 1024 else {
-                throw OtherSourceError.unavailable("响应过大")
-            }
-            return (data, http)
-        }
-    }
-}
-
 struct OtherMediaResolution: Equatable, Sendable {
     let url: String
     let warning: String?
@@ -288,6 +235,8 @@ public final class OtherSources {
 
     private let lock = NSLock()
     private var genreCache: [String: (expires: Date, items: [Genre])] = [:]
+    private let responseCache = OtherSourceCache()
+    private let hostCooldown = HostCooldown()
 
     public struct Genre: Sendable, Equatable {
         public let slug: String
@@ -443,7 +392,7 @@ public final class OtherSources {
                 "categoryId": String(g.categoryId),
                 "categoryNames": g.label,
                 "categoryVersion": String(g.version)
-            ])
+            ], cacheTTL: 20, timeout: 8)
             let items = contents(result).compactMap { c -> Series? in
                 guard let v = c["duanjuVo"] as? [String: Any] else { return nil }
                 return xifanSeries(v)
@@ -464,7 +413,7 @@ public final class OtherSources {
             let path: String
             if slug == "0" && pg == 1 { path = bp }
             else { path = bp + "/\(slug)" + (pg > 1 ? "/\(pg)" : "") }
-            let html = try await hemaGet(path)
+            let html = try await hemaGet(path, cacheTTL: 20, timeout: 8)
             let data = try hemaPageData(html: html)
             try validateHemaBrowse(data: data, requestedPage: pg, slug: slug)
             let books = (data["bookList"] as? [[String: Any]]) ?? []
@@ -483,7 +432,7 @@ public final class OtherSources {
         if source == OtherSourceKind.xifan.rawValue {
             let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.searchPath, params: [
                 "keyword": kw, "pageIndex": String(pg)
-            ])
+            ], cacheTTL: 20, timeout: 8)
             let items = contents(result).compactMap { c -> Series? in
                 guard let v = c["duanjuVo"] as? [String: Any] else { return nil }
                 return xifanSeries(v)
@@ -497,21 +446,37 @@ public final class OtherSources {
             guard let searchURL = URL(string: hp.baseURL + hp.searchPath) else {
                 throw OtherSourceError.unavailable("河马搜索地址无效")
             }
-            let (respData, _) = try await PublicHTTP.request(
-                url: searchURL,
-                method: "POST",
-                headers: ["User-Agent": hp.searchUserAgent, "Content-Type": "application/json",
-                          "Accept": "application/json", "pname": hp.pname,
-                          "Origin": hp.baseURL, "Referer": hp.baseURL + "/"],
-                body: data)
-            let obj = try jsonObject(respData)
-            guard let d = obj["data"] as? [String: Any],
-                  let books = d["bookList"] as? [[String: Any]] else {
+            let host = searchURL.host ?? ""
+            if await hostCooldown.shouldSkip(host) {
+                throw OtherSourceError.unavailable("河马来源暂时不可用，请稍后重试")
+            }
+            let headers = ["User-Agent": hp.searchUserAgent, "Content-Type": "application/json",
+                           "Accept": "application/json", "pname": hp.pname,
+                           "Origin": hp.baseURL, "Referer": hp.baseURL + "/"]
+            let key = otherSourceCacheKey(source: "hema", path: hp.searchPath,
+                                          params: ["keyword": kw, "index": String(pg)])
+            do {
+                let respData = try await responseCache.value(for: key, ttl: 20) {
+                    try await PublicHTTP.request(url: searchURL, method: "POST", headers: headers,
+                                                body: data, timeout: 8).0
+                }
+                let obj = try jsonObject(respData)
+                guard let d = obj["data"] as? [String: Any],
+                      let books = d["bookList"] as? [[String: Any]] else {
+                    throw OtherSourceError.unavailable("河马搜索数据异常，请稍后重试")
+                }
+                await hostCooldown.recordSuccess(host)
+                let items = books.compactMap { hemaSeries($0) }
+                let more = (int(d["isMore"]) == 1) && !items.isEmpty
+                return OtherPage(items: items, hasMore: more)
+            } catch let e as OtherSourceError {
+                if case .blockedURL = e { throw e }
+                if !host.isEmpty { await hostCooldown.recordFailure(host) }
+                throw e
+            } catch {
+                if !host.isEmpty { await hostCooldown.recordFailure(host) }
                 throw OtherSourceError.unavailable("河马搜索数据异常，请稍后重试")
             }
-            let items = books.compactMap { hemaSeries($0) }
-            let more = (int(d["isMore"]) == 1) && !items.isEmpty
-            return OtherPage(items: items, hasMore: more)
         }
     }
 
@@ -626,7 +591,7 @@ public final class OtherSources {
         let (source, duanjuId, _) = try xifanParse(seriesId)
         let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.detailPath, params: [
             "source": source, "duanjuId": duanjuId
-        ])
+        ], cacheTTL: 30, timeout: 10)
         return try parseXifanDetail(result: result, seriesId: seriesId)
     }
 
@@ -709,7 +674,8 @@ public final class OtherSources {
 
     private func hemaDetail(seriesId: String) async throws -> Detail {
         let (bookId, _) = try hemaParse(seriesId)
-        let html = try await hemaGet(SourcePolicyStore.shared.snapshot().hema.dramaPathPrefix + bookId)
+        let html = try await hemaGet(SourcePolicyStore.shared.snapshot().hema.dramaPathPrefix + bookId,
+                                     cacheTTL: 30, timeout: 10)
         return try parseHemaDetail(html: html, seriesId: seriesId)
     }
 
@@ -801,7 +767,9 @@ public final class OtherSources {
 
     // MARK: network helpers
 
-    private func xifanGet(_ path: String, params: [String: String]) async throws -> [String: Any] {
+    private func xifanGet(_ path: String, params: [String: String],
+                          cacheTTL: TimeInterval? = nil,
+                          timeout: TimeInterval = 10) async throws -> [String: Any] {
         let xp = SourcePolicyStore.shared.snapshot().xifan
         guard var components = URLComponents(string: xp.baseURL + path) else {
             throw OtherSourceError.unavailable("西饭地址无效")
@@ -811,19 +779,36 @@ public final class OtherSources {
         items.append(URLQueryItem(name: "androidVersionCode", value: xp.androidVersionCode))
         components.queryItems = items
         guard let url = components.url else { throw OtherSourceError.unavailable("西饭地址无效") }
+        let host = url.host ?? ""
+        if await hostCooldown.shouldSkip(host) {
+            throw OtherSourceError.unavailable("西饭来源暂时不可用，请稍后重试")
+        }
+        let headers = ["User-Agent": xp.userAgent, "Accept": xp.accept]
         do {
-            let (data, _) = try await PublicHTTP.request(url: url, headers: [
-                "User-Agent": xp.userAgent, "Accept": xp.accept
-            ])
+            let data: Data
+            if let ttl = cacheTTL, ttl > 0 {
+                var cacheParams = params
+                cacheParams["version"] = xp.versionParam
+                cacheParams["androidVersionCode"] = xp.androidVersionCode
+                let key = otherSourceCacheKey(source: "xifan", path: path, params: cacheParams)
+                data = try await responseCache.value(for: key, ttl: ttl) {
+                    try await PublicHTTP.request(url: url, headers: headers, timeout: timeout).0
+                }
+            } else {
+                data = try await PublicHTTP.request(url: url, headers: headers, timeout: timeout).0
+            }
             let obj = try jsonObject(data)
             guard int(obj["ret"]) == 0, let result = obj["result"] as? [String: Any] else {
                 throw OtherSourceError.unavailable("西饭来源暂不可用，请稍后重试")
             }
+            await hostCooldown.recordSuccess(host)
             return result
         } catch let e as OtherSourceError {
             if case .blockedURL = e { throw e }
+            if !host.isEmpty { await hostCooldown.recordFailure(host) }
             throw e
         } catch {
+            if !host.isEmpty { await hostCooldown.recordFailure(host) }
             throw OtherSourceError.unavailable("西饭来源暂不可用，请稍后重试")
         }
     }
@@ -836,15 +821,37 @@ public final class OtherSources {
         return out
     }
 
-    private func hemaGet(_ path: String) async throws -> String {
+    private func hemaGet(_ path: String, cacheTTL: TimeInterval? = nil,
+                         timeout: TimeInterval = 10) async throws -> String {
         let hp = SourcePolicyStore.shared.snapshot().hema
         guard let url = URL(string: hp.baseURL + path) else {
             throw OtherSourceError.unavailable("河马地址无效")
         }
-        let (data, _) = try await PublicHTTP.request(url: url, headers: [
-            "User-Agent": hp.userAgent,
-            "Accept": hp.accept, "pname": hp.pname, "Referer": hp.baseURL + "/"
-        ])
-        return String(data: data, encoding: .utf8) ?? ""
+        let host = url.host ?? ""
+        if await hostCooldown.shouldSkip(host) {
+            throw OtherSourceError.unavailable("河马来源暂时不可用，请稍后重试")
+        }
+        let headers = ["User-Agent": hp.userAgent,
+                       "Accept": hp.accept, "pname": hp.pname, "Referer": hp.baseURL + "/"]
+        do {
+            let data: Data
+            if let ttl = cacheTTL, ttl > 0 {
+                let key = otherSourceCacheKey(source: "hema", path: path, params: [:])
+                data = try await responseCache.value(for: key, ttl: ttl) {
+                    try await PublicHTTP.request(url: url, headers: headers, timeout: timeout).0
+                }
+            } else {
+                data = try await PublicHTTP.request(url: url, headers: headers, timeout: timeout).0
+            }
+            await hostCooldown.recordSuccess(host)
+            return String(data: data, encoding: .utf8) ?? ""
+        } catch let e as OtherSourceError {
+            if case .blockedURL = e { throw e }
+            if !host.isEmpty { await hostCooldown.recordFailure(host) }
+            throw e
+        } catch {
+            if !host.isEmpty { await hostCooldown.recordFailure(host) }
+            throw mapPublicHTTPError(error)
+        }
     }
 }

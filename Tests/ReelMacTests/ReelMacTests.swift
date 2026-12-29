@@ -378,3 +378,88 @@ final class OtherSourcesP0Tests: XCTestCase {
         return "<script id=\"__NEXT_DATA__\" type=\"application/json\">\(json)</script>"
     }
 }
+
+final class OtherSourceNetworkingTests: XCTestCase {
+    private actor Counter {
+        private var value = 0
+        func increment() { value += 1 }
+        func count() -> Int { value }
+    }
+
+    func testErrorMapping() {
+        XCTAssertNil(mapOtherHTTPStatus(200))
+        XCTAssertEqual(mapOtherHTTPStatus(403), .unavailable("请求过于频繁或拒绝访问"))
+        XCTAssertEqual(mapOtherHTTPStatus(429), .unavailable("请求过于频繁或拒绝访问"))
+        XCTAssertEqual(mapOtherHTTPStatus(503), .unavailable("上游暂时不可用"))
+        XCTAssertEqual(mapPublicHTTPError(URLError(.timedOut)), .timeout)
+        XCTAssertEqual(mapPublicHTTPError(URLError(.notConnectedToInternet)),
+                       .unavailable("网络请求失败，请检查网络后重试"))
+        let already = OtherSourceError.locked("锁定")
+        XCTAssertEqual(mapPublicHTTPError(already), already)
+    }
+
+    func testCacheKeyStableAndPageScoped() {
+        let a = otherSourceCacheKey(source: "xifan", path: "/search",
+                                    params: ["keyword": "测试", "pageIndex": "1"])
+        let b = otherSourceCacheKey(source: "xifan", path: "/search",
+                                    params: ["pageIndex": "1", "keyword": "测试"])
+        let c = otherSourceCacheKey(source: "xifan", path: "/search",
+                                    params: ["keyword": "测试", "pageIndex": "2"])
+        XCTAssertEqual(a, b)
+        XCTAssertNotEqual(a, c)
+        XCTAssertNotEqual(a, otherSourceCacheKey(source: "hema", path: "/drama/1", params: [:]))
+    }
+
+    func testInFlightCoalescingAndCacheHit() async throws {
+        let cache = OtherSourceCache()
+        let counter = Counter()
+        let key = "xifan|/detail|a=1"
+        let first = try await withThrowingTaskGroup(of: Data.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    try await cache.value(for: key, ttl: 60) {
+                        await counter.increment()
+                        try await Task.sleep(nanoseconds: 30_000_000)
+                        return Data("payload".utf8)
+                    }
+                }
+            }
+            var output = Data()
+            for try await data in group { output = data }
+            return output
+        }
+        XCTAssertEqual(first, Data("payload".utf8))
+        let firstCount = await counter.count()
+        XCTAssertEqual(firstCount, 1)
+
+        let cached = try await cache.value(for: key, ttl: 60) {
+            await counter.increment()
+            return Data("other".utf8)
+        }
+        XCTAssertEqual(cached, Data("payload".utf8))
+        let finalCount = await counter.count()
+        XCTAssertEqual(finalCount, 1)
+    }
+
+    func testHostCooldownMatrix() async {
+        let cooldown = HostCooldown()
+        let now = Date(timeIntervalSince1970: 1_000)
+        let host = "xifan-api-cn.youlishipin.com"
+        let idle = await cooldown.shouldSkip(host, now: now)
+        XCTAssertFalse(idle)
+
+        await cooldown.recordFailure(host, now: now)
+        let one = await cooldown.shouldSkip(host, now: now)
+        XCTAssertFalse(one)
+
+        await cooldown.recordFailure(host, now: now)
+        let cooling = await cooldown.shouldSkip(host, now: now.addingTimeInterval(59))
+        XCTAssertTrue(cooling)
+        let expired = await cooldown.shouldSkip(host, now: now.addingTimeInterval(61))
+        XCTAssertFalse(expired)
+
+        await cooldown.recordSuccess(host)
+        let afterSuccess = await cooldown.shouldSkip(host, now: now.addingTimeInterval(1_000))
+        XCTAssertFalse(afterSuccess)
+    }
+}
