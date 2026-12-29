@@ -148,6 +148,7 @@ public final class AppState: ObservableObject {
     private var mergedKnownDurations: [String: Double] = [:]
     @Published public var coreRestartPrompt: CoreUpdateStatus?
     @Published public var autoRestartCountdown: Int?
+    @Published public var coreRollbackRestartPending = false
 
     public let catalog: CatalogService
     public let media: MediaService
@@ -180,6 +181,9 @@ public final class AppState: ObservableObject {
     private var autoRestartTask: Task<Void, Never>?
     private var promptedCoreVersion = ""
     private var corePollInFlight = false
+    private var coreAutoCheckInFlight = false
+    private var lastCoreAutoCheckAttempt: Date?
+    private var coreActiveObserver: NSObjectProtocol?
     private var downloadPollInFlight = false
     private var lastProgressPersistAt: TimeInterval = 0
     private var lastProgressReportAt: TimeInterval = 0
@@ -490,6 +494,10 @@ public final class AppState: ObservableObject {
         careTimer?.invalidate()
         coreUpdateTimer?.invalidate()
         coreUpdateTimer = nil
+        if let observer = coreActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            coreActiveObserver = nil
+        }
         sourcePolicyTask?.cancel()
         sourcePolicyTask = nil
         pendingSyncTimer?.invalidate()
@@ -1128,6 +1136,14 @@ public final class AppState: ObservableObject {
 
     private func startCoreUpdatePolling() {
         coreUpdateTimer?.invalidate()
+        if let observer = coreActiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        coreActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.maybeAutoCheckCoreUpdate() }
+        }
         pollCoreUpdateStatus()
         coreUpdateTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.pollCoreUpdateStatus() }
@@ -1142,6 +1158,26 @@ public final class AppState: ObservableObject {
             let st = try? c.coreUpdateStatus()
             await MainActor.run {
                 self?.corePollInFlight = false
+                if let st { self?.applyCoreUpdateStatus(st) }
+                self?.maybeAutoCheckCoreUpdate()
+            }
+        }
+    }
+
+    private func maybeAutoCheckCoreUpdate() {
+        guard started, prefs.usageConsent, !coreUpdateBusy, !coreAutoCheckInFlight,
+              coreRestartPrompt == nil,
+              ![.playing, .paused, .buffering, .loading].contains(engine.state) else { return }
+        if let last = lastCoreAutoCheckAttempt,
+           Date().timeIntervalSince(last) < 60 { return }
+        guard CoreUpdateCadence.shouldCheck(lastCheckAt: coreUpdateStatus?.lastCheckAt) else { return }
+        lastCoreAutoCheckAttempt = Date()
+        coreAutoCheckInFlight = true
+        let c = catalog
+        Task.detached { [weak self] in
+            let st = try? c.coreUpdateCheck(autoDownload: true)
+            await MainActor.run {
+                self?.coreAutoCheckInFlight = false
                 if let st { self?.applyCoreUpdateStatus(st) }
             }
         }
@@ -1181,6 +1217,7 @@ public final class AppState: ObservableObject {
         autoRestartTask = nil
         autoRestartCountdown = nil
         coreRestartPrompt = nil
+        coreRollbackRestartPending = false
         restartApp()
     }
 
@@ -1265,6 +1302,7 @@ public final class AppState: ObservableObject {
                 let st = try c.coreUpdateRollback()
                 await MainActor.run {
                     self?.applyCoreUpdateStatus(st, promptIfReady: false)
+                    self?.coreRollbackRestartPending = true
                     self?.showNotice("已清除热更 Core，重启应用后恢复内置基线")
                 }
             } catch {

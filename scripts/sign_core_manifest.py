@@ -4,7 +4,7 @@
 用法：
   python3 scripts/sign_core_manifest.py \
     --version 1.5.3 \
-    --base-url https://zlizpro.github.io/ReelMac/core/v1.5.3 \
+    --base-url https://zlizpro.github.io/ReelMac \
     --arm64 /path/to/liblvguo_core.dylib \
     --notes "修复 xxx" \
     --out dist/core-manifest.json

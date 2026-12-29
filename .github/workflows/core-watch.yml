@@ -1,0 +1,48 @@
+name: Watch upstream lvguo-core
+
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: macos-14
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check upstream core tag
+        id: check
+        run: |
+          set +e
+          out="$(bash scripts/check_upstream_core.sh)"
+          code=$?
+          echo "$out"
+          echo "$out" >> "$GITHUB_STEP_SUMMARY"
+          tag="$(printf '%s\n' "$out" | awk '/^latest:/{print $2}')"
+          echo "status=$code" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Open issue when newer core exists
+        if: steps.check.outputs.status == '2'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          existing="$(gh issue list --state open --search "in:title 上游核心有新版本 $TAG" --limit 100 --json number --jq 'length')"
+          if [ "$existing" != "0" ]; then
+            echo "已有对应 open issue，跳过"
+            exit 0
+          fi
+          gh issue create \
+            --title "上游核心有新版本 $TAG" \
+            --body "检测到上游 lvguo-core 新版本 \`$TAG\`。
+
+请人工跟进：
+1. 检查 \`core/patches\` 是否需要适配；
+2. 运行 \`scripts/release_core.sh <version>\` 构建、签名并更新 \`pages/core-manifest.json\`；
+3. 本地验证后再提交并推送 Pages。"

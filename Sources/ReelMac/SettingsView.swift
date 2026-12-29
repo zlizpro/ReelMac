@@ -885,6 +885,14 @@ public struct SettingsView: View {
                     }
                 }
             }
+            if state.coreRollbackRestartPending {
+                HStack(spacing: 8) {
+                    Text(L10n.t("已回滚热更，重启应用后恢复内置基线"))
+                        .font(.system(size: 11)).foregroundStyle(Color.rmAccent)
+                    Spacer()
+                    ghostButton("立即重启") { state.restartApp() }
+                }.padding(.top, 4)
+            }
             if let st = state.coreUpdateStatus {
                 if st.isRestartReady {
                     HStack(spacing: 8) {

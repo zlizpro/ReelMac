@@ -463,3 +463,15 @@ final class OtherSourceNetworkingTests: XCTestCase {
         XCTAssertFalse(afterSuccess)
     }
 }
+
+final class CoreUpdateCadenceTests: XCTestCase {
+    func testCadence() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertTrue(CoreUpdateCadence.shouldCheck(lastCheckAt: nil, now: now))
+        XCTAssertTrue(CoreUpdateCadence.shouldCheck(lastCheckAt: 0, now: now))
+        XCTAssertFalse(CoreUpdateCadence.shouldCheck(lastCheckAt: 1_000_000 - 3_600, now: now))
+        XCTAssertFalse(CoreUpdateCadence.shouldCheck(lastCheckAt: 1_000_000 - 21_599, now: now))
+        XCTAssertTrue(CoreUpdateCadence.shouldCheck(lastCheckAt: 1_000_000 - 21_600, now: now))
+        XCTAssertFalse(CoreUpdateCadence.shouldCheck(lastCheckAt: 1_000_050, now: now))
+    }
+}

@@ -43,6 +43,17 @@ public struct CoreUpdateStatus: Codable, Sendable, Equatable {
     }
 }
 
+public enum CoreUpdateCadence {
+    public static let interval: TimeInterval = 6 * 60 * 60
+
+    public static func shouldCheck(lastCheckAt: Int64?, now: Date = Date()) -> Bool {
+        guard let last = lastCheckAt, last > 0 else { return true }
+        let nowSec = Int64(now.timeIntervalSince1970)
+        guard nowSec >= last else { return false }
+        return nowSec - last >= Int64(interval)
+    }
+}
+
 public extension CatalogService {
     func coreUpdateStatus() throws -> CoreUpdateStatus {
         try call("core.update.status", as: CoreUpdateStatus.self)
