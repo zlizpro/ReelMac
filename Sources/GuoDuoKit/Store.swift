@@ -131,7 +131,7 @@ public struct AppPreferences: Codable, Sendable {
     public var skipBySeries: [String: EpisodeSkipSettings] = [:] // 按剧记忆片头/片尾跳过
     public var videoFitMode: Int = 0               // 0 适应窗口 / 1 铺满裁切 / 2 虚化氛围
     public var videoRotation: Int = 0              // 0/1/2/3 = 0°/90°/180°/270°
-    public var sourcePolicyURL: String = ""         // 远程签名片源策略地址（空则只用内置/本地策略）
+    public var sourcePolicyURL: String = "https://zlizpro.github.io/ReelMac/source-policy.json" // 远程签名片源策略地址（空则只用内置/本地策略）
     public var mergeEpisodes: Bool = false          // 多集合一：本季连续时间轴连播
 
     enum CodingKeys: String, CodingKey {
@@ -179,7 +179,8 @@ public struct AppPreferences: Codable, Sendable {
         skipBySeries = (try? c.decodeIfPresent([String: EpisodeSkipSettings].self, forKey: .skipBySeries)) ?? [:]
         videoFitMode = (try? c.decodeIfPresent(Int.self, forKey: .videoFitMode)) ?? 0
         videoRotation = (try? c.decodeIfPresent(Int.self, forKey: .videoRotation)) ?? 0
-        sourcePolicyURL = (try? c.decodeIfPresent(String.self, forKey: .sourcePolicyURL)) ?? ""
+        sourcePolicyURL = (try? c.decodeIfPresent(String.self, forKey: .sourcePolicyURL))
+            ?? "https://zlizpro.github.io/ReelMac/source-policy.json"
         mergeEpisodes = (try? c.decodeIfPresent(Bool.self, forKey: .mergeEpisodes)) ?? false
     }
 }

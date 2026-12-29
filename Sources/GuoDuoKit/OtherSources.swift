@@ -557,8 +557,21 @@ public final class OtherSources {
     ]
 
     func xifanEpisodeDisplayTitle(seriesId: String, seriesTitle: String, title: String) -> String {
-        let blocked = Self.xifanTitleConflicts["\(seriesId)\u{0}\(seriesTitle)"]
-        return blocked?.contains(title) == true ? "" : title
+        let key = "\(seriesId)\u{0}\(seriesTitle)"
+        let policyBlocked = SourcePolicyStore.shared.snapshot().xifanTitleConflicts?[key]
+        let blocked: Set<String> = policyBlocked.map(Set.init) ?? Self.xifanTitleConflicts[key] ?? []
+        return blocked.contains(title) ? "" : title
+    }
+
+    private func clearGenreCache() {
+        lock.lock()
+        genreCache.removeAll()
+        lock.unlock()
+    }
+
+    public func clearCaches() async {
+        await responseCache.removeAll()
+        clearGenreCache()
     }
 
     func parseXifanDetail(result: [String: Any], seriesId: String) throws -> Detail {
@@ -713,7 +726,10 @@ public final class OtherSources {
             guard !rawURL.isEmpty, let start = URL(string: rawURL) else {
                 throw OtherSourceError.upstream("西饭未提供有效 HTTPS 播放地址")
             }
-            let final = try await resolveMediaURL(start)
+            let xp = SourcePolicyStore.shared.snapshot().xifan
+            let referer = xp.mediaReferer.trimmingCharacters(in: .whitespacesAndNewlines)
+            let final = try await resolveMediaURL(start, userAgent: xp.mediaUserAgent,
+                                                  referer: referer.isEmpty ? nil : referer)
             let rawWidth = max(0, int(episode["videoWidth"]) ?? 0)
             let rawHeight = max(0, int(episode["videoHeight"]) ?? 0)
             let g = Gear(definition: deriveOtherDefinition(width: rawWidth, height: rawHeight),
@@ -747,10 +763,12 @@ public final class OtherSources {
             guard !rawURL.isEmpty, let start = URL(string: rawURL) else {
                 throw OtherSourceError.upstream("河马未提供有效 HTTPS 播放地址")
             }
-            let final = try await resolveMediaURL(start)
+            let hp = SourcePolicyStore.shared.snapshot().hema
+            let referer = hp.mediaReferer.isEmpty ? hp.baseURL + "/" : hp.mediaReferer
+            let final = try await resolveMediaURL(start, userAgent: hp.mediaUserAgent, referer: referer)
             var backup: String?
             if let backupRaw, let backupStart = URL(string: backupRaw) {
-                backup = try? await resolveMediaURL(backupStart)
+                backup = try? await resolveMediaURL(backupStart, userAgent: hp.mediaUserAgent, referer: referer)
             }
             let rawWidth = max(0, int(video?["videoWidth"]) ?? 0)
             let rawHeight = max(0, int(video?["videoHeight"]) ?? 0)
@@ -765,7 +783,7 @@ public final class OtherSources {
         throw OtherSourceError.invalidID("不是其它片源")
     }
 
-    private func resolveMediaURL(_ url: URL) async throws -> String {
+    private func resolveMediaURL(_ url: URL, userAgent: String, referer: String?) async throws -> String {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 8
         configuration.timeoutIntervalForResource = 8
@@ -775,7 +793,8 @@ public final class OtherSources {
             var req = URLRequest(url: current)
             req.httpMethod = "HEAD"
             req.timeoutInterval = 8
-            req.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
+            req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            if let referer, !referer.isEmpty { req.setValue(referer, forHTTPHeaderField: "Referer") }
             let (_, response) = try await session.data(for: req)
             guard let http = response as? HTTPURLResponse else { return (nil, 200) }
             if (300..<400).contains(http.statusCode),

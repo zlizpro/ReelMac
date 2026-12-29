@@ -486,3 +486,34 @@ final class OtherGeometryTests: XCTestCase {
         XCTAssertEqual(deriveOtherDefinition(width: 240, height: 426), "240p")
     }
 }
+
+final class SourcePolicyP2Tests: XCTestCase {
+    func testExpiryHelpers() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000) // 2027-01-15
+        var payload = SourcePolicyPayload(version: 1, expiresAt: nil)
+        XCTAssertFalse(SourcePolicyStore.isExpired(payload, now: now))
+        payload.expiresAt = "2026-12-31"
+        XCTAssertTrue(SourcePolicyStore.isExpired(payload, now: now))
+        payload.expiresAt = "2027-12-31"
+        XCTAssertFalse(SourcePolicyStore.isExpired(payload, now: now))
+        payload.expiresAt = "not-a-date"
+        XCTAssertNil(SourcePolicyStore.expiryDate(payload.expiresAt))
+    }
+
+    func testLegacyPolicyDecodesMediaDefaultsAndConflictOverride() throws {
+        let legacy = Data(#"{"xifan":{"userAgent":"API-UA"},"hema":{"accept":"text/html"}}"#.utf8)
+        let policy = try JSONDecoder().decode(SourcePolicyPayload.self, from: legacy)
+        XCTAssertEqual(policy.xifan.userAgent, "API-UA")
+        XCTAssertEqual(policy.xifan.mediaUserAgent, "Mozilla/5.0")
+        XCTAssertEqual(policy.xifan.mediaReferer, "")
+        XCTAssertEqual(policy.hema.mediaUserAgent, "Mozilla/5.0")
+        XCTAssertEqual(policy.hema.mediaReferer, "")
+        XCTAssertNil(policy.xifanTitleConflicts)
+
+        let customized = Data(#"{"xifan":{"mediaUserAgent":"CustomUA","mediaReferer":"https://ref.example/"},"xifanTitleConflicts":{"k":["bad"]}}"#.utf8)
+        let p2 = try JSONDecoder().decode(SourcePolicyPayload.self, from: customized)
+        XCTAssertEqual(p2.xifan.mediaUserAgent, "CustomUA")
+        XCTAssertEqual(p2.xifan.mediaReferer, "https://ref.example/")
+        XCTAssertEqual(p2.xifanTitleConflicts?["k"], ["bad"])
+    }
+}

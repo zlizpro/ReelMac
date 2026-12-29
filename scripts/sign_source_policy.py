@@ -37,6 +37,8 @@ def default_payload(version: int, issued: str, expires: str) -> dict:
             "androidVersionCode": "28",
             "userAgent": "Mozilla/5.0",
             "accept": "application/json",
+            "mediaUserAgent": "Mozilla/5.0",
+            "mediaReferer": "",
         },
         "hema": {
             "baseURL": "https://www.kuaikaw.cn",
@@ -47,6 +49,11 @@ def default_payload(version: int, issued: str, expires: str) -> dict:
             "userAgent": "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36",
             "searchUserAgent": "Mozilla/5.0",
             "accept": "text/html",
+            "mediaUserAgent": "Mozilla/5.0",
+            "mediaReferer": "",
+        },
+        "xifanTitleConflicts": {
+            "xifan:jiuzhou:253\u0000天龙战神": ["爱归良辰"],
         },
     }
 

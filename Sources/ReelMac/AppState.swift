@@ -2841,6 +2841,7 @@ public final class AppState: ObservableObject {
             let p = try await SourcePolicyStore.shared.refresh(urlString: url)
             sourcePolicyStatus = SourcePolicyStore.shared.status()
             if p.version > before {
+                await OtherSources.shared.clearCaches()
                 sourcePolicyMessage = "已更新到 v\(p.version)（\(p.xifan.baseURL) / \(p.hema.baseURL)）"
                 if !silent { showNotice("片源策略已更新到 v\(p.version)") }
             } else {

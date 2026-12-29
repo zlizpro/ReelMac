@@ -9,18 +9,23 @@ public struct SourcePolicyPayload: Codable, Equatable, Sendable {
     public var expiresAt: String?
     public var xifan: XifanPolicy
     public var hema: HemaPolicy
+    public var xifanTitleConflicts: [String: [String]]?
 
     public init(schema: Int = 1, version: Int, issuedAt: String? = nil, expiresAt: String? = nil,
-                xifan: XifanPolicy = XifanPolicy(), hema: HemaPolicy = HemaPolicy()) {
+                xifan: XifanPolicy = XifanPolicy(), hema: HemaPolicy = HemaPolicy(),
+                xifanTitleConflicts: [String: [String]]? = nil) {
         self.schema = schema
         self.version = version
         self.issuedAt = issuedAt
         self.expiresAt = expiresAt
         self.xifan = xifan
         self.hema = hema
+        self.xifanTitleConflicts = xifanTitleConflicts
     }
 
-    enum CodingKeys: String, CodingKey { case schema, version, issuedAt, expiresAt, xifan, hema }
+    enum CodingKeys: String, CodingKey {
+        case schema, version, issuedAt, expiresAt, xifan, hema, xifanTitleConflicts
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -30,6 +35,7 @@ public struct SourcePolicyPayload: Codable, Equatable, Sendable {
         expiresAt = try? c.decodeIfPresent(String.self, forKey: .expiresAt)
         xifan = (try? c.decodeIfPresent(XifanPolicy.self, forKey: .xifan)) ?? XifanPolicy()
         hema = (try? c.decodeIfPresent(HemaPolicy.self, forKey: .hema)) ?? HemaPolicy()
+        xifanTitleConflicts = try? c.decodeIfPresent([String: [String]].self, forKey: .xifanTitleConflicts)
     }
 }
 
@@ -42,6 +48,8 @@ public struct XifanPolicy: Codable, Equatable, Sendable {
     public var androidVersionCode: String
     public var userAgent: String
     public var accept: String
+    public var mediaUserAgent: String
+    public var mediaReferer: String
 
     public init(baseURL: String = "https://xifan-api-cn.youlishipin.com",
                 portalPath: String = "/xifan/drama/portalPage",
@@ -50,14 +58,18 @@ public struct XifanPolicy: Codable, Equatable, Sendable {
                 versionParam: String = "2001001",
                 androidVersionCode: String = "28",
                 userAgent: String = "Mozilla/5.0",
-                accept: String = "application/json") {
+                accept: String = "application/json",
+                mediaUserAgent: String = "Mozilla/5.0",
+                mediaReferer: String = "") {
         self.baseURL = baseURL; self.portalPath = portalPath; self.searchPath = searchPath
         self.detailPath = detailPath; self.versionParam = versionParam
         self.androidVersionCode = androidVersionCode; self.userAgent = userAgent; self.accept = accept
+        self.mediaUserAgent = mediaUserAgent; self.mediaReferer = mediaReferer
     }
 
     enum CodingKeys: String, CodingKey {
         case baseURL, portalPath, searchPath, detailPath, versionParam, androidVersionCode, userAgent, accept
+        case mediaUserAgent, mediaReferer
     }
 
     public init(from decoder: Decoder) throws {
@@ -71,6 +83,8 @@ public struct XifanPolicy: Codable, Equatable, Sendable {
         androidVersionCode = (try? c.decodeIfPresent(String.self, forKey: .androidVersionCode)) ?? d.androidVersionCode
         userAgent = (try? c.decodeIfPresent(String.self, forKey: .userAgent)) ?? d.userAgent
         accept = (try? c.decodeIfPresent(String.self, forKey: .accept)) ?? d.accept
+        mediaUserAgent = (try? c.decodeIfPresent(String.self, forKey: .mediaUserAgent)) ?? d.mediaUserAgent
+        mediaReferer = (try? c.decodeIfPresent(String.self, forKey: .mediaReferer)) ?? d.mediaReferer
     }
 }
 
@@ -83,6 +97,8 @@ public struct HemaPolicy: Codable, Equatable, Sendable {
     public var userAgent: String
     public var searchUserAgent: String
     public var accept: String
+    public var mediaUserAgent: String
+    public var mediaReferer: String
 
     public init(baseURL: String = "https://www.kuaikaw.cn",
                 browsePath: String = "/browse",
@@ -91,14 +107,18 @@ public struct HemaPolicy: Codable, Equatable, Sendable {
                 pname: String = "www.kuaikaw.cn",
                 userAgent: String = "Mozilla/5.0 (Linux; Android 10; TV) AppleWebKit/537.36 Chrome/120 Safari/537.36",
                 searchUserAgent: String = "Mozilla/5.0",
-                accept: String = "text/html") {
+                accept: String = "text/html",
+                mediaUserAgent: String = "Mozilla/5.0",
+                mediaReferer: String = "") {
         self.baseURL = baseURL; self.browsePath = browsePath; self.dramaPathPrefix = dramaPathPrefix
         self.searchPath = searchPath; self.pname = pname; self.userAgent = userAgent
         self.searchUserAgent = searchUserAgent; self.accept = accept
+        self.mediaUserAgent = mediaUserAgent; self.mediaReferer = mediaReferer
     }
 
     enum CodingKeys: String, CodingKey {
         case baseURL, browsePath, dramaPathPrefix, searchPath, pname, userAgent, searchUserAgent, accept
+        case mediaUserAgent, mediaReferer
     }
 
     public init(from decoder: Decoder) throws {
@@ -112,6 +132,8 @@ public struct HemaPolicy: Codable, Equatable, Sendable {
         userAgent = (try? c.decodeIfPresent(String.self, forKey: .userAgent)) ?? d.userAgent
         searchUserAgent = (try? c.decodeIfPresent(String.self, forKey: .searchUserAgent)) ?? d.searchUserAgent
         accept = (try? c.decodeIfPresent(String.self, forKey: .accept)) ?? d.accept
+        mediaUserAgent = (try? c.decodeIfPresent(String.self, forKey: .mediaUserAgent)) ?? d.mediaUserAgent
+        mediaReferer = (try? c.decodeIfPresent(String.self, forKey: .mediaReferer)) ?? d.mediaReferer
     }
 }
 
@@ -175,6 +197,7 @@ public final class SourcePolicyStore {
     private var previousPayload: SourcePolicyPayload?
     private var sourceLabel = "内置默认"
     private var lastErrorText: String?
+    private var expiredFallback = false
 
     private init() {
         let base = AppPaths.supportDirectory()
@@ -185,14 +208,26 @@ public final class SourcePolicyStore {
 
     // MARK: - 读取
 
+    private func expireIfNeededLocked(now: Date = Date()) {
+        guard Self.isExpired(currentPayload, now: now) else { return }
+        currentPayload = Self.builtinPayload
+        sourceLabel = "内置默认（策略过期回退）"
+        previousPayload = nil
+        expiredFallback = true
+        lastErrorText = "策略包已过期，已回退内置策略"
+    }
+
     public func snapshot() -> SourcePolicyPayload {
         lock.lock(); defer { lock.unlock() }
+        expireIfNeededLocked()
         return currentPayload
     }
 
     public func status() -> SourcePolicyStatus {
         lock.lock(); defer { lock.unlock() }
-        let canRoll = previousPayload != nil || FileManager.default.fileExists(atPath: backupURL.path)
+        expireIfNeededLocked()
+        let canRoll = !expiredFallback &&
+            (previousPayload != nil || FileManager.default.fileExists(atPath: backupURL.path))
         return SourcePolicyStatus(
             version: currentPayload.version, source: sourceLabel,
             issuedAt: currentPayload.issuedAt, expiresAt: currentPayload.expiresAt,
@@ -203,6 +238,7 @@ public final class SourcePolicyStore {
 
     public var currentVersion: Int {
         lock.lock(); defer { lock.unlock() }
+        expireIfNeededLocked()
         return currentPayload.version
     }
 
@@ -236,6 +272,7 @@ public final class SourcePolicyStore {
         currentPayload = incoming
         sourceLabel = source
         lastErrorText = nil
+        expiredFallback = false
         return incoming
     }
 
@@ -294,6 +331,7 @@ public final class SourcePolicyStore {
             currentPayload = prev
             sourceLabel = "回滚策略"
             previousPayload = nil
+            expiredFallback = false
             lastErrorText = nil
             return prev
         }
@@ -303,6 +341,7 @@ public final class SourcePolicyStore {
         try data.write(to: fileURL, options: .atomic)
         currentPayload = prev
         sourceLabel = "回滚策略"
+        expiredFallback = false
         lastErrorText = nil
         return prev
     }
@@ -400,17 +439,26 @@ public final class SourcePolicyStore {
             }
         }
         if let exp = p.expiresAt, !exp.isEmpty {
-            let isoFrac = ISO8601DateFormatter()
-            isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let isoPlain = ISO8601DateFormatter()
-            let day = DateFormatter()
-            day.locale = Locale(identifier: "en_US_POSIX")
-            day.dateFormat = "yyyy-MM-dd"
-            day.timeZone = TimeZone(secondsFromGMT: 0)
-            let date = isoFrac.date(from: exp) ?? isoPlain.date(from: exp) ?? day.date(from: exp)
-            guard let date else { throw SourcePolicyError.badPayload }
+            guard let date = expiryDate(exp) else { throw SourcePolicyError.badPayload }
             guard date > Date() else { throw SourcePolicyError.expired }
         }
+    }
+
+    static func expiryDate(_ raw: String?) -> Date? {
+        guard let exp = raw, !exp.isEmpty else { return nil }
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoPlain = ISO8601DateFormatter()
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.dateFormat = "yyyy-MM-dd"
+        day.timeZone = TimeZone(secondsFromGMT: 0)
+        return isoFrac.date(from: exp) ?? isoPlain.date(from: exp) ?? day.date(from: exp)
+    }
+
+    static func isExpired(_ payload: SourcePolicyPayload, now: Date = Date()) -> Bool {
+        guard let date = expiryDate(payload.expiresAt) else { return false }
+        return date <= now
     }
 
     private static func validateBase(_ raw: String) throws {
