@@ -92,6 +92,26 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .about: return "gearshape"
         }
     }
+
+    var keywords: String {
+        switch self {
+        case .playback: return "播放 清晰度 画质 倍速 连播 循环 无缝 快捷键 首页预览"
+        case .appearance: return "主题 外观 环境光 弹幕 行数 不透明度 速度 字号"
+        case .care: return "关怀 久看提醒 整点报时 定时停止 休息 夜间"
+        case .remote: return "遥控 手机 局域网 端口 密码 二维码 设备名称"
+        case .downloads: return "下载 保存 目录 磁盘 空间 画质 并发 限速 重试 提醒"
+        case .sources: return "片源 来源 西饭 河马 策略 软件更新 内核 核心 热更"
+        case .about: return "关于 版本 诊断 快捷键 重置 高级 维护"
+        }
+    }
+
+    func matches(_ query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return true }
+        return L10n.t(title).localizedCaseInsensitiveContains(q)
+            || L10n.t(subtitle).localizedCaseInsensitiveContains(q)
+            || keywords.localizedCaseInsensitiveContains(q)
+    }
 }
 
 // MARK: - 设置页
@@ -102,6 +122,7 @@ public struct SettingsView: View {
     @ObservedObject private var auth = RemoteAuth.shared
 
     @State private var selectedSection: SettingsSection = .playback
+    @State private var searchText = ""
     @State private var showShortcuts = false
     @State private var showDownloadAdvanced = false
     @State private var showSourceAdvanced = false
@@ -126,10 +147,10 @@ public struct SettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.t(selectedSection.title))
+                        Text(L10n.t(activeSection.title))
                             .font(.system(size: 24, weight: .bold))
                             .foregroundStyle(Color.rmText)
-                        Text(L10n.t(selectedSection.subtitle))
+                        Text(L10n.t(activeSection.subtitle))
                             .font(.system(size: 12))
                             .foregroundStyle(Color.rmSecondary)
                     }
@@ -167,26 +188,55 @@ public struct SettingsView: View {
                 .foregroundStyle(Color.rmText)
                 .padding(.horizontal, 16).padding(.top, 22).padding(.bottom, 8)
 
-            ForEach(SettingsSection.allCases) { sec in
-                Button {
-                    selectedSection = sec
-                } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: sec.icon)
-                            .font(.system(size: 13, weight: .medium))
-                            .frame(width: 18)
-                        Text(L10n.t(sec.title))
-                            .font(.system(size: 13, weight: selectedSection == sec ? .semibold : .regular))
-                        Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Color.rmMuted)
+                TextField(L10n.t("搜索设置"), text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Color.rmMuted)
                     }
-                    .foregroundStyle(selectedSection == sec ? Color.rmAccent : Color.rmSecondary)
-                    .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(selectedSection == sec ? Color.rmAccent.opacity(0.11) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 8)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .padding(.horizontal, 8).padding(.bottom, 6)
+
+            if filteredSections.isEmpty {
+                Text(L10n.t("没有匹配的设置项"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.rmMuted)
+                    .padding(.horizontal, 16).padding(.top, 8)
+            } else {
+                ForEach(filteredSections) { sec in
+                    Button {
+                        selectedSection = sec
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: sec.icon)
+                                .font(.system(size: 13, weight: .medium))
+                                .frame(width: 18)
+                            Text(L10n.t(sec.title))
+                                .font(.system(size: 13, weight: activeSection == sec ? .semibold : .regular))
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(activeSection == sec ? Color.rmAccent : Color.rmSecondary)
+                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .background(activeSection == sec ? Color.rmAccent.opacity(0.11) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8)
+                }
             }
             Spacer(minLength: 0)
         }
@@ -194,9 +244,17 @@ public struct SettingsView: View {
         .background(Color.rmSurface)
     }
 
+    private var filteredSections: [SettingsSection] {
+        SettingsSection.allCases.filter { $0.matches(searchText) }
+    }
+
+    private var activeSection: SettingsSection {
+        filteredSections.contains(selectedSection) ? selectedSection : (filteredSections.first ?? selectedSection)
+    }
+
     @ViewBuilder
     private var pageContent: some View {
-        switch selectedSection {
+        switch activeSection {
         case .playback: playbackPage
         case .appearance: appearancePage
         case .care: carePage
@@ -354,6 +412,8 @@ public struct SettingsView: View {
                 themePreviewGrid
             }
             card("环境光") {
+                ambientPreview
+                divider()
                 row("环境光强度", subtitle: "窗外氛围灯效 · 桌面端默认关闭") {
                     RMSegmented(labels: ["关", "弱", "中", "强"], index: Binding(
                         get: { state.prefs.ambientLevel },
@@ -362,6 +422,8 @@ public struct SettingsView: View {
                 }
             }
             card("弹幕") {
+                danmakuPreview
+                divider()
                 row("显示弹幕") {
                     toggle(switchBinding({ state.danmakuSettings.enabled },
                                          { state.updateDanmakuSettings(now($0, for: \.enabled)) }))
@@ -395,6 +457,48 @@ public struct SettingsView: View {
                 .opacity(state.danmakuSettings.enabled ? 1 : 0.5)
             }
         }
+    }
+
+    private var ambientPreview: some View {
+        let level = max(0, min(state.prefs.ambientLevel, 3))
+        let opacity: Double = [0.0, 0.26, 0.38, 0.50][level]
+        return ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.black.opacity(0.88))
+            HStack(spacing: 0) {
+                Circle().fill(Color.rmAccent).frame(width: 56, height: 56)
+                    .blur(radius: 22).opacity(opacity)
+                Spacer()
+                Circle().fill(Color.blue).frame(width: 56, height: 56)
+                    .blur(radius: 22).opacity(opacity * 0.7)
+            }
+            .padding(.horizontal, 28)
+            Text(L10n.t(level == 0 ? "环境光已关闭" : "环境光预览"))
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.white.opacity(0.72))
+        }
+        .frame(height: 64)
+        .clipped()
+    }
+
+    private var danmakuPreview: some View {
+        let s = state.danmakuSettings
+        let alpha = DanmakuSettings.alphas[max(0, min(s.alphaIndex, DanmakuSettings.alphas.count - 1))]
+        let size = DanmakuSettings.sizes[max(0, min(s.sizeIndex, DanmakuSettings.sizes.count - 1))]
+        let lines = max(1, s.lineIndex == 0 ? 3 : s.lineIndex)
+        let samples = ["弹幕预览 666", "这集好看", "来了来了"]
+        return ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.black.opacity(0.88))
+            ForEach(0..<lines, id: \.self) { i in
+                Text(samples[i % samples.count])
+                    .font(.system(size: size * 0.62, weight: .semibold))
+                    .foregroundStyle(.white.opacity(s.enabled ? alpha : 0.15))
+                    .offset(x: CGFloat(14 + i * 26), y: CGFloat(8 + i * 19))
+            }
+        }
+        .frame(height: 72)
+        .clipped()
     }
 
     private var themePreviewGrid: some View {
@@ -631,6 +735,12 @@ public struct SettingsView: View {
                     }
                 }
                 divider()
+                row("磁盘剩余空间", subtitle: "保存目录所在卷") {
+                    Text(diskFreeText)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.rmText)
+                }
+                divider()
                 row("按剧集自动分目录", subtitle: "每部剧单独一个文件夹") {
                     toggle(switchBinding({ state.downloadSettings.createSeriesSubdir },
                                          { v in state.mutateDownloadSettings { $0.createSeriesSubdir = v } }))
@@ -714,6 +824,20 @@ public struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var diskFreeText: String {
+        let configured = state.downloadSettings.downloadDir.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = configured.isEmpty ? AppPaths.defaultDownloadDirectory() : configured
+        var url = URL(fileURLWithPath: path, isDirectory: true)
+        if !FileManager.default.fileExists(atPath: url.path) {
+            url = URL(fileURLWithPath: AppPaths.defaultDownloadDirectory(), isDirectory: true)
+        }
+        guard let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+              let bytes = values.volumeAvailableCapacityForImportantUsage else {
+            return "—"
+        }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private func chooseDownloadDirectory() {
