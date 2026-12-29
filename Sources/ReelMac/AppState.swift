@@ -722,7 +722,7 @@ public final class AppState: ObservableObject {
         errorDismissTask?.cancel()
         errorDismissTask = nil
         guard let raw, !raw.isEmpty else {
-            if errorMessage != nil { setErrorMessage(nil) }
+            if errorMessage != nil { errorMessage = nil }
             return
         }
         var msg = raw

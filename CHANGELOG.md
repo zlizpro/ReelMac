@@ -11,6 +11,7 @@
   - MediaService 支持 fresh/online，online 结果不写入普通缓存
   - 修复强制休息结束后界面「卡死」：`isResting` 改为 @Published，`careTick` 每秒同步并在休息时段变化时立即发布；休息结束 1 秒内自动撤下全窗口黑色安静屏，不再永久停在 00:00 挡住所有点击
   - 休息倒计时按分钟边界精确计算（此前会多算最多 60 秒）；独立播放窗口也覆盖休息安静屏；修改休息设置立即生效
+  - 修复 `setErrorMessage(nil)` 无限递归导致的启动/清错时崩溃（错误提示消失时 `errorMessage` 未置空而是再次调用自身，栈溢出 SIGSEGV；见 09:00:14 crash report）
 
 ## 0.3.5 (build 8) — 2026-12-28
 
