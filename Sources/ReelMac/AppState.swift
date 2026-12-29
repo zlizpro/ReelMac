@@ -100,16 +100,16 @@ public final class AppState: ObservableObject {
     @Published public var gears: [Gear] = []
     @Published public var danmaku: [DanmakuItem] = []
     @Published public var comments: [CommentItem] = []
-    @Published public var searchQuery = ""
-    @Published public var searchResults: [Series] = []
-    @Published public var searchMore = false
-    @Published public var searchLoading = false
-    @Published public var searchLoadingMore = false
-    @Published public var searchSourceFilter: String?
-    @Published public var searchSuggestions: [String] = []
-    @Published public var searchSuggestionSeries: [Series] = []
-    @Published public var recentSearches: [String] = []
-    @Published public var hotKeywords: [String] = []
+    public var searchQuery: String { search.query }
+    public var searchResults: [Series] { search.results }
+    public var searchMore: Bool { search.more }
+    public var searchLoading: Bool { search.loading }
+    public var searchLoadingMore: Bool { search.loadingMore }
+    public var searchSourceFilter: String? { search.sourceFilter }
+    public var searchSuggestions: [String] { search.suggestions }
+    public var searchSuggestionSeries: [Series] { search.suggestionSeries }
+    public var recentSearches: [String] { search.recentSearches }
+    public var hotKeywords: [String] { search.hotKeywords }
     @Published public var themeMode: ThemeMode = .dark
     @Published public var errorMessage: String?
     @Published public var notice: String?
@@ -171,6 +171,17 @@ public final class AppState: ObservableObject {
         )
     }()
 
+    public lazy var search: SearchCoordinator = {
+        SearchCoordinator(
+            catalog: catalog,
+            onNotice: { [weak self] msg in self?.showNotice(msg) },
+            onError: { [weak self] msg in self?.setErrorMessage(msg) },
+            onOpenSeries: { [weak self] id in
+                Task { @MainActor in await self?.openSeries(id: id) }
+            }
+        )
+    }()
+
     public lazy var downloads: DownloadCoordinator = {
         DownloadCoordinator(
             catalog: catalog,
@@ -200,24 +211,13 @@ public final class AppState: ObservableObject {
     private var nowPlayingArtworkLoading = Set<String>()
     private var coreUpdateCancellable: AnyCancellable?
     private var downloadCancellable: AnyCancellable?
+    private var searchCancellable: AnyCancellable?
     private var lastProgressPersistAt: TimeInterval = 0
     private var lastProgressReportAt: TimeInterval = 0
     private var lastProgressEpisodeKey = ""
     private var lastOutroSkippedKey = ""
     private var openSeriesToken = 0
     private var playRequestToken = 0
-    private var searchToken = 0
-    private var searchActiveQuery = ""
-    private var searchCorePage = 1
-    private var searchXifanPage = 1
-    private var searchHemaPage = 1
-    private var searchCoreMore = false
-    private var searchXifanMore = false
-    private var searchHemaMore = false
-    private var suggestionToken = 0
-    private var sourceBrowsePage = 1
-    private var sourceBrowseMore = false
-    private var hotKeywordsLoadedAt: TimeInterval = 0
     private var homeBoardsInFlight = false
     private var lastHomeBoardsRefreshAt: TimeInterval = 0
     private let homeCacheURL: URL
@@ -276,13 +276,6 @@ public final class AppState: ObservableObject {
         if homeDeck.hero.isEmpty { homeDeck.hero = Array((home?.forYou.items ?? rankItems).prefix(5)) }
         if let cachedMe = PageCache.read(CachedMe.self, key: "me") {
             meInfo = cachedMe.me
-        }
-        if let recent = PageCache.read(CachedRecentSearches.self, key: "search:recent") {
-            recentSearches = recent.items
-        }
-        if let hot = PageCache.read(CachedHotKeywords.self, key: "search:hot") {
-            hotKeywords = hot.items
-            hotKeywordsLoadedAt = hot.savedAt
         }
         lastHomeBoardsRefreshAt = PageCache.read(CachedHomeDeck.self, key: "home:snapshot")?.boardsUpdatedAt
             ?? PageCache.read(CachedHomeDeck.self, key: "home:snapshot")?.savedAt ?? 0
@@ -467,6 +460,11 @@ public final class AppState: ObservableObject {
             }
         }
         coreUpdate.start()
+        if searchCancellable == nil {
+            searchCancellable = search.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+        }
         if downloadCancellable == nil {
             downloadCancellable = downloads.objectWillChange.sink { [weak self] _ in
                 self?.objectWillChange.send()
@@ -1916,323 +1914,17 @@ public final class AppState: ObservableObject {
         }
     }
 
-    private struct SearchFetch {
-        var core: SearchResponse?
-        var coreError: String?
-        var xifan: OtherSources.OtherPage?
-        var hema: OtherSources.OtherPage?
-        var corePage: Int
-        var xifanPage: Int
-        var hemaPage: Int
-    }
-
-    private func fetchSearchPage(query: String, corePage: Int, xifanPage: Int, hemaPage: Int) async -> SearchFetch {
-        let c = catalog
-        return await Task.detached {
-            let xTask = Task { () -> OtherSources.OtherPage? in
-                guard xifanPage > 0 else { return nil }
-                return try? await OtherSources.shared.search(source: OtherSourceKind.xifan.rawValue,
-                                                             keyword: query, page: xifanPage)
-            }
-            let hTask = Task { () -> OtherSources.OtherPage? in
-                guard hemaPage > 0 else { return nil }
-                return try? await OtherSources.shared.search(source: OtherSourceKind.hema.rawValue,
-                                                             keyword: query, page: hemaPage)
-            }
-            var coreRes: SearchResponse?
-            var coreErr: String?
-            if corePage > 0 {
-                do {
-                    coreRes = try c.searchWithFallback(q: query, page: corePage)
-                } catch {
-                    coreErr = error.localizedDescription
-                    if corePage == 1 {
-                        let sg = (try? c.suggest(q: query).series) ?? []
-                        if !sg.isEmpty {
-                            coreRes = SearchResponse(items: sg, page: 1, total: sg.count, more: false)
-                        }
-                    }
-                }
-            }
-            let x = await xTask.value
-            let h = await hTask.value
-            return SearchFetch(core: coreRes, coreError: coreErr, xifan: x, hema: h,
-                               corePage: corePage, xifanPage: xifanPage, hemaPage: hemaPage)
-        }.value
-    }
-
-    private func mergeSearchItems(existing: [Series], incoming: [Series]) -> [Series] {
-        var seen = Set(existing.map(\.id))
-        var out = existing
-        for s in incoming where !seen.contains(s.id) {
-            out.append(s)
-            seen.insert(s.id)
-        }
-        return out
-    }
-
-    /// 首页“西饭/河马”查看全部：进入搜索页并直接展示该来源的浏览结果。
     public func openSourceBrowse(_ source: String) {
-        let token = searchToken + 1
-        searchToken = token
-        searchSourceFilter = source
-        searchQuery = ""
-        searchActiveQuery = ""
-        searchResults = []
-        searchLoading = true
-        searchLoadingMore = false
-        searchMore = false
-        searchSuggestions = []
-        searchSuggestionSeries = []
-        sourceBrowsePage = 1
-        sourceBrowseMore = false
         activeTab = .search
         path.removeAll()
-        Task.detached { [weak self] in
-            let page = try? await OtherSources.shared.browse(source: source, genre: "", page: 1)
-            await MainActor.run { [weak self] in
-                guard let self, token == self.searchToken else { return }
-                self.searchResults = page?.items ?? []
-                self.sourceBrowseMore = page?.hasMore ?? false
-                self.searchMore = self.sourceBrowseMore
-                self.searchLoading = false
-            }
-        }
+        search.openSourceBrowse(source)
     }
-
-    public func clearSourceBrowse() {
-        searchToken += 1
-        searchSourceFilter = nil
-        sourceBrowseMore = false
-        searchResults = []
-        searchMore = false
-        searchLoading = false
-        searchLoadingMore = false
-        searchQuery = ""
-        searchActiveQuery = ""
-    }
-
-    public func updateSearchSuggestions(for q: String) {
-        suggestionToken += 1
-        let token = suggestionToken
-        let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        if query.isEmpty {
-            if !searchSuggestions.isEmpty { searchSuggestions = [] }
-            if !searchSuggestionSeries.isEmpty { searchSuggestionSeries = [] }
-            return
-        }
-        let c = catalog
-        Task.detached { [weak self] in
-            try? await Task.sleep(nanoseconds: 280_000_000)
-            guard !Task.isCancelled else { return }
-            let sg = try? c.suggest(q: query)
-            var words = sg?.items ?? []
-            if let series = sg?.series {
-                words.append(contentsOf: series.prefix(4).map(\.title))
-            }
-            var seen = Set<String>()
-            let merged = words.filter { !$0.isEmpty && seen.insert($0).inserted }
-            let top = Array(merged.prefix(8))
-            let series = Array((sg?.series ?? []).prefix(4))
-            await MainActor.run { [weak self] in
-                guard let self, token == self.suggestionToken else { return }
-                self.searchSuggestions = top
-                self.searchSuggestionSeries = series
-            }
-        }
-    }
-
-    private func recordRecentSearch(_ query: String) {
-        var items = recentSearches.filter { $0 != query }
-        items.insert(query, at: 0)
-        if items.count > 12 { items = Array(items.prefix(12)) }
-        recentSearches = items
-        let snapshot = items
-        Task.detached(priority: .utility) {
-            PageCache.write(CachedRecentSearches(items: snapshot, savedAt: Date().timeIntervalSince1970),
-                            key: "search:recent")
-        }
-    }
-
-    public func clearRecentSearches() {
-        recentSearches = []
-        PageCache.remove(key: "search:recent")
-    }
-
-    public func loadHotKeywordsIfNeeded() async {
-        let now = Date().timeIntervalSince1970
-        if !hotKeywords.isEmpty && now - hotKeywordsLoadedAt < 600 { return }
-        let c = catalog
-        let result = await Task.detached { () -> [String] in
-            if let res = try? c.raw("search.hot", params: ["limit": 20]),
-               let items = res["items"] as? [[String: Any]] {
-                let titles = items.compactMap { $0["title"] as? String }.filter { !$0.isEmpty }
-                if !titles.isEmpty { return titles }
-            }
-            if let rank = try? c.rank(board: "ranklist_hot_search_sc", offset: 0).items {
-                return rank.prefix(20).map(\.title).filter { !$0.isEmpty }
-            }
-            return []
-        }.value
-        if !result.isEmpty {
-            hotKeywords = result
-            hotKeywordsLoadedAt = now
-            Task.detached(priority: .utility) {
-                PageCache.write(CachedHotKeywords(items: result, savedAt: now), key: "search:hot")
-            }
-        }
-    }
-
-    private static func looksLikeShareLink(_ q: String) -> Bool {
-        let lower = q.lowercased()
-        if lower.contains("http://") || lower.contains("https://") { return true }
-        if lower.contains("hongguoduanju.com") || lower.contains("hongguo") && lower.contains("player") { return true }
-        // 纯 15 位以上数字/字母编号：红果分享 ID
-        if q.range(of: "^[0-9]{15,}$", options: .regularExpression) != nil { return true }
-        return false
-    }
-
-    public func runSearch(_ q: String) {
-        searchQuery = q
-        searchToken += 1
-        let token = searchToken
-        searchLoadingMore = false
-        searchMore = false
-        searchSourceFilter = nil
-        sourceBrowseMore = false
-        searchSuggestions = []
-        searchSuggestionSeries = []
-        let query = q.trimmingCharacters(in: .whitespacesAndNewlines)
-        searchActiveQuery = query
-        guard !query.isEmpty else {
-            searchResults = []
-            searchLoading = false
-            return
-        }
-        recordRecentSearch(query)
-        searchLoading = true
-        if Self.looksLikeShareLink(query) {
-            let catalog = self.catalog
-            Task.detached { [weak self] in
-                guard let self else { return }
-                let res = try? catalog.shareResolve(q: query)
-                let bookId = (res?.bookId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                await MainActor.run {
-                    guard token == self.searchToken else { return }
-                    if !bookId.isEmpty {
-                        self.searchLoading = false
-                        self.showNotice("已通过分享链接定位剧集")
-                        Task { await self.openSeries(id: bookId) }
-                    } else {
-                        self.beginKeywordSearch(query: query, token: token)
-                    }
-                }
-            }
-            return
-        }
-        beginKeywordSearch(query: query, token: token)
-    }
-
-    private func beginKeywordSearch(query: String, token: Int) {
-        searchLoading = true
-        searchCorePage = 1
-        searchXifanPage = 1
-        searchHemaPage = 1
-        searchCoreMore = false
-        searchXifanMore = false
-        searchHemaMore = false
-        Task.detached { [weak self] in
-            guard let self else { return }
-            let res = await self.fetchSearchPage(query: query, corePage: 1, xifanPage: 1, hemaPage: 1)
-            let coreItems = res.core?.items ?? []
-            let other = (res.xifan?.items ?? []) + (res.hema?.items ?? [])
-            let combined = coreItems + other.filter { o in !coreItems.contains(where: { $0.id == o.id }) }
-            let coreError = res.coreError
-            await MainActor.run {
-                guard token == self.searchToken else { return }
-                self.searchResults = combined
-                self.searchLoading = false
-                self.searchCorePage = 1; self.searchXifanPage = 1; self.searchHemaPage = 1
-                self.searchCoreMore = res.core?.more ?? false
-                self.searchXifanMore = res.xifan?.hasMore ?? false
-                self.searchHemaMore = res.hema?.hasMore ?? false
-                self.searchMore = self.searchCoreMore || self.searchXifanMore || self.searchHemaMore
-                if coreItems.isEmpty && !other.isEmpty { self.setErrorMessage(nil) }
-                else if let coreError, combined.isEmpty { self.setErrorMessage(coreError) }
-                else { self.setErrorMessage(nil) }
-            }
-        }
-    }
-
-    public func loadMoreSearch() {
-        guard !searchLoading, !searchLoadingMore, searchMore else { return }
-        if let source = searchSourceFilter {
-            guard sourceBrowseMore else { return }
-            searchLoadingMore = true
-            let token = searchToken
-            let nextPage = sourceBrowsePage + 1
-            Task.detached { [weak self] in
-                let page = try? await OtherSources.shared.browse(source: source, genre: "", page: nextPage)
-                await MainActor.run { [weak self] in
-                    guard let self, token == self.searchToken else { return }
-                    self.searchResults = self.mergeSearchItems(existing: self.searchResults,
-                                                               incoming: page?.items ?? [])
-                    self.sourceBrowsePage = nextPage
-                    self.sourceBrowseMore = page?.hasMore ?? false
-                    self.searchLoadingMore = false
-                    self.searchMore = self.sourceBrowseMore
-                }
-            }
-            return
-        }
-        let query = searchActiveQuery
-        guard !query.isEmpty else { return }
-        let token = searchToken
-        let coreMore = searchCoreMore
-        let xMore = searchXifanMore
-        let hMore = searchHemaMore
-        let corePage = coreMore ? searchCorePage + 1 : 0
-        let xPage = xMore ? searchXifanPage + 1 : 0
-        let hPage = hMore ? searchHemaPage + 1 : 0
-        guard corePage > 0 || xPage > 0 || hPage > 0 else {
-            searchMore = false
-            return
-        }
-        searchLoadingMore = true
-        Task.detached { [weak self] in
-            guard let self else { return }
-            let res = await self.fetchSearchPage(query: query, corePage: corePage, xifanPage: xPage, hemaPage: hPage)
-            await MainActor.run {
-                guard token == self.searchToken else { return }
-                if corePage > 0, let core = res.core {
-                    self.searchCorePage = corePage
-                    self.searchCoreMore = core.more ?? false
-                } else if corePage > 0 {
-                    self.searchCoreMore = false
-                }
-                if xPage > 0 {
-                    if let x = res.xifan {
-                        self.searchXifanPage = xPage
-                        self.searchXifanMore = x.hasMore
-                    } else {
-                        self.searchXifanMore = false
-                    }
-                }
-                if hPage > 0 {
-                    if let h = res.hema {
-                        self.searchHemaPage = hPage
-                        self.searchHemaMore = h.hasMore
-                    } else {
-                        self.searchHemaMore = false
-                    }
-                }
-                let incoming = (res.core?.items ?? []) + (res.xifan?.items ?? []) + (res.hema?.items ?? [])
-                self.searchResults = self.mergeSearchItems(existing: self.searchResults, incoming: incoming)
-                self.searchLoadingMore = false
-                self.searchMore = self.searchCoreMore || self.searchXifanMore || self.searchHemaMore
-            }
-        }
-    }
+    public func clearSourceBrowse() { search.clearSourceBrowse() }
+    public func updateSearchSuggestions(for q: String) { search.updateSuggestions(for: q) }
+    public func clearRecentSearches() { search.clearRecentSearches() }
+    public func loadHotKeywordsIfNeeded() async { await search.loadHotKeywordsIfNeeded() }
+    public func runSearch(_ q: String) { search.runSearch(q) }
+    public func loadMoreSearch() { search.loadMore() }
 
     public func sendComment(_ text: String) {
         guard let detail, isLoggedIn else { showNotice("请先登录后发表评论"); return }
@@ -3240,7 +2932,7 @@ extension AppState: RemoteControlDelegate {
     }
 
     public func remoteInput(text: String, submit: Bool) -> Bool {
-        searchQuery = text
+        search.setQuery(text)
         // 手机通过「扫码输入」(#search) 打字时，电视自动切到搜索页并保持同步；
         // 若当前正在播放，会转入独立播放器继续播放，不打断视频。
         if activeTab != .search || !path.isEmpty {
@@ -3251,8 +2943,7 @@ extension AppState: RemoteControlDelegate {
         } else {
             updateSearchSuggestions(for: text)
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                searchResults = []
-                searchLoading = false
+                search.clearResults()
             }
         }
         return true
