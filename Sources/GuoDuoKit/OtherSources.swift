@@ -767,7 +767,7 @@ public final class OtherSources {
                          width: rawWidth > 0 ? rawWidth : 720,
                          height: rawHeight > 0 ? rawHeight : 1280,
                          size: Int64(int(episode["videoSize"]) ?? 0),
-                         mainUrl: final, backupUrl: nil, backupUrls: nil,
+                         mainUrl: proxied, backupUrl: nil, backupUrls: nil,
                          expiresAtMillis: nil, encrypted: false, spadeA: nil, kid: nil)
             return [g]
         } else if seriesId.hasPrefix("hema:") {
