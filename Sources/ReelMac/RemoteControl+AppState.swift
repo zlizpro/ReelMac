@@ -26,6 +26,8 @@ extension AppState: RemoteControlDelegate {
         }
         s["rest"] = remoteResting()
         s["mergeEpisodes"] = prefs.mergeEpisodes
+        s["singleLoop"] = prefs.singleLoop
+        s["danmakuEnabled"] = danmakuSettings.enabled
         s["ambientLevel"] = prefs.ambientLevel
         s["clockMode"] = prefs.clockMode
         s["clockModeLabels"] = WatchCare.clockModeLabels
@@ -143,6 +145,10 @@ extension AppState: RemoteControlDelegate {
             if let on = body["enabled"] as? Bool { updatePrefs { $0.autoplayNext = on } }
         case "merge":
             if let on = body["enabled"] as? Bool { setMergeEpisodes(on) }
+        case "singleLoop", "single_loop":
+            if let on = body["enabled"] as? Bool { updatePrefs { $0.singleLoop = on } }
+        case "danmaku", "dm_on":
+            if let on = body["enabled"] as? Bool { updatePrefs { $0.danmakuEnabled = on } }
         case "ambient":
             if let lv = body["level"] as? Int { updatePrefs { $0.ambientLevel = max(0, min(3, lv)) } }
         case "clock":
@@ -185,6 +191,11 @@ extension AppState: RemoteControlDelegate {
 
     /// 手机遥控返回：无论内嵌还是独立播放，都要停播并清掉独立播放状态，避免留下僵死小窗。
     public func remoteBackAction() {
+        if glassMenuOpen {
+            glassMenuOpen = false
+            NotificationCenter.default.post(name: Notification.Name("com.guoduo.close.glass.panel"), object: nil)
+            return
+        }
         if isPlayerDetached {
             engine.pause()
             isPlayerDetached = false

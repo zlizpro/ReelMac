@@ -2077,6 +2077,8 @@ public struct PlayerContainerView: View {
                 }
                 .onToggleMergeEpisodes { on in state.setMergeEpisodes(on) }
                 .padding(.top, 46)
+                .onChange(of: glassShowing) { showing in state.glassMenuOpen = showing }
+                .onDisappear { state.glassMenuOpen = false }
 
             VStack(spacing: 8) {
                 if let msg = state.careMessage {

@@ -88,6 +88,8 @@ public final class AppState: ObservableObject {
     @Published public var playerWindowAlwaysOnTop = false
     @Published public var autoDetachPlayerRequest = 0
     @Published public var autoDetachedCompact = false
+    /// 玻璃菜单/浮层当前是否打开（遥控器返回键优先关闭菜单）
+    public var glassMenuOpen = false
     @Published public var path: [AppRoute] = []
     @Published public var home: HomeResponse?
     @Published public var homeDeck = HomeDeck()

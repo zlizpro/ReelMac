@@ -171,6 +171,9 @@ public struct GlassMenu: View {
                 }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.guoduo.close.glass.panel"))) { _ in
+            withAnimation(.easeOut(duration: 0.16)) { isShowing = false; sheet = nil }
+        }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("com.guoduo.open.glass.panel"))) { note in
             guard let raw = note.userInfo?["panel"] as? String,
                   let target = Sheet(rawValue: raw) else { return }
