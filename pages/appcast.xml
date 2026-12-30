@@ -3,21 +3,17 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.11</title>
-            <pubDate>Wed, 30 Dec 2026 10:38:18 +0800</pubDate>
-            <sparkle:version>14</sparkle:version>
-            <sparkle:shortVersionString>0.3.11</sparkle:shortVersionString>
+            <title>0.3.12</title>
+            <pubDate>Wed, 30 Dec 2026 10:42:06 +0800</pubDate>
+            <sparkle:version>15</sparkle:version>
+            <sparkle:shortVersionString>0.3.12</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 v0.3.11
+            <description sparkle:format="markdown"><![CDATA[# 幕客 v0.3.12
 
-## 手机遥控与播放窗口修复
-- 修复遥控器点返回后再点播放只有声音、不显示播放器窗口的问题：恢复播放前自动恢复播放器页面与主窗口
-- 系统媒体键、菜单栏播放菜单、侧边栏正在播放小卡片、遥控 seek/快进/快退等入口同步修复
-
-## 片源设置
-- 设置 → 片源与更新 → 片源卡片新增显眼的「立即检查片源策略」按钮（已签名策略、每 6 小时自动检查）
+## 片源设置布局修复
+- 「片源策略高级设置 → 策略地址」改为上下布局：标题独立一行，输入框弹性宽度，按钮锁定尺寸，缩小窗口后保存/立即检查按钮仍完整可见
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.11/ReelMac-0.3.11.dmg" length="14133519" type="application/octet-stream" sparkle:edSignature="dHXx6iR9uAiI7e5yojV1LunryFN73ryDdGoFLPXMS3EGB/hKeQCT9hs/FsIaXWJTjl0PNDWiQQLkcCwQEdhpDg=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.12/ReelMac-0.3.12.dmg" length="14089210" type="application/octet-stream" sparkle:edSignature="TnMXMHZf3mwYqfeU4DXyJM1TuNXkbwIQJkJuzwBUEdH9xVHnLxfz1FKhAkBUue7Xbg8sPSQiL35nIHz5EOAeAg=="/>
         </item>
     </channel>
 </rss>
