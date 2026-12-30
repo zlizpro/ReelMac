@@ -904,6 +904,13 @@ public struct SettingsView: View {
                 Text(state.sourcePolicyStatus.hemaBase.isEmpty ? L10n.t("未配置") : L10n.t("已启用"))
                     .font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
             }
+            divider()
+            row("片源策略更新", subtitle: "已签名策略 · 每 6 小时自动检查") {
+                ghostButton(state.sourcePolicyBusy ? "检查中…" : "立即检查片源策略") {
+                    Task { await state.checkSourcePolicy() }
+                }
+                .disabled(state.sourcePolicyBusy)
+            }
             if state.sourcePolicyBusy || state.sourcePolicyMessage != nil || state.sourcePolicyStatus.lastError != nil {
                 divider()
                 if let msg = state.sourcePolicyMessage {
