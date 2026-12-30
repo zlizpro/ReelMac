@@ -3,6 +3,22 @@
     <channel>
         <title>ReelMac</title>
         <item>
+            <title>0.3.10</title>
+            <pubDate>Wed, 30 Dec 2026 10:19:07 +0800</pubDate>
+            <sparkle:version>13</sparkle:version>
+            <sparkle:shortVersionString>0.3.10</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# 幕客 v0.3.10
+
+## 手机遥控二维码弹出小窗
+- 手机遥控二维码从整页改为独立的悬浮小窗口（360×470，置顶、可拖动、可关闭）
+- 扫码后直接关闭小窗即可回到当前播放或浏览页面，不用来回切换
+- 首页顶栏「手机遥控」、设置→手机遥控→显示二维码、播放器玻璃菜单、菜单栏/遥控命令全部统一
+- 小窗内显示二维码和遥控地址，支持复制地址、在浏览器打开
+]]></description>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.10/ReelMac-0.3.10.dmg" length="14124529" type="application/octet-stream" sparkle:edSignature="87mZGGOyBg+iUtilJASpmffMgkkQZjg2g4N2tzyQzv8tShNIA5T6VGBi8v8EG7oXWWwlYuBYVNE3gI9o/L+kDA=="/>
+        </item>
+        <item>
             <title>0.3.9</title>
             <pubDate>Tue, 29 Dec 2026 15:14:08 +0800</pubDate>
             <sparkle:version>12</sparkle:version>
