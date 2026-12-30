@@ -25,6 +25,16 @@ extension AppState: RemoteControlDelegate {
             s["vid"] = ""
         }
         s["rest"] = remoteResting()
+        s["mergeEpisodes"] = prefs.mergeEpisodes
+        s["ambientLevel"] = prefs.ambientLevel
+        s["clockMode"] = prefs.clockMode
+        s["clockModeLabels"] = WatchCare.clockModeLabels
+        s["videoFitMode"] = prefs.videoFitMode
+        s["videoRotation"] = prefs.videoRotation
+        let skipID = playbackDetail?.id ?? detail?.id ?? ""
+        let skip = skipID.isEmpty ? nil : prefs.skipBySeries[skipID]
+        s["skipIntro"] = skip?.introSeconds ?? 0
+        s["skipOutro"] = skip?.outroSeconds ?? 0
         return s
     }
 
@@ -131,6 +141,20 @@ extension AppState: RemoteControlDelegate {
             if let on = body["enabled"] as? Bool { updatePrefs { $0.speedLocked = on } }
         case "autoplay":
             if let on = body["enabled"] as? Bool { updatePrefs { $0.autoplayNext = on } }
+        case "merge":
+            if let on = body["enabled"] as? Bool { setMergeEpisodes(on) }
+        case "ambient":
+            if let lv = body["level"] as? Int { updatePrefs { $0.ambientLevel = max(0, min(3, lv)) } }
+        case "clock":
+            if let mode = body["mode"] as? Int { updatePrefs { $0.clockMode = mode } }
+        case "fit":
+            if let mode = body["mode"] as? Int { updatePrefs { $0.videoFitMode = mode }; syncMenuConfig() }
+        case "rotation":
+            if let deg = body["degrees"] as? Int { updatePrefs { $0.videoRotation = deg }; syncMenuConfig() }
+        case "skip":
+            if let intro = body["intro"] as? Double, let outro = body["outro"] as? Double {
+                updateSkipSettings(intro: intro, outro: outro)
+            }
         case "back":
             remoteBackAction()
         case "retry":
