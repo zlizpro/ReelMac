@@ -926,22 +926,30 @@ public struct SettingsView: View {
             divider()
             DisclosureGroup(isExpanded: $showSourceAdvanced) {
                 VStack(spacing: 0) {
-                    row("策略地址", subtitle: "远程 source-policy.json") {
-                        HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.t("策略地址")).font(.system(size: 13)).foregroundStyle(Color.rmText)
+                            Text(L10n.t("远程 source-policy.json")).font(.system(size: 11)).foregroundStyle(Color.rmMuted)
+                        }
+                        HStack(spacing: 8) {
                             TextField("https://…/source-policy.json", text: $sourcePolicyURLDraft)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(size: 11))
-                                .frame(width: 220)
+                                .frame(minWidth: 120, maxWidth: .infinity)
+                                .layoutPriority(1)
                             ghostButton("保存") {
                                 state.saveSourcePolicyURL(sourcePolicyURLDraft)
                                 state.showNotice("片源策略地址已保存")
                             }
+                            .fixedSize()
                             ghostButton(state.sourcePolicyBusy ? "检查中…" : "立即检查") {
                                 Task { await state.checkSourcePolicy() }
                             }
+                            .fixedSize()
                             .disabled(state.sourcePolicyBusy)
                         }
                     }
+                    .padding(.vertical, 8)
                     divider()
                     row("西饭入口地址", subtitle: state.sourcePolicyStatus.xifanBase) { EmptyView() }
                     divider()
