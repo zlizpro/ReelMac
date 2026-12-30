@@ -639,7 +639,7 @@ private struct NowPlayingSidebarCard: View {
                         .help(isDetached ? L10n.t("显示独立播放器") : L10n.t("回到播放页"))
 
                         VStack(spacing: 4) {
-                            Button { engine.togglePlayPause() } label: {
+                            Button { state.remoteTogglePlay() } label: {
                                 Image(systemName: engine.state == .playing ? "pause.fill" : "play.fill")
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(Color.rmText)

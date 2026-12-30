@@ -278,11 +278,12 @@ struct ReelMacApp: App {
                         case "update":
                             UpdateManager.shared.checkForUpdates()
                         case "playpause":
-                            appState.engine.togglePlayPause()
+                            appState.remoteTogglePlay()
                         case "prev", "next":
                             let delta = command == "prev" ? -1 : 1
                             let idx = appState.engine.meta.episodeIndex + delta
                             appState.playEpisode(idx, usePlaybackContext: true)
+                            appState.revealPlayerIfNeeded()
                         case "remoteQR":
                             appDelegate.activateMainWindowIfAvailable()
                             RemoteQRWindowController.shared.show(state: appState)

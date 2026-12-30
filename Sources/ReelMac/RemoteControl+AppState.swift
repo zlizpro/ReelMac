@@ -96,7 +96,7 @@ extension AppState: RemoteControlDelegate {
         engine.togglePlayPause()
     }
 
-    private func revealPlayerIfNeeded() {
+    func revealPlayerIfNeeded() {
         let st = engine.state
         guard st != .idle, st != .failed else { return }
         if isPlayerDetached { return }
@@ -144,6 +144,9 @@ extension AppState: RemoteControlDelegate {
             engine.play()
         case "pause":
             engine.pause()
+        case "seek", "forward", "rewind", "speed", "boost":
+            revealPlayerIfNeeded()
+            _ = bridge.remoteControl(action, body: body)
         case "episodes", "comments", "menu":
             let panel = action == "episodes" ? "episodes" : (action == "comments" ? "comments" : "more")
             NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),

@@ -21,7 +21,7 @@ extension AppState {
 
         cc.playCommand.isEnabled = true
         cc.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.engine.play(); self?.updateNowPlayingInfo() }
+            Task { @MainActor in self?.revealPlayerIfNeeded(); self?.engine.play(); self?.updateNowPlayingInfo() }
             return .success
         }
         cc.pauseCommand.isEnabled = true
@@ -31,7 +31,7 @@ extension AppState {
         }
         cc.togglePlayPauseCommand.isEnabled = true
         cc.togglePlayPauseCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.engine.togglePlayPause(); self?.updateNowPlayingInfo() }
+            Task { @MainActor in self?.remoteTogglePlay(); self?.updateNowPlayingInfo() }
             return .success
         }
         cc.nextTrackCommand.isEnabled = true
@@ -42,6 +42,7 @@ extension AppState {
                 let d = self.playbackDetail ?? self.detail
                 if let d, next < d.episodes.count {
                     self.playEpisode(next, usePlaybackContext: true)
+                    self.revealPlayerIfNeeded()
                 }
             }
             return .success
@@ -53,6 +54,7 @@ extension AppState {
                 let prev = self.engine.meta.episodeIndex - 1
                 if prev >= 0 {
                     self.playEpisode(prev, usePlaybackContext: true)
+                    self.revealPlayerIfNeeded()
                 }
             }
             return .success
@@ -60,20 +62,20 @@ extension AppState {
         cc.skipForwardCommand.isEnabled = true
         cc.skipForwardCommand.preferredIntervals = [10]
         cc.skipForwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.engine.skip(by: 10) }
+            Task { @MainActor in self?.revealPlayerIfNeeded(); self?.engine.skip(by: 10) }
             return .success
         }
         cc.skipBackwardCommand.isEnabled = true
         cc.skipBackwardCommand.preferredIntervals = [10]
         cc.skipBackwardCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.engine.skip(by: -10) }
+            Task { @MainActor in self?.revealPlayerIfNeeded(); self?.engine.skip(by: -10) }
             return .success
         }
         cc.changePlaybackPositionCommand.isEnabled = true
         cc.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let e = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
             let target = e.positionTime
-            Task { @MainActor in self?.engine.seek(to: target) }
+            Task { @MainActor in self?.revealPlayerIfNeeded(); self?.engine.seek(to: target) }
             return .success
         }
 
