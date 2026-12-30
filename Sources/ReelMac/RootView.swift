@@ -492,7 +492,7 @@ public struct RootView: View {
         case "home":
             state.remoteHomeAction()
         case "playpause":
-            if inPlayer { state.engine.togglePlayPause() }
+            if inPlayer { state.engine.togglePlayPause() } else { state.remoteTogglePlay() }
         case "ok":
             if phase == "tap" {
                 if inPlayer { state.engine.togglePlayPause() }

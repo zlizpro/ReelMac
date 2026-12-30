@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import GuoDuoKit
 
@@ -80,10 +81,37 @@ extension AppState: RemoteControlDelegate {
         case "home":
             remoteHomeAction()
         case "playpause":
-            engine.togglePlayPause()
+            remoteTogglePlay()
         default: break
         }
         return ["ok": true]
+    }
+
+    /// 手机遥控恢复播放/点播放时：若播放器路由已关闭但引擎仍保留媒体，先恢复播放器显示与主窗口，避免只出声不见画面。
+    public func remoteTogglePlay() {
+        let st = engine.state
+        if st != .playing && st != .buffering && st != .loading {
+            revealPlayerIfNeeded()
+        }
+        engine.togglePlayPause()
+    }
+
+    private func revealPlayerIfNeeded() {
+        let st = engine.state
+        guard st != .idle, st != .failed else { return }
+        if isPlayerDetached { return }
+        if path.last?.isPlayer != true {
+            let sid = playbackDetail?.id ?? detail?.id ?? engine.meta.seriesId
+            if !sid.isEmpty { path = [.detail(sid), .player(sid)] }
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async {
+            if let w = NSApp.windows.first(where: { $0.title.contains("幕客 · ReelMac") && !($0 is NSPanel) }) {
+                NSApp.unhide(nil)
+                if w.isMiniaturized { w.deminiaturize(nil) }
+                w.makeKeyAndOrderFront(nil)
+            }
+        }
     }
 
     public func remoteControl(_ action: String, body: [String: Any]) -> [String: Any] {
@@ -91,8 +119,10 @@ extension AppState: RemoteControlDelegate {
         switch action {
         case "next":
             playEpisode(engine.meta.episodeIndex + 1, usePlaybackContext: true)
+            revealPlayerIfNeeded()
         case "previous":
             playEpisode(engine.meta.episodeIndex - 1, usePlaybackContext: true)
+            revealPlayerIfNeeded()
         case "quality":
             if let key = body["key"] as? String, let g = gears.first(where: { $0.definition == key }) {
                 selectGear(g)
@@ -106,6 +136,14 @@ extension AppState: RemoteControlDelegate {
         case "retry":
             let idx = engine.meta.episodeIndex
             playEpisode(max(0, idx), startAtMs: Int64(engine.currentTime * 1000), usePlaybackContext: true)
+            revealPlayerIfNeeded()
+        case "toggle":
+            remoteTogglePlay()
+        case "play":
+            revealPlayerIfNeeded()
+            engine.play()
+        case "pause":
+            engine.pause()
         case "episodes", "comments", "menu":
             let panel = action == "episodes" ? "episodes" : (action == "comments" ? "comments" : "more")
             NotificationCenter.default.post(name: Notification.Name("com.guoduo.open.glass.panel"),
@@ -568,6 +606,7 @@ extension AppState: RemoteControlDelegate {
         Task {
             await openSeries(id: id, resumeAtMs: startAtMs)
             playEpisode(targetIndex, startAtMs: start)
+            revealPlayerIfNeeded()
         }
     }
 
