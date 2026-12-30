@@ -175,7 +175,12 @@ public struct GlassMenu: View {
             guard let raw = note.userInfo?["panel"] as? String,
                   let target = Sheet(rawValue: raw) else { return }
             poke()
-            withAnimation { isShowing = true; sheet = target }
+            if isShowing && sheet == target {
+                // 遥控器「菜单」再次按下：收起当前面板并关闭菜单
+                withAnimation(.easeOut(duration: 0.16)) { isShowing = false; sheet = nil }
+            } else {
+                withAnimation { isShowing = true; sheet = target }
+            }
         }
         .onChange(of: isShowing) { showing in
             if showing { lastPoke = Date() }
