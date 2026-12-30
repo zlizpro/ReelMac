@@ -663,7 +663,7 @@ public struct SettingsView: View {
                 divider()
                 row("遥控地址", subtitle: state.remoteAddressText) {
                     HStack(spacing: 8) {
-                        ghostButton("显示二维码") { state.path.append(.remoteQR) }
+                        ghostButton("显示二维码") { RemoteQRWindowController.shared.show(state: state) }
                         ghostButton("复制地址") {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(state.remoteAddressText, forType: .string)

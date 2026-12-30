@@ -738,7 +738,7 @@ extension AppState: RemoteControlDelegate {
                 showNotice("缓存已清理")
             }
         case "pair_qr":
-            if let v = value as? Bool, v { path.append(.remoteQR) }
+            if let v = value as? Bool, v { RemoteQRWindowController.shared.show(state: self) }
         case "history_clear":
             _ = remoteClearHistory()
         default:

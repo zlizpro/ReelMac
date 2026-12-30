@@ -380,7 +380,7 @@ public struct RootView: View {
                 .help("播放诊断面板")
 
                 Button {
-                    state.path.append(.remoteQR)
+                    RemoteQRWindowController.shared.show(state: state)
                 } label: {
                     Label("手机遥控", systemImage: "qrcode")
                         .font(.system(size: 12))

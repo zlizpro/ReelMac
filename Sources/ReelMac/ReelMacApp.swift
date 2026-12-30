@@ -285,7 +285,7 @@ struct ReelMacApp: App {
                             appState.playEpisode(idx, usePlaybackContext: true)
                         case "remoteQR":
                             appDelegate.activateMainWindowIfAvailable()
-                            appState.path.append(.remoteQR)
+                            RemoteQRWindowController.shared.show(state: appState)
                         case "refresh":
                             appDelegate.activateMainWindowIfAvailable()
                             Task { await appState.refresh() }

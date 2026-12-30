@@ -1951,7 +1951,6 @@ public struct PlayerContainerView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var glassShowing = false
     @State private var showDiagnostics = false
-    @State private var showRemoteQR = false
 
     public init(state: AppState, inIndependentWindow: Bool = false) {
         self.state = state
@@ -2059,11 +2058,7 @@ public struct PlayerContainerView: View {
                 .onClockMode { v in state.updatePrefs { $0.clockMode = v } }
                 .onSendComment { state.sendComment($0) }
                 .onShowRemoteQR {
-                    if inIndependentWindow {
-                        showRemoteQR = true
-                    } else {
-                        state.path.append(.remoteQR)
-                    }
+                    RemoteQRWindowController.shared.show(state: state)
                 }
                 .onShowDetail {
                     state.engine.pause()
@@ -2116,11 +2111,6 @@ public struct PlayerContainerView: View {
         .onAppear { state.syncMenuConfig() }
         .sheet(isPresented: $showDiagnostics) {
             PlaybackDiagnosticsView(state: state)
-        }
-        .sheet(isPresented: $showRemoteQR) {
-            ScrollView { RemoteQRView(state: state, onBack: { showRemoteQR = false }) }
-                .frame(width: 560, height: 620)
-                .background(Color.rmCanvas)
         }
     }
 }
@@ -2196,7 +2186,7 @@ public struct RemoteQRView: View {
         return base + "#remote"
     }
 
-    private static func qrImage(for text: String) -> NSImage? {
+    static func qrImage(for text: String) -> NSImage? {
         guard let data = text.data(using: .utf8),
               let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
         filter.setValue(data, forKey: "inputMessage")
@@ -2207,6 +2197,130 @@ public struct RemoteQRView: View {
         let image = NSImage(size: rep.size)
         image.addRepresentation(rep)
         return image
+    }
+}
+
+// MARK: - 手机遥控二维码（弹出小窗）
+
+public struct RemoteQRPopupView: View {
+    @ObservedObject public var state: AppState
+    @State private var copied = false
+
+    public init(state: AppState) { self.state = state }
+
+    public var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(LinearGradient(colors: [Color.accentColor, Color.accentColor.opacity(0.72)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                    Image(systemName: "qrcode").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                }
+                .frame(width: 34, height: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("手机遥控").font(.system(size: 16, weight: .semibold)).foregroundStyle(Color.rmText)
+                    Text("手机与 Mac 同一 Wi-Fi，扫码即可遥控").font(.system(size: 11)).foregroundStyle(Color.rmSecondary)
+                }
+                Spacer()
+                Button {
+                    NSApp.keyWindow?.performClose(nil)
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.rmSecondary)
+                        .frame(width: 26, height: 26)
+                        .background(Color.rmSurface, in: Circle())
+                        .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help("关闭")
+            }
+            if let url = state.remoteURL {
+                let qrText = RemoteQRView.qrAddress(base: url.absoluteString)
+                if let qr = RemoteQRView.qrImage(for: qrText) {
+                    Image(nsImage: qr)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: 226, height: 226)
+                        .padding(12)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.rmBorder, lineWidth: 1))
+                }
+                Text("手机与 Mac 在同一 Wi‑Fi 下，扫码即可遥控播放、选剧与打字。")
+                    .font(.system(size: 11.5)).foregroundStyle(Color.rmSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Text(url.absoluteString)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Color.rmText)
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.horizontal, 10).frame(height: 30)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.rmBorder, lineWidth: 1))
+                    Button(copied ? "已复制 ✓" : "复制") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(qrText, forType: .string)
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                    Button {
+                        if let u = URL(string: qrText) { NSWorkspace.shared.open(u) }
+                    } label: {
+                        Label("打开", systemImage: "arrow.up.right.square")
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "wifi.exclamationmark").font(.system(size: 26)).foregroundStyle(Color.rmSecondary)
+                    Text("局域网地址不可用，请检查网络连接。").font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+                }
+                .frame(maxWidth: .infinity).padding(.vertical, 24)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .frame(width: 360, height: 470)
+        .background(Color.rmCanvas)
+    }
+}
+
+@MainActor
+public final class RemoteQRWindowController: NSObject, NSWindowDelegate {
+    public static let shared = RemoteQRWindowController()
+    private var panel: NSPanel?
+
+    public func show(state: AppState) {
+        if let panel {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 470),
+                        styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
+        p.title = "手机遥控"
+        p.titleVisibility = .hidden
+        p.titlebarAppearsTransparent = true
+        p.isMovableByWindowBackground = true
+        p.isReleasedWhenClosed = false
+        p.isFloatingPanel = true
+        p.hidesOnDeactivate = false
+        p.level = .floating
+        p.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        p.contentViewController = NSHostingController(rootView: RemoteQRPopupView(state: state))
+        p.setContentSize(NSSize(width: 360, height: 470))
+        p.center()
+        panel = p
+        NSApp.activate(ignoringOtherApps: true)
+        p.makeKeyAndOrderFront(nil)
+    }
+
+    public func close() {
+        panel?.orderOut(nil)
     }
 }
 
