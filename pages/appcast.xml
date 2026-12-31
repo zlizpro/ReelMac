@@ -3,21 +3,23 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.17</title>
-            <pubDate>Thu, 31 Dec 2026 16:17:21 +0800</pubDate>
-            <sparkle:version>20</sparkle:version>
-            <sparkle:shortVersionString>0.3.17</sparkle:shortVersionString>
+            <title>0.3.18</title>
+            <pubDate>Thu, 31 Dec 2026 16:28:53 +0800</pubDate>
+            <sparkle:version>21</sparkle:version>
+            <sparkle:shortVersionString>0.3.18</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.17 (build 20)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.18 (build 21)
 
-修复手机遥控发弹幕电脑不显示。
+手机遥控小屏布局修复版。
 
-- 修复手机遥控发弹幕 offsetMs 误把毫秒位置再乘 1000 的问题（弹幕时间戳落在数小时后，被电脑弹幕层过滤）
-- 手机端改为发送当前毫秒进度；电脑端本地追加时若偏差超过 3 秒自动按当前播放进度落点
-- 兼容 playbackDetail / detail，独立播放窗口也能立即显示自己刚发的弹幕
-- 评论/弹幕发送链路保持：官方源 + 登录校验、空内容/长度校验、发送后刷新当前列表
+- 修复 iOS Safari 聚焦发弹幕输入框时自动放大、播放菜单横向撑出屏幕的问题
+- 弹幕输入框及评论/回复输入框字号统一为 16px，避免 iOS 自动缩放
+- 弹层增加 max-width:100vw、overflow-x:hidden、min-width:0 防护
+- 弹层标题、设置项、列表标签支持收缩与省略，长文本不再撑宽弹层
+- 登录弹层验证码按钮固定宽度不压缩输入框
+- 390px 视口实测播放菜单、登录、时间设置、评论输入均无横向溢出
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.17/ReelMac-0.3.17.dmg" length="14531068" type="application/octet-stream" sparkle:edSignature="klEa+X/4mICVHkoCO6UPSqGV8vvHRnbImipJE8rVVBXFyz6+cJB+NAaSDVh1S2pXWL6noI7mN+3dL2iswVv2Dw=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.18/ReelMac-0.3.18.dmg" length="14531246" type="application/octet-stream" sparkle:edSignature="iZzXZCAKeCdt6P4B0UTCMNX9/GKdt/7WKhsGuMM7KJkDZHkn9IClnvqi+ApV6l61tWD/8SwO0DIYhL0EZacMDQ=="/>
         </item>
     </channel>
 </rss>
