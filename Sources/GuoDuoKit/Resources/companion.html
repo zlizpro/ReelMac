@@ -225,7 +225,7 @@ dialog.alert::backdrop{background:rgba(0,0,0,.32)}
 .sheet.on{transform:none}
 .sheet-grab{width:36px;height:5px;border-radius:3px;background:var(--fill-3);margin:8px auto 0;flex:none}
 .sheet-head{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 20px;flex:none}
-.sheet-head h3{flex:1;font-size:18px;font-weight:700}
+.sheet-head h3{flex:1;min-width:0;font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sheet-head small{font-size:13px;color:var(--t2);font-weight:400;margin-left:6px}
 .sheet-body{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0 20px 20px;flex:1;min-width:0;max-width:100%}
 /* 时间设置：系统原生时间选择器（iOS / 安卓都是滚轮），可设任意时分 */
@@ -238,9 +238,9 @@ dialog.alert::backdrop{background:rgba(0,0,0,.32)}
 .time-sheet .range-sep{font-size:24px;font-weight:700;color:var(--t2);line-height:64px}
 .time-sheet .hint{font-size:13px;color:var(--t2);text-align:center;min-height:18px}
 .time-sheet .hint.err{color:#e5484d}
-.option{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;font-size:16px;border-bottom:.5px solid var(--sep);text-align:left}
+.option{display:flex;align-items:center;gap:12px;width:100%;min-width:0;min-height:54px;font-size:16px;border-bottom:.5px solid var(--sep);text-align:left}
 .option:last-child{border-bottom:0}
-.option span{flex:1}
+.option span{flex:1;min-width:0;overflow-wrap:anywhere}
 .option>.i{color:var(--accent-text)}
 .option .chev{color:var(--t3)}
 
@@ -400,7 +400,7 @@ a.cell{color:inherit;text-decoration:none}
 .cell{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:0 16px;font-size:16px;text-align:left}
 .cell+.cell::before{content:'';position:absolute;top:0;left:58px;right:0;height:.5px;background:var(--sep)}
 /* 标题一行优先完整显示；右侧值过长时截断，不能把标题挤成竖排 */
-.cell .label{flex:1 0 auto;white-space:nowrap}
+.cell .label{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cell .value{flex:0 1 auto;min-width:0;color:var(--t2);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cell .danger-text{color:#ff3b30}
 .cell-icon{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;color:#fff;flex:none}
@@ -2150,7 +2150,7 @@ async function openLoginSheet(){
   const phoneIn=h('input',{type:'tel',inputmode:'numeric',placeholder:'手机号',style:inpStyle});
   const codeIn=h('input',{type:'text',inputmode:'numeric',placeholder:'短信验证码',style:inpStyle+'flex:1;min-width:0'});
   const msg=h('div',{class:'hint',text:'验证码会发送到手机号；登录后电视端同步切换到该账号'});
-  const sendBtn=h('button',{class:'btn btn-fill',text:'获取验证码'});
+  const sendBtn=h('button',{class:'btn btn-fill',text:'获取验证码',style:'flex:none;white-space:nowrap'});
   const loginBtn=h('button',{class:'btn btn-primary btn-block',text:'登录'});
   let sessionId='',busy=false;
   sendBtn.onclick=async()=>{if(busy)return;const p=phoneIn.value.trim();if(!/^\d{6,}$/.test(p)){msg.textContent='请输入正确的手机号';return}busy=true;sendBtn.disabled=true;try{const j=await api('/api/login/phone/send',{phone:p});sessionId=j.sessionId||'';msg.textContent=j.message||'验证码已发送';if(!sessionId)throw Error('未获取到登录会话')}catch(e){msg.textContent=e.message}finally{busy=false;sendBtn.disabled=false}};
