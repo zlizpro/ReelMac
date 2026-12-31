@@ -1,5 +1,14 @@
 # 更新日志
 
+## 0.3.14 (build 17) — 2026-12-31
+
+代码重构收尾 + 并发与测试稳定性加固版。
+
+- RemoteAuth 的 state（设置、密码哈希、密钥）读写统一受 NSLock 保护；登录哈希在锁外计算并复核密码盐/哈希，避免修改密码期间旧密码通过或死锁
+- 移除全局可变测试缝隙：RemoteContentAPI 其他片源搜索改为经 RemoteRouter 注入；AppPaths 支持目录改用作用域内 withSupportDirectoryOverride 临时覆盖，并行测试不串数据
+- PlayerView 本地键盘事件监听增加主线程兜底检查，避免非主线程回调触发 assumeIsolated 崩溃
+- 保持调试/发布构建 0 warning，105 条测试全部通过
+
 ## 0.3.13 (build 16) — 2026-12-30
 
 手机遥控体验增强版。
