@@ -228,6 +228,17 @@ public struct DownloadsPageView: View {
                                 }
                                 .buttonStyle(RMGhostButtonStyle())
                             }
+                            Menu("导出 / 检查") {
+                                ForEach(mergeableSeries, id: \.id) { item in
+                                    Button("导出《\(item.title)》弹幕/评论") {
+                                        state.exportDownloadSidecars(seriesId: item.id, seriesTitle: item.title)
+                                    }
+                                    Button("检查《\(item.title)》缺失集/文件") {
+                                        state.auditDownloadSeries(seriesId: item.id, seriesTitle: item.title)
+                                    }
+                                }
+                            }
+                            .menuStyle(.borderlessButton)
                             Spacer()
                         }
                     }
@@ -235,6 +246,12 @@ public struct DownloadsPageView: View {
                         Text(progress)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(Color.rmSecondary)
+                    }
+                    if let audit = state.downloadAuditText, !audit.isEmpty {
+                        Text(audit)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Color.rmSecondary)
+                            .textSelection(.enabled)
                     }
                     VStack(spacing: 0) {
                         ForEach(state.downloadTasks) { task in

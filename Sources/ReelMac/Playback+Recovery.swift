@@ -30,6 +30,7 @@ extension AppState {
         crossSourceRecoveryTried = false
         if !OtherSources.isOther(d.id) { media.invalidate(vid) }
         let pos = Int64(max(0, engine.currentTime) * 1000)
+        recordPlaybackTrace("手动重试：第 \(d.episodes[idx].index) 集 fresh=1")
         showNotice("正在重试第 \(d.episodes[idx].index) 集…")
         playEpisode(idx, startAtMs: pos, usePlaybackContext: true, forceFresh: true)
     }
@@ -40,6 +41,7 @@ extension AppState {
         guard let d = playbackDetail ?? detail, !d.episodes.isEmpty else { return }
         let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
         guard idx >= 0, idx < d.episodes.count else { return }
+        recordPlaybackTrace("触发恢复：\(reason)（第 \(engine.meta.episodeNo) 集，已尝试 \(playbackRecoveryAttempts)/\(maxPlaybackRecoveryAttempts)）")
         guard playbackRecoveryAttempts < maxPlaybackRecoveryAttempts else {
             if OtherSources.isOther(d.id), !crossSourceRecoveryTried {
                 crossSourceRecoveryTried = true
@@ -47,6 +49,7 @@ extension AppState {
                 return
             }
             let friendly = "本集暂无可用播放源（已自动刷新 \(playbackRecoveryAttempts) 次）。可换一集、切换清晰度或稍后重试。"
+            recordPlaybackTrace("恢复耗尽：\(friendly)")
             if engine.errorMessage != friendly { engine.surfaceFailure(friendly) }
             return
         }
@@ -62,6 +65,7 @@ extension AppState {
         let maxSide = attempt <= 1 ? 1080 : max(360, lowerSide)
         let meta = PlaybackMeta(seriesId: seriesID, title: d.title, cover: d.cover ?? "",
                                 episodeIndex: idx, episodeNo: ep.index)
+        recordPlaybackTrace("恢复 #\(attempt)：fresh=1，online=\(attempt > 1 ? "1" : "0")，prefer=\(prefer ?? "auto")")
         showNotice("播放源暂时不可用，正在刷新（\(attempt)/\(maxPlaybackRecoveryAttempts)）…", seconds: 2.4)
         let media = self.media
         playbackRecoveryTask?.cancel()
@@ -86,6 +90,7 @@ extension AppState {
                 if let list = listSnapshot, !list.isEmpty,
                    let gear = media.pickGear(list, prefer: prefer, maxShortSide: maxSide) {
                     self.gears = list
+                    self.recordPlaybackTrace("恢复 #\(attempt) 成功：\(gear.definition) · \(gear.codec ?? "-")")
                     let useMeta = self.engine.meta.seriesId == seriesID ? self.engine.meta : meta
                     self.engine.load(gear: gear, startAt: pos, autoPlay: true,
                                      meta: useMeta, gears: list)
@@ -97,6 +102,7 @@ extension AppState {
                         self.playbackRecoveryAttempts = 0
                     }
                 } else {
+                    self.recordPlaybackTrace("恢复 #\(attempt) 失败：\(errorSnapshot ?? "没有可用播放清晰度")")
                     self.scheduleNextPlaybackRecovery(reason: errorSnapshot ?? "没有可用播放清晰度")
                 }
             }
@@ -110,6 +116,7 @@ extension AppState {
         let title = d.title
         let episodeNo = ep.index
         let token = playRequestToken
+        recordPlaybackTrace("换源恢复：\(currentKind.label) → \(targetKind.label)")
         showNotice("当前片源不可用，正在尝试切换到\(targetKind.label)…", seconds: 2.4)
         Task.detached { [weak self] in
             guard let self else { return }
@@ -143,6 +150,7 @@ extension AppState {
                 self.danmaku = []
                 self.comments = []
                 self.path = [.detail(newDetail.id), .player(newDetail.id)]
+                self.recordPlaybackTrace("换源成功：\(newDetail.title)")
                 self.showNotice("已切换到\(OtherSources.sourceLabel(forSeriesID: newDetail.id) ?? "其他片源")：\(newDetail.title)")
                 self.playEpisode(targetIndex, startAtMs: Int64(max(0, position) * 1000),
                                  usePlaybackContext: true, forceFresh: true)
@@ -171,12 +179,14 @@ extension AppState {
         }
         let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
         let epLabel = "第 \(d.episodes[idx].index) 集"
+        recordPlaybackTrace("一键自动修复开始：\(epLabel)")
         showNotice("正在一键自动修复播放…")
 
         log.append("① 刷新取流并重载 \(epLabel)（清空媒体缓存）")
         retryCurrentPlayback()
         if await waitForPlaybackHealthy(after: engine.currentTime, timeout: 5.0) {
             log.append("✅ 刷新取流后已恢复播放")
+            recordPlaybackTrace("一键自动修复成功：刷新取流")
             showNotice("自动修复成功：已刷新取流恢复播放")
             return log
         }
@@ -192,6 +202,7 @@ extension AppState {
                 engine.seek(to: pos)
                 if await waitForPlaybackHealthy(after: pos, timeout: 4.0) {
                     log.append("✅ 切换清晰度后已恢复播放")
+                    recordPlaybackTrace("一键自动修复成功：切换到 \(lower.definition)")
                     showNotice("自动修复成功：已切换到 \(lower.definition)")
                     return log
                 }
@@ -209,6 +220,7 @@ extension AppState {
                 engine.load(gear: gear, startAt: pos, autoPlay: true, urlOverride: backup)
                 if await waitForPlaybackHealthy(after: pos, timeout: 4.0) {
                     log.append("✅ 切换备用线路后已恢复播放")
+                    recordPlaybackTrace("一键自动修复成功：备用线路")
                     showNotice("自动修复成功：已切换备用线路")
                     return log
                 }
@@ -219,6 +231,7 @@ extension AppState {
         }
 
         log.append("❌ 自动修复未成功，请检查网络连接、片源可用性或稍后重试")
+        recordPlaybackTrace("一键自动修复失败")
         showNotice("自动修复未成功，请查看修复记录")
         return log
     }

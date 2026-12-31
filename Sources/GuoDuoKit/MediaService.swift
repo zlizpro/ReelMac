@@ -33,7 +33,7 @@ public final class MediaService {
                             width: resp.width ?? 0, height: resp.height ?? 0,
                             mainUrl: url)
             if !fresh && !online {
-                lock.lock(); cache[vid] = ([gear], Date()); lock.unlock()
+                lock.lock(); cache[vid] = ([gear], Date()); trimCacheLocked(); lock.unlock()
             }
             return [gear]
         }
@@ -61,6 +61,13 @@ public final class MediaService {
             lock.unlock()
         }
         return out
+    }
+
+    private func trimCacheLocked() {
+        let maxEntries = 40
+        guard cache.count > maxEntries else { return }
+        let oldest = cache.sorted { $0.value.at < $1.value.at }.prefix(cache.count - maxEntries)
+        for (k, _) in oldest { cache.removeValue(forKey: k) }
     }
 
     public func invalidate(_ vid: String) {

@@ -8,6 +8,7 @@ public final class DownloadCoordinator: ObservableObject {
     @Published public var tasks: [DownloadTaskItem] = []
     @Published public var settings = DownloadSettings()
     @Published public var mergeProgressText: String?
+    @Published public var auditText: String?
 
     private let catalog: CatalogService
     private let onNotice: @MainActor (String, Double) -> Void
@@ -220,6 +221,105 @@ public final class DownloadCoordinator: ObservableObject {
                     }
                     self.onNotice("合并失败：\(error.localizedDescription)", 2.4)
                 }
+            }
+        }
+    }
+
+    /// 导出已完成分集的弹幕/评论 sidecar（与视频同目录，文件名 <视频名>.sidecar.json）。
+    public func exportSeriesSidecars(seriesId: String, seriesTitle: String) {
+        let completed = tasks.filter { $0.seriesId == seriesId && $0.status == "completed" }
+        guard !completed.isEmpty else {
+            onNotice("没有已完成的分集可导出", 2.4)
+            return
+        }
+        let c = catalog
+        Task.detached { [weak self] in
+            let fm = FileManager.default
+            let iso = ISO8601DateFormatter()
+            var exported = 0
+            var skipped = 0
+            for t in completed {
+                guard let vid = t.vid, !vid.isEmpty,
+                      let savePath = t.savePath, !savePath.isEmpty else { skipped += 1; continue }
+                let fileURL = URL(fileURLWithPath: savePath)
+                let sidecarURL = fileURL.deletingPathExtension().appendingPathExtension("sidecar.json")
+                var payload: [String: Any] = [
+                    "seriesId": seriesId, "seriesTitle": seriesTitle,
+                    "vid": vid, "episodeIndex": t.episodeIndex ?? 0,
+                    "exportedAt": iso.string(from: Date()),
+                ]
+                if let dm = try? c.danmaku(id: seriesId, vid: vid, durationSec: 0) {
+                    payload["danmaku"] = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(dm))) ?? [:]
+                }
+                if let cm = try? c.comments(id: seriesId, vid: vid) {
+                    payload["comments"] = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(cm))) ?? [:]
+                }
+                do {
+                    let data = try JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+                    let dir = fileURL.deletingLastPathComponent()
+                    if !fm.fileExists(atPath: dir.path) {
+                        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                    }
+                    try data.write(to: sidecarURL, options: .atomic)
+                    exported += 1
+                } catch {
+                    skipped += 1
+                }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                if exported > 0 {
+                    self.onNotice("已导出 \(exported) 个弹幕/评论 sidecar" + (skipped > 0 ? "（跳过 \(skipped) 集）" : ""), 3)
+                } else {
+                    self.onNotice("导出失败：没有写入任何 sidecar", 2.8)
+                }
+            }
+        }
+    }
+
+    /// 检查某部已下载剧的缺失集和本地文件缺失情况。
+    public func auditSeries(seriesId: String, seriesTitle: String) {
+        let completed = tasks.filter { $0.seriesId == seriesId && $0.status == "completed" }
+        guard !completed.isEmpty else {
+            onNotice("没有已完成的分集可检查", 2.4)
+            return
+        }
+        let c = catalog
+        Task.detached { [weak self] in
+            let fm = FileManager.default
+            var present: [Int] = []
+            var missingFiles: [Int] = []
+            for t in completed {
+                let ep = t.episodeIndex ?? 0
+                if let p = t.savePath, !p.isEmpty, fm.fileExists(atPath: p) {
+                    present.append(ep)
+                } else {
+                    missingFiles.append(ep)
+                }
+            }
+            var missingEps: [Int] = []
+            var totalDesc = "总集数未知"
+            if let d = try? c.detail(id: seriesId, lite: true) {
+                let expected = d.episodes.map { $0.index }.filter { $0 > 0 }
+                if !expected.isEmpty {
+                    let got = Set(present)
+                    missingEps = expected.filter { !got.contains($0) }
+                    totalDesc = "共 \(expected.count) 集"
+                }
+            }
+            func epList(_ arr: [Int]) -> String {
+                let sorted = Array(Set(arr)).sorted()
+                let shown = sorted.prefix(16).map { "第\($0)集" }.joined(separator: "、")
+                return sorted.count > 16 ? shown + " 等 \(sorted.count) 集" : shown
+            }
+            var parts: [String] = ["《\(seriesTitle)》\(totalDesc)，本地已有 \(present.count) 集"]
+            parts.append(missingEps.isEmpty ? "分集完整" : "缺 \(missingEps.count) 集：\(epList(missingEps))")
+            if !missingFiles.isEmpty { parts.append("本地文件缺失 \(missingFiles.count) 集：\(epList(missingFiles))（可能被移动或删除）") }
+            let text = parts.joined(separator: "；")
+            await MainActor.run {
+                guard let self else { return }
+                self.auditText = text
+                self.onNotice("下载检查完成，详见下载页", 2.6)
             }
         }
     }

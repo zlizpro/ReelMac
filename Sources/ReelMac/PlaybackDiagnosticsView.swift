@@ -19,10 +19,22 @@ public struct PlaybackDiagnosticsView: View {
 
     private var engine: PlaybackEngine { state.engine }
 
+    private var playbackDetail: Detail? { state.playbackDetail ?? state.detail }
+
     private var currentEpisodeVid: String? {
-        guard let d = state.detail, !d.episodes.isEmpty else { return nil }
+        guard let d = playbackDetail, !d.episodes.isEmpty else { return nil }
         let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
         return d.episodes[idx].vid
+    }
+
+    private var failureStage: String {
+        if engine.state != .failed && engine.errorMessage == nil { return "正常播放" }
+        let msg = engine.errorMessage ?? ""
+        if msg.contains("停滞") { return "播放停滞（45 秒看门狗）" }
+        if msg.contains("身份") || msg.contains("鉴权") || msg.contains("401") || msg.contains("403") { return "鉴权 / 播放身份" }
+        if msg.contains("Could not connect") || msg.contains("502") || msg.contains("连接") || msg.contains("超时") { return "媒体流 / 本地代理" }
+        if msg.contains("暂无可用播放源") || msg.contains("没有可用") { return "上游取流 / 清晰度" }
+        return "取流 / 播放失败"
     }
 
     private var statusText: String {
@@ -100,6 +112,10 @@ public struct PlaybackDiagnosticsView: View {
                         Button("复制诊断信息") { copyReport() }
                             .buttonStyle(RMGhostButtonStyle())
 
+                        Button("清空轨迹") { state.clearPlaybackRecoveryTrace() }
+                            .buttonStyle(RMGhostButtonStyle())
+                            .disabled(state.playbackRecoveryTrace.isEmpty)
+
                         Spacer()
                         Text("最近诊断 \(timeString(lastRun))")
                             .font(.system(size: 10)).foregroundStyle(Color.rmMuted)
@@ -107,6 +123,8 @@ public struct PlaybackDiagnosticsView: View {
 
                     section("播放状态") {
                         kv("状态", statusText + (engine.errorMessage.map { " · \($0)" } ?? ""))
+                        kv("失败阶段", failureStage)
+                        kv("下一集预取", engine.hasQueuedNext ? "已预加载下一集" : "未预加载")
                         kv("剧集", "\(engine.meta.title) · 第 \(engine.meta.episodeNo) 集")
                         kv("进度", "\(fmtTime(engine.currentTime)) / \(fmtTime(engine.duration)) · 缓冲 \(fmtTime(engine.buffered))")
                         kv("速度 / 音量", String(format: "%.2fx / %.0f%%", engine.rate, engine.volume * 100))
@@ -126,6 +144,18 @@ public struct PlaybackDiagnosticsView: View {
                             .foregroundStyle(Color.rmSecondary)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if !state.playbackRecoveryTrace.isEmpty {
+                        section("恢复轨迹（最近 \(state.playbackRecoveryTrace.count) 条）") {
+                            ForEach(Array(state.playbackRecoveryTrace.suffix(12).enumerated()), id: \.offset) { _, line in
+                                Text(sanitize(line))
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Color.rmSecondary)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
 
                     if !repairLog.isEmpty {
@@ -169,7 +199,7 @@ public struct PlaybackDiagnosticsView: View {
         }.value
         dnsText = sanitize(prettyJSON(dnsResult ?? ["error": "DNS 探测无返回"]))
 
-        guard let vid = currentEpisodeVid, let seriesID = state.detail?.id else {
+        guard let vid = currentEpisodeVid, let seriesID = playbackDetail?.id else {
             playProbeText = "当前没有在播放的剧集"
             return
         }
@@ -198,6 +228,8 @@ public struct PlaybackDiagnosticsView: View {
         lines.append("App: \(Bundle.main.appInfoShortVersion)")
         lines.append("Core: \(state.catalog.coreVersion) · \(state.catalog.target)")
         lines.append("状态: \(statusText)\(engine.errorMessage.map { " · \($0)" } ?? "")")
+        lines.append("失败阶段: \(failureStage)")
+        lines.append("下一集预取: \(engine.hasQueuedNext ? "已预加载" : "未预加载")")
         lines.append("剧集: \(engine.meta.title) · 第 \(engine.meta.episodeNo) 集")
         lines.append("进度: \(fmtTime(engine.currentTime)) / \(fmtTime(engine.duration)) · 缓冲 \(fmtTime(engine.buffered))")
         lines.append("倍速/音量: \(String(format: "%.2fx / %.0f%%", engine.rate, engine.volume * 100))")
@@ -207,6 +239,10 @@ public struct PlaybackDiagnosticsView: View {
         lines.append("取流探测: \(playProbeText)")
         lines.append("DNS 探测:")
         lines.append(dnsText)
+        if !state.playbackRecoveryTrace.isEmpty {
+            lines.append("恢复轨迹:")
+            lines.append(contentsOf: state.playbackRecoveryTrace.suffix(30).map { sanitize($0) })
+        }
         let report = sanitize(lines.joined(separator: "\n"))
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(report, forType: .string)

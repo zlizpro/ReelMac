@@ -202,6 +202,8 @@ public final class PlaybackEngine: ObservableObject {
     }
 
     /// 无缝连播：把下一集 AVPlayerItem 预先插入 AVQueuePlayer，当前集播完直接切换。
+    public var hasQueuedNext: Bool { queuedNext != nil }
+
     public func enqueueNext(gear: Gear, meta: PlaybackMeta, gears: [Gear]) {
         guard let urlString = gear.mainUrl, let url = URL(string: urlString) else { return }
         guard let currentItem, player.items().contains(currentItem) else { return }

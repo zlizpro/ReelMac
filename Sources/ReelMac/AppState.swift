@@ -115,6 +115,7 @@ public final class AppState: ObservableObject {
     @Published public var themeMode: ThemeMode = .dark
     @Published public var errorMessage: String?
     @Published public var notice: String?
+    @Published public var playbackRecoveryTrace: [String] = []
     @Published public var remoteURL: URL?
     @Published public var remoteConnected = false
 
@@ -140,6 +141,7 @@ public final class AppState: ObservableObject {
     public var downloadTasks: [DownloadTaskItem] { downloads.tasks }
     public var downloadSettings: DownloadSettings { downloads.settings }
     public var mergeProgressText: String? { downloads.mergeProgressText }
+    public var downloadAuditText: String? { downloads.auditText }
     @Published public var sourcePolicyStatus: SourcePolicyStatus = SourcePolicyStore.shared.status()
     @Published public var sourcePolicyBusy = false
     @Published public var sourcePolicyMessage: String?
@@ -212,6 +214,13 @@ public final class AppState: ObservableObject {
     var noticeTask: Task<Void, Never>?
     var errorDismissTask: Task<Void, Never>?
      var playbackRecoveryAttempts = 0
+     func recordPlaybackTrace(_ message: String) {
+         let f = DateFormatter()
+         f.dateFormat = "HH:mm:ss"
+         playbackRecoveryTrace.append("[\(f.string(from: Date()))] \(message)")
+         if playbackRecoveryTrace.count > 40 { playbackRecoveryTrace.removeFirst(playbackRecoveryTrace.count - 40) }
+     }
+     public func clearPlaybackRecoveryTrace() { playbackRecoveryTrace.removeAll() }
      var crossSourceRecoveryTried = false
      var playbackRecoveryTask: Task<Void, Never>?
      let maxPlaybackRecoveryAttempts = 4

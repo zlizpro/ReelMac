@@ -18,6 +18,12 @@ extension AppState {
     public func mergeDownloadSeries(seriesId: String, seriesTitle: String) {
         downloads.mergeSeries(seriesId: seriesId, seriesTitle: seriesTitle)
     }
+    public func exportDownloadSidecars(seriesId: String, seriesTitle: String) {
+        downloads.exportSeriesSidecars(seriesId: seriesId, seriesTitle: seriesTitle)
+    }
+    public func auditDownloadSeries(seriesId: String, seriesTitle: String) {
+        downloads.auditSeries(seriesId: seriesId, seriesTitle: seriesTitle)
+    }
     public func openDownloadFolder(id: String) { downloads.openFolder(id: id) }
     public func updateDownloadSettings(_ next: DownloadSettings) { downloads.updateSettings(next) }
     public func mutateDownloadSettings(_ mutate: (inout DownloadSettings) -> Void) {
