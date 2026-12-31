@@ -201,6 +201,7 @@ extension AppState {
         menuConfig.commentTotal = comments.count
         menuConfig.isLoggedIn = isLoggedIn
         menuConfig.isOtherSource = d.map { OtherSources.isOther($0.id) } ?? false
+        menuConfig.lightsOff = lightsOff
         let skip = currentSkipSettings
         menuConfig.skipIntroSeconds = skip.introSeconds
         menuConfig.skipOutroSeconds = skip.outroSeconds

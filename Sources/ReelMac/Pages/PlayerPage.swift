@@ -138,6 +138,17 @@ public struct PlayerContainerView: View {
                 state.showNotice(next ? "已开启自动连播" : "已关闭自动连播", seconds: 1.5)
             }
 
+            if state.lightsOff {
+                Color.black.opacity(0.72)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        state.lightsOff = false
+                        state.syncMenuConfig()
+                    }
+                    .transition(.opacity)
+            }
+
             GlassMenu(isShowing: $glassShowing, config: $state.menuConfig)
                 .onSelectEpisode { state.playEpisode($0, usePlaybackContext: true) }
                 .onSelectSpeed { state.setSpeed($0) }
@@ -169,6 +180,10 @@ public struct PlayerContainerView: View {
                 }
                 .onVideoRotation { v in
                     state.updatePrefs { $0.videoRotation = v }
+                    state.syncMenuConfig()
+                }
+                .onToggleLightsOff { on in
+                    state.lightsOff = on
                     state.syncMenuConfig()
                 }
                 .onToggleMergeEpisodes { on in state.setMergeEpisodes(on) }
@@ -206,6 +221,7 @@ public struct PlayerContainerView: View {
             }
             .allowsHitTesting(false)
         }
+        .animation(.easeInOut(duration: 0.2), value: state.lightsOff)
         .onAppear { state.syncMenuConfig() }
         .sheet(isPresented: $showDiagnostics) {
             PlaybackDiagnosticsView(state: state)

@@ -30,6 +30,7 @@ public struct GlassMenu: View {
         public var videoFitMode: Int = 0
         public var videoRotation: Int = 0
         public var mergeEpisodes: Bool = false
+        public var lightsOff: Bool = false
 
         public init() {}
     }
@@ -76,6 +77,7 @@ public struct GlassMenu: View {
     public var onVideoFitMode: ((Int) -> Void)?
     public var onVideoRotation: ((Int) -> Void)?
     public var onToggleMergeEpisodes: ((Bool) -> Void)?
+    public var onToggleLightsOff: ((Bool) -> Void)?
 
     public init(isShowing: Binding<Bool>, config: Binding<Configuration>) {
         self._isShowing = isShowing
@@ -131,6 +133,9 @@ public struct GlassMenu: View {
     }
     public func onVideoRotation(_ action: @escaping (Int) -> Void) -> GlassMenu {
         var v = self; v.onVideoRotation = action; return v
+    }
+    public func onToggleLightsOff(_ action: @escaping (Bool) -> Void) -> GlassMenu {
+        var v = self; v.onToggleLightsOff = action; return v
     }
     public func onToggleMergeEpisodes(_ action: @escaping (Bool) -> Void) -> GlassMenu {
         var v = self; v.onToggleMergeEpisodes = action; return v
@@ -504,6 +509,10 @@ public struct GlassMenu: View {
             Toggle("多集合一（连续时间轴）", isOn: Binding(
                 get: { config.mergeEpisodes },
                 set: { onToggleMergeEpisodes?($0); poke() }
+            ))
+            Toggle("关灯模式", isOn: Binding(
+                get: { config.lightsOff },
+                set: { onToggleLightsOff?($0); config.lightsOff = $0; poke() }
             ))
             Picker("环境光强度", selection: Binding(
                 get: { config.ambientLevel },

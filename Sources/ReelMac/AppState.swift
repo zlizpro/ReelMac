@@ -116,6 +116,7 @@ public final class AppState: ObservableObject {
     @Published public var errorMessage: String?
     @Published public var notice: String?
     @Published public var playbackRecoveryTrace: [String] = []
+    @Published public var lightsOff = false
     @Published public var remoteURL: URL?
     @Published public var remoteConnected = false
 
