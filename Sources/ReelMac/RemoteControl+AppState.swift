@@ -6,6 +6,7 @@ import GuoDuoKit
 
 extension AppState: RemoteControlDelegate {
     public func remoteStatus() -> [String: Any] {
+        if let session = castSession { return castRemoteStatus(for: session) }
         let bridge = PlaybackRemoteBridge(engine: engine, catalog: catalog)
         bridge.preferredQuality = prefs.quality
         bridge.autoplayNext = prefs.autoplayNext
@@ -42,6 +43,49 @@ extension AppState: RemoteControlDelegate {
 
     public func remoteKey(_ key: String, phase: String) -> [String: Any] {
         if remoteResting() { return ["ok": false, "code": 423, "error": "休息时段"] }
+        if castSession != nil {
+            switch key {
+            case "left": castEngine.skip(by: -10)
+            case "right": castEngine.skip(by: 10)
+            case "up": castEngine.setVolume(min(1, castEngine.volume + 0.1))
+            case "down": castEngine.setVolume(max(0, castEngine.volume - 0.1))
+            case "playpause": castEngine.togglePlayPause()
+            case "ok":
+                if phase == "down" {
+                    okPressTask?.cancel()
+                    if rateBeforeBoost == nil { rateBeforeBoost = castEngine.rate }
+                    okPressTask = Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard !Task.isCancelled else { return }
+                        self.castEngine.setRate(2.0)
+                        self.syncCastSnapshotNow()
+                    }
+                } else if phase == "up" || phase == "tap" {
+                    let wasHeld = phase == "up" && okPressTask != nil && !okPressTask!.isCancelled && castEngine.rate > 1.5
+                    okPressTask?.cancel()
+                    okPressTask = nil
+                    if wasHeld {
+                        castEngine.setRate(rateBeforeBoost ?? 1.0)
+                        rateBeforeBoost = nil
+                    } else {
+                        rateBeforeBoost = nil
+                        castEngine.togglePlayPause()
+                    }
+                }
+            case "back":
+                stopCastPlayback()
+                return ["ok": true]
+            case "home":
+                stopCastPlayback()
+                remoteHomeAction()
+                return ["ok": true]
+            case "menu":
+                return ["ok": true]
+            default: break
+            }
+            syncCastSnapshotNow()
+            return ["ok": true]
+        }
         let playerActive = path.last?.isPlayer == true || isPlayerDetached
         switch key {
         case "up", "down", "left", "right":
@@ -126,7 +170,65 @@ extension AppState: RemoteControlDelegate {
         }
     }
 
+    private func castRemoteStatus(for session: CastSessionInfo) -> [String: Any] {
+        let e = castEngine
+        let st = e.state
+        let playing = st == .playing || st == .buffering || st == .paused || st == .ended || st == .failed
+        return [
+            "casting": true, "castSource": "DLNA",
+            "error": e.errorMessage ?? "", "errorMessage": e.errorMessage ?? "",
+            "id": "dlna-cast", "title": session.title, "cover": "",
+            "episode": 0, "episodeCount": 0, "vid": "",
+            "position": Int(e.currentTime * 1000), "duration": Int(e.duration * 1000),
+            "buffered": e.duration > 0 ? Int(e.buffered / e.duration * 100) : 0,
+            "speed": e.rate, "quality": "DLNA", "qualityKey": "dlna", "qualities": [],
+            "speedLocked": false, "autoplay": false, "version": e.statusVersion,
+            "ended": st == .ended,
+            "paused": st == .paused || st == .idle,
+            "loading": st == .loading || st == .buffering,
+            "loadingElapsed": 0, "playing": playing,
+            "rest": remoteResting(), "mergeEpisodes": false, "singleLoop": false,
+            "danmakuEnabled": false, "ambientLevel": 0, "clockMode": 0,
+            "clockModeLabels": WatchCare.clockModeLabels,
+            "videoFitMode": prefs.videoFitMode, "videoRotation": prefs.videoRotation,
+            "skipIntro": 0, "skipOutro": 0,
+        ]
+    }
+
     public func remoteControl(_ action: String, body: [String: Any]) -> [String: Any] {
+        if castSession != nil {
+            switch action {
+            case "toggle": castEngine.togglePlayPause()
+            case "play": castEngine.play()
+            case "pause": castEngine.pause()
+            case "retry": retryCastPlayback()
+            case "seek":
+                if let ms = body["position"] as? Int { castEngine.seek(to: Double(ms) / 1000.0) }
+                else if let sec = body["seconds"] as? Double { castEngine.seek(to: sec) }
+            case "forward": castEngine.skip(by: 10)
+            case "rewind": castEngine.skip(by: -10)
+            case "speed":
+                if let rate = (body["speed"] as? NSNumber)?.floatValue { castEngine.setRate(rate) }
+            case "boost":
+                let on = body["enabled"] as? Bool ?? (castEngine.rate < 1.9)
+                castEngine.setRate(on ? 2.0 : 1.0)
+            case "fit":
+                if let mode = body["mode"] as? Int { updatePrefs { $0.videoFitMode = mode } }
+            case "rotation":
+                if let deg = body["degrees"] as? Int { updatePrefs { $0.videoRotation = deg } }
+            case "back": stopCastPlayback()
+            case "home":
+                stopCastPlayback()
+                remoteHomeAction()
+            case "next", "previous", "episodes", "comments", "menu", "quality", "skip",
+                 "speedLock", "autoplay", "merge", "singleLoop", "single_loop",
+                 "danmaku", "dm_on", "ambient", "clock":
+                return ["ok": false, "error": "投屏中不支持该操作", "status": remoteStatus()]
+            default: break
+            }
+            syncCastSnapshotNow()
+            return ["ok": true, "status": remoteStatus()]
+        }
         let bridge = PlaybackRemoteBridge(engine: engine, catalog: catalog)
         switch action {
         case "next":

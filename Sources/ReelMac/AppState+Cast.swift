@@ -103,8 +103,23 @@ extension AppState {
 
     // MARK: - 播放
 
+    static func cleanCastTitle(_ raw: String) -> String {
+        var t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in [" · 播放", " - 播放", "·播放"] where t.hasSuffix(suffix) {
+            t = String(t.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return t.isEmpty ? "DLNA 投屏" : t
+    }
+
+    public var castDisplayTitle: String {
+        Self.cleanCastTitle(castSession?.title ?? "DLNA 投屏")
+    }
+
+    public func syncCastSnapshotNow() { syncCastSnapshotFromEngine() }
+
     public func startCastSession(url: URL, title: String, mime: String?) {
         if engine.state == .playing || engine.state == .buffering { engine.pause() }
+        let title = Self.cleanCastTitle(title)
         castSession = CastSessionInfo(title: title, url: url, mime: mime)
         let gear = Gear.cast(url: url, mime: mime)
         let vol = Float(castReceiver.currentSnapshot().volume) / 100.0

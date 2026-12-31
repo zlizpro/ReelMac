@@ -51,14 +51,31 @@ public struct CastPlayerOverlay: View {
             Color.black.ignoresSafeArea()
             PlayerView(
                 engine: state.castEngine,
-                title: "投屏 · \(state.castSession?.title ?? "DLNA")",
+                title: "投屏 · \(state.castDisplayTitle)",
                 danmakuItems: [],
-                gears: state.castEngine.availableGears,
+                gears: [],
                 ambientLevel: 0,
                 danmakuSettings: state.danmakuSettings,
                 onBack: { state.stopCastPlayback() },
-                onRetry: { state.retryCastPlayback() }
+                backLabel: "停止投屏",
+                onRetry: { state.retryCastPlayback() },
+                videoFitMode: state.prefs.videoFitMode,
+                videoRotation: state.prefs.videoRotation,
+                onSelectFit: { mode in state.updatePrefs { $0.videoFitMode = mode } },
+                onRotate: { deg in state.updatePrefs { $0.videoRotation = deg } }
             )
+            VStack {
+                HStack {
+                    Spacer()
+                    Label("DLNA 投屏 · 局域网", systemImage: "dot.radiowaves.left.and.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.black.opacity(0.45), in: Capsule())
+                        .padding(.top, 14).padding(.trailing, 18)
+                }
+                Spacer()
+            }
         }
     }
 }

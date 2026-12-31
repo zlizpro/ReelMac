@@ -306,6 +306,7 @@ public struct PlayerView: View {
     public var onPrev: (() -> Void)?
     public var onNext: (() -> Void)?
     public var onBack: (() -> Void)?
+    public var backLabel: String = "返回"
     public var onRevealMenu: (() -> Void)?
     public var onShowDiagnostics: (() -> Void)? = nil
     public var onRetry: (() -> Void)? = nil
@@ -340,6 +341,7 @@ public struct PlayerView: View {
                 onPrev: (() -> Void)? = nil,
                 onNext: (() -> Void)? = nil,
                 onBack: (() -> Void)? = nil,
+                backLabel: String = "返回",
                 onRevealMenu: (() -> Void)? = nil,
                 onShowDiagnostics: (() -> Void)? = nil,
                 onRetry: (() -> Void)? = nil,
@@ -370,6 +372,7 @@ public struct PlayerView: View {
         self.onPrev = onPrev
         self.onNext = onNext
         self.onBack = onBack
+        self.backLabel = backLabel
         self.onRevealMenu = onRevealMenu
         self.onShowDiagnostics = onShowDiagnostics
         self.onRetry = onRetry
@@ -566,12 +569,12 @@ public struct PlayerView: View {
                                     .frame(width: 26, height: 26)
                                     .background(.ultraThinMaterial, in: Circle())
                             } else {
-                                Label("返回", systemImage: "chevron.left")
+                                Label(backLabel, systemImage: "chevron.left")
                             }
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.white)
-                        .help("返回")
+                        .help(backLabel)
                         Text(L10n.t(title)).font(tightTitle ? .subheadline.weight(.semibold) : .headline)
                             .foregroundStyle(.white)
                             .lineLimit(1).truncationMode(.tail)

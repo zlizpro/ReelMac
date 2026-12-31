@@ -1904,7 +1904,8 @@ function RemotePage(){
         introP.textContent=d.intro||'';descText.textContent=d.intro||'';descBox.hidden=!d.intro;stripEps=d.episodes||[];paintStrip();paintProgress();if(!t.cover&&d.cover){loadImg(artImg,d.cover,true);loadImg(bgImg,d.cover,true)}}).catch(()=>{})}
     else eps.refresh();
     paintFav();
-    title.textContent=t.title||'正在播放';sub.textContent='第 '+(t.episode||1)+' 集 · '+stateText();
+    if(t.casting){title.textContent='投屏 · '+(t.title||'DLNA');sub.textContent=(t.castSource||'DLNA')+' · '+stateText();}else{title.textContent=t.title||'正在播放';sub.textContent='第 '+(t.episode||1)+' 集 · '+stateText();}
+    epsB.style.display=comB.style.display=favAction.style.display=t.casting?'none':'';
     art.classList.toggle('paused',!!t.paused||!!t.error);
     const hadErr=!errBox.hidden;errBox.hidden=!t.error;
     if(t.error){errTitle.textContent=t.error;errMsg.textContent=(t.errorMessage||'').replace(/\n/g,'');if(!hadErr){errBox.classList.remove('in');void errBox.offsetWidth;errBox.classList.add('in')}}
@@ -2282,7 +2283,7 @@ function renderMini(){
   $('mini').classList.toggle('off',!show);document.body.classList.toggle('has-mini',show);
   if(!live)return;const t=S.tv;
   if($('miniCover').dataset.src!==t.cover)loadImg($('miniCover'),t.cover,true);
-  $('miniTitle').textContent=t.title||'正在播放';$('miniMeta').textContent='第 '+(t.episode||1)+' 集 · '+stateText();
+  $('miniTitle').textContent=t.casting?('投屏 · '+(t.title||'DLNA')):(t.title||'正在播放');$('miniMeta').textContent=t.casting?((t.castSource||'DLNA')+' · '+stateText()):('第 '+(t.episode||1)+' 集 · '+stateText());
   setIcon($('miniToggleIcon'),t.paused||t.ended||t.error?'play':'pause');setIcon($('miniNext'),'next');
   const ring=$('miniRing'),C=2*Math.PI*19;ring.style.strokeDasharray=C;ring.style.strokeDashoffset=C*(1-(t.duration?Math.min(1,position()/t.duration):0));
 }

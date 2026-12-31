@@ -19,6 +19,9 @@ public struct RootView: View {
     private var isPlayer: Bool { state.path.last?.isPlayer == true }
 
     private var mainWindowTitle: String {
+        if state.castSession != nil {
+            return "幕客 · ReelMac · " + L10n.t("投屏") + " · " + state.castDisplayTitle
+        }
         if let route = state.path.last {
             switch route {
             case .detail(let id):
@@ -105,6 +108,7 @@ public struct RootView: View {
         }
         .onChange(of: state.detail?.title) { _ in refreshMainWindowTitle() }
         .onChange(of: state.nowPlayingEpisodeNo) { _ in refreshMainWindowTitle() }
+        .onChange(of: state.castSession) { _ in refreshMainWindowTitle() }
         .preferredColorScheme(state.isDark ? .dark : .light)
         .overlay(alignment: .bottom) { toastOverlay }
         .overlay {
