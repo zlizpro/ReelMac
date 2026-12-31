@@ -1,0 +1,96 @@
+import AppKit
+import AVFoundation
+import Combine
+import Foundation
+import GuoDuoKit
+import MediaPlayer
+
+extension AppState {
+    // MARK: - 启动 / 停止
+
+    public func start() async {
+        guard prefs.usageConsent else { return }
+        guard !started else { return }
+        started = true
+        status = .loading
+        remote.catalog = catalog
+        remote.delegate = self
+        remote.start()
+        remoteURL = remote.lanBaseURL
+        remoteConnected = remote.isRunning
+        syncMenuConfig()
+        startCareTimer()
+        if coreUpdateCancellable == nil {
+            coreUpdateCancellable = coreUpdate.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+        }
+        coreUpdate.start()
+        if searchCancellable == nil {
+            searchCancellable = search.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+        }
+        if downloadCancellable == nil {
+            downloadCancellable = downloads.objectWillChange.sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+        }
+        downloads.loadInitial()
+        startSourcePolicyPolling()
+        startPendingSyncTimer()
+        await loadAccount()
+        do {
+            let catalog = self.catalog
+            async let h: HomeResponse = Task.detached { try catalog.home() }.value
+            async let r: ItemPage = Task.detached { try catalog.rank() }.value
+            let (homeData, rankData) = try await (h, r)
+            self.home = homeData
+            self.rankItems = rankData.items
+            self.feedItems = homeData.forYou.items
+            self.homeDeck.shown = mergeHomeFeed(incoming: homeData.forYou.items, existing: homeDeck.shown)
+            if homeDeck.hero.isEmpty { homeDeck.hero = Array(homeData.forYou.items.prefix(5)) }
+            saveHomeCache(home: homeData, rank: rankData)
+            saveHomeSnapshot()
+            status = .ready
+            StartupTrace.mark("homeLoaded")
+            Task { await self.prefetchHomeFeed() }
+            warmFirstClick()
+        } catch {
+            status = .failed(error.localizedDescription)
+            setErrorMessage(error.localizedDescription)
+        }
+    }
+
+    public func stop() {
+        careTimer?.invalidate()
+        coreUpdate.stop()
+        sourcePolicyTask?.cancel()
+        sourcePolicyTask = nil
+        pendingSyncTimer?.invalidate()
+        pendingSyncTimer = nil
+        preview.cancel()
+        remote.stop()
+        catalog.shutdown()
+    }
+
+    public func refresh() async {
+        do {
+            let h = try await Task.detached { try self.catalog.home() }.value
+            let r = try await Task.detached { try self.catalog.rank() }.value
+            home = h
+            rankItems = r.items
+            feedItems = h.forYou.items
+            homeDeck.shown = mergeHomeFeed(incoming: h.forYou.items, existing: homeDeck.shown)
+            if homeDeck.hero.isEmpty { homeDeck.hero = Array(h.forYou.items.prefix(5)) }
+            saveHomeCache(home: h, rank: r)
+            saveHomeSnapshot()
+            Task { await self.prefetchHomeFeed() }
+            warmFirstClick()
+            Task { await self.refreshHomeBoardsIfNeeded(force: true) }
+            setErrorMessage(nil)
+        } catch {
+            setErrorMessage(error.localizedDescription)
+        }
+    }
+}
