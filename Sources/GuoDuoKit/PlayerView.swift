@@ -120,6 +120,8 @@ public struct AVPlayerLayerView: NSViewRepresentable {
                 self?.togglePiP()
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] rawEvent in
+                // 本地事件监听按 AppKit 约定在主线程回调；显式检查避免非主线程触发 assumeIsolated 崩溃
+                guard Thread.isMainThread else { return rawEvent }
                 nonisolated(unsafe) let event = rawEvent
                 let consumed = MainActor.assumeIsolated { () -> Bool in
                     guard let self, let engine = self.engine else { return false }
@@ -183,6 +185,7 @@ public struct AVPlayerLayerView: NSViewRepresentable {
                 return consumed ? nil : event
             }
             keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] rawEvent in
+                guard Thread.isMainThread else { return rawEvent }
                 nonisolated(unsafe) let event = rawEvent
                 let consumed = MainActor.assumeIsolated { () -> Bool in
                     guard let self, let engine = self.engine else { return false }

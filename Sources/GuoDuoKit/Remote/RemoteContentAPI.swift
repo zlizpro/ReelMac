@@ -2,15 +2,11 @@ import Foundation
 
 /// 手机遥控页用到的内容接口（与 Android LocalService 的响应字段保持一致）。
 public enum RemoteContentAPI {
-    /// 其他片源（西饭 / 河马）的搜索入口；线上走 OtherSources.shared，测试可换成桩。
-    nonisolated(unsafe) public static var otherSearch: (String, Int) async -> [Series] = { keyword, page in
-        await OtherSources.shared.searchOtherSources(keyword: keyword, page: page)
-    }
-
     @MainActor
     public static func handle(path: String, method: String, query: [String: String],
                               body: [String: Any], catalog: CatalogProviding,
-                              bridge: RemoteControlDelegate) async -> (Int, [String: Any]) {
+                              bridge: RemoteControlDelegate,
+                              otherSearch: (String, Int) async -> [Series]) async -> (Int, [String: Any]) {
         do {
             switch path {
             case "/api/home", "/api/browse":
@@ -54,7 +50,7 @@ public enum RemoteContentAPI {
                 guard !q.isEmpty && q.count <= 100 else { throw remoteError("请输入剧名，最多100字") }
                 let page = Int(query["page"] ?? "") ?? 1
                 let res = try catalog.searchWithFallback(q: q, page: page)
-                let others = await Self.otherSearch(q, page)
+                let others = await otherSearch(q, page)
                 var seen = Set(res.items.map { $0.id })
                 var merged = res.items
                 for s in others where !seen.contains(s.id) {

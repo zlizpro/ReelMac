@@ -304,10 +304,10 @@ final class RemoteAuthTests: XCTestCase {
     }
 
     func testSupportDirectoryOverride() {
-        let prev = AppPaths.overrideDirectory
-        AppPaths.overrideDirectory = dir
-        defer { AppPaths.overrideDirectory = prev }
-        XCTAssertEqual(AppPaths.supportDirectory().standardizedFileURL, dir.standardizedFileURL)
+        AppPaths.withSupportDirectoryOverride(dir) {
+            XCTAssertEqual(AppPaths.supportDirectory().standardizedFileURL, dir.standardizedFileURL)
+        }
+        XCTAssertNotEqual(AppPaths.supportDirectory().standardizedFileURL, dir.standardizedFileURL)
     }
 }
 
@@ -644,9 +644,11 @@ final class RemoteContentAPITests: XCTestCase {
         super.tearDown()
     }
 
-    private func makeRouter() -> RemoteRouter {
+    private func makeRouter(otherSearch: @escaping (String, Int) async -> [Series] = { keyword, page in
+        await OtherSources.shared.searchOtherSources(keyword: keyword, page: page)
+    }) -> RemoteRouter {
         RemoteRouter(auth: auth, bridge: delegate, catalog: catalog, port: 8765,
-                     activateAppIfNeeded: { false })
+                     activateAppIfNeeded: { false }, otherSearch: otherSearch)
     }
 
     private func get(_ router: RemoteRouter, _ path: String,
@@ -714,13 +716,9 @@ final class RemoteContentAPITests: XCTestCase {
     }
 
     func testSearchMergesAndDedupes() async {
-        let previous = RemoteContentAPI.otherSearch
-        RemoteContentAPI.otherSearch = { _, _ in
+        let r = makeRouter(otherSearch: { _, _ in
             [Series(id: "1001", title: "甲（重复）"), Series(id: "xifan:12345", title: "西饭剧")]
-        }
-        defer { RemoteContentAPI.otherSearch = previous }
-
-        let r = makeRouter()
+        })
         let (code, obj) = await get(r, "/api/search", query: ["q": "长风", "page": "2"])
         XCTAssertEqual(code, 200)
         let ids = jsonArray(obj, "items").compactMap { $0["id"] as? String }

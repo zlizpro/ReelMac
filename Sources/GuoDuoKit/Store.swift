@@ -193,7 +193,21 @@ public enum AppPaths {
     private static let legacyFolderName = "GuoDuoMac"
 
     /// 测试/调试用：非 nil 时 supportDirectory() 直接返回该目录（不做旧目录迁移，不碰真实用户数据）。
-    static var overrideDirectory: URL?
+    /// 只通过 `withSupportDirectoryOverride` 临时注入，内部加锁保证读取原子性。
+    private static let overrideLock = NSLock()
+    private static var overrideDirectory: URL? {
+        get { overrideLock.lock(); defer { overrideLock.unlock() }; return _overrideDirectory }
+        set { overrideLock.lock(); _overrideDirectory = newValue; overrideLock.unlock() }
+    }
+    private static var _overrideDirectory: URL?
+
+    /// 测试专用：在作用域内把数据目录指向 `directory`，退出时自动恢复。
+    static func withSupportDirectoryOverride<T>(_ directory: URL?, _ body: () throws -> T) rethrows -> T {
+        let prev = overrideDirectory
+        overrideDirectory = directory
+        defer { overrideDirectory = prev }
+        return try body()
+    }
 
     public static func supportDirectory() -> URL {
         if let override = overrideDirectory {

@@ -42,22 +42,34 @@ public final class RemoteAuth: ObservableObject {
             state = decoded
         } else {
             state = State()
-            save()
+            saveLocked()
         }
     }
 
     // MARK: - 公开状态
 
-    public var tvId: String { state.tvId }
+    public var tvId: String {
+        lock.lock(); defer { lock.unlock() }
+        return state.tvId
+    }
     public var tvName: String {
-        get { state.tvName }
-        set { state.tvName = newValue; save(); objectWillChange.send() }
+        get { lock.lock(); defer { lock.unlock() }; return state.tvName }
+        set {
+            lock.lock(); state.tvName = newValue; saveLocked(); lock.unlock()
+            objectWillChange.send()
+        }
     }
     public var remoteOn: Bool {
-        get { state.remoteOn }
-        set { state.remoteOn = newValue; save(); objectWillChange.send() }
+        get { lock.lock(); defer { lock.unlock() }; return state.remoteOn }
+        set {
+            lock.lock(); state.remoteOn = newValue; saveLocked(); lock.unlock()
+            objectWillChange.send()
+        }
     }
-    public var hasPassword: Bool { state.pwdHash != nil && !(state.pwdHash?.isEmpty ?? true) }
+    public var hasPassword: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return state.pwdHash != nil && !(state.pwdHash?.isEmpty ?? true)
+    }
 
     public func setPassword(_ pwd: String) throws {
         guard Self.validFormat(pwd) else {
@@ -65,20 +77,24 @@ public final class RemoteAuth: ObservableObject {
                           userInfo: [NSLocalizedDescriptionKey: "密码需要 4~6 位数字"])
         }
         let salt = Self.hex(Self.randomBytes(16))
+        lock.lock()
         state.pwdSalt = salt
         state.pwdHash = Self.hash(salt: salt, password: pwd)
         state.secret = Self.hex(Self.randomBytes(32))
-        save()
-        lock.lock(); failures = 0; lockedUntil = .distantPast; lock.unlock()
+        saveLocked()
+        failures = 0; lockedUntil = .distantPast
+        lock.unlock()
         objectWillChange.send()
     }
 
     public func clearPassword() {
+        lock.lock()
         state.pwdSalt = nil
         state.pwdHash = nil
         state.secret = Self.hex(Self.randomBytes(32))
-        save()
-        lock.lock(); failures = 0; lockedUntil = .distantPast; lock.unlock()
+        saveLocked()
+        failures = 0; lockedUntil = .distantPast
+        lock.unlock()
         objectWillChange.send()
     }
 
@@ -104,15 +120,20 @@ public final class RemoteAuth: ObservableObject {
             lock.unlock()
             return LoginResult(ok: false, locked: true, waitSeconds: wait, cookie: nil)
         }
+        let salt = state.pwdSalt ?? ""
+        let expectedHash = state.pwdHash ?? ""
+        let hasPwd = state.pwdHash != nil && !expectedHash.isEmpty
         lock.unlock()
 
-        let match = hasPassword
-            && Self.constantEquals(
-                Self.hash(salt: state.pwdSalt ?? "", password: password),
-                state.pwdHash ?? ""
-            )
+        let match = hasPwd
+            && Self.constantEquals(Self.hash(salt: salt, password: password), expectedHash)
 
         lock.lock()
+        // 哈希计算期间密码被修改：旧密码不能继续通过
+        if (state.pwdSalt ?? "") != salt || (state.pwdHash ?? "") != expectedHash {
+            lock.unlock()
+            return LoginResult(ok: false, locked: false, waitSeconds: 0, cookie: nil)
+        }
         if !match {
             failures += 1
             if failures >= 5 { lockedUntil = now.addingTimeInterval(60) }
@@ -122,14 +143,19 @@ public final class RemoteAuth: ObservableObject {
         }
         failures = 0
         lockedUntil = .distantPast
+        let token = issueTokenLocked()
         lock.unlock()
-        let token = issueToken()
         return LoginResult(ok: true, locked: false, waitSeconds: 0, cookie: Self.setCookie(token))
     }
 
     public func issueToken() -> String {
+        lock.lock(); defer { lock.unlock() }
+        return issueTokenLocked()
+    }
+
+    private func issueTokenLocked() -> String {
         let id = Self.hex(Self.randomBytes(12))
-        return "\(id).\(sign(id))"
+        return "\(id).\(signLocked(id))"
     }
 
     private static func tokenFromCookie(_ cookieHeader: String?) -> String? {
@@ -167,11 +193,18 @@ public final class RemoteAuth: ObservableObject {
     private func verifyToken(_ token: String) -> Bool {
         let parts = token.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return false }
-        return Self.constantEquals(sign(String(parts[0])), String(parts[1]))
+        lock.lock()
+        let secret = state.secret
+        lock.unlock()
+        return Self.constantEquals(Self.sign(String(parts[0]), secret: secret), String(parts[1]))
     }
 
-    private func sign(_ id: String) -> String {
-        let key = SymmetricKey(data: Data(state.secret.utf8))
+    private func signLocked(_ id: String) -> String {
+        Self.sign(id, secret: state.secret)
+    }
+
+    private static func sign(_ id: String, secret: String) -> String {
+        let key = SymmetricKey(data: Data(secret.utf8))
         let mac = HMAC<SHA256>.authenticationCode(for: Data(id.utf8), using: key)
         return Self.hex(Data(mac))
     }
@@ -220,7 +253,8 @@ public final class RemoteAuth: ObservableObject {
         hex(Array(data))
     }
 
-    private func save() {
+    /// 调用方必须持有 `lock`。
+    private func saveLocked() {
         guard let data = try? JSONEncoder().encode(state) else { return }
         let url = stateURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)

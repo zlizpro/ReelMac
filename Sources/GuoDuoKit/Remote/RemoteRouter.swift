@@ -28,15 +28,21 @@ public struct RemoteRouter {
     public let port: Int
     /// App 不在前台（或无可见窗口）时把 App 叫到前台；返回 true 表示这次按键已被激活消费。
     public let activateAppIfNeeded: @MainActor () -> Bool
+    /// 其他片源（西饭 / 河马）搜索入口；默认走 OtherSources.shared，测试可注入桩。
+    public let otherSearch: (String, Int) async -> [Series]
 
     public init(auth: RemoteAuth, bridge: RemoteControlDelegate, catalog: CatalogProviding? = nil,
                 port: Int = 8765,
-                activateAppIfNeeded: @escaping @MainActor () -> Bool = RemoteRouter.activateAppIfNeeded) {
+                activateAppIfNeeded: @escaping @MainActor () -> Bool = RemoteRouter.activateAppIfNeeded,
+                otherSearch: @escaping (String, Int) async -> [Series] = { keyword, page in
+                    await OtherSources.shared.searchOtherSources(keyword: keyword, page: page)
+                }) {
         self.auth = auth
         self.bridge = bridge
         self.catalog = catalog
         self.port = port
         self.activateAppIfNeeded = activateAppIfNeeded
+        self.otherSearch = otherSearch
     }
 
     /// 默认唤前台实现：App 不在前台（或无可见窗口）时把主窗口叫出来。
@@ -220,7 +226,8 @@ public struct RemoteRouter {
             if let catalog = catalog {
                 (code, obj) = await RemoteContentAPI.handle(path: path, method: req.method,
                                                       query: req.query, body: req.body,
-                                                      catalog: catalog, bridge: bridge)
+                                                      catalog: catalog, bridge: bridge,
+                                                      otherSearch: otherSearch)
             } else {
                 (code, obj) = (404, ["error": "页面不存在"])
             }
