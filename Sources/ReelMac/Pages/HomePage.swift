@@ -104,6 +104,15 @@ public struct HomeShelfView: View {
         .background(Color.rmCanvas)
         .onAppear { StartupTrace.mark("homeAppear") }
         .task {
+            // 停留在首页时每分钟检查一次 TTL（5 分钟）；应用在后台或失焦时不刷新
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                if Task.isCancelled { return }
+                guard NSApp.isActive else { continue }
+                await state.refreshHomeBoardsIfNeeded()
+            }
+        }
+        .task {
             let empty = state.homeDeck.hero.isEmpty && state.homeDeck.hot.isEmpty
                 && state.homeDeck.fresh.isEmpty && state.homeDeck.xifan.isEmpty
                 && state.homeDeck.hema.isEmpty

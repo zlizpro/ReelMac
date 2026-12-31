@@ -57,6 +57,8 @@ extension AppState {
             status = .ready
             StartupTrace.mark("homeLoaded")
             Task { await self.prefetchHomeFeed() }
+            // 启动时首页快照只用于首帧；首帧后强制刷新榜单/新剧/即将上线，避免 5 分钟 TTL 内展示旧快照
+            Task { await self.refreshHomeBoardsIfNeeded(force: true) }
             warmFirstClick()
         } catch {
             status = .failed(error.localizedDescription)
