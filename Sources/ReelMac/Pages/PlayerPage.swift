@@ -152,6 +152,7 @@ public struct PlayerContainerView: View {
                 .onAmbientLevel { v in state.updatePrefs { $0.ambientLevel = v } }
                 .onClockMode { v in state.updatePrefs { $0.clockMode = v } }
                 .onSendComment { state.sendComment($0) }
+                .onSendDanmaku { state.sendDanmaku($0) }
                 .onShowRemoteQR {
                     RemoteQRWindowController.shared.show(state: state)
                 }

@@ -24,6 +24,7 @@ public struct GlassMenu: View {
         public var comments: [CommentItem] = []
         public var commentTotal: Int = 0
         public var isLoggedIn: Bool = false
+        public var isOtherSource: Bool = false
         public var skipIntroSeconds: Double = 0
         public var skipOutroSeconds: Double = 0
         public var videoFitMode: Int = 0
@@ -54,6 +55,7 @@ public struct GlassMenu: View {
     @Binding public var config: Configuration
     @State private var sheet: Sheet?
     @State private var commentDraft = ""
+    @State private var danmakuDraft = ""
     @State private var lastPoke = Date()
 
     public var onSelectEpisode: ((Int) -> Void)?
@@ -66,6 +68,7 @@ public struct GlassMenu: View {
     public var onAmbientLevel: ((Int) -> Void)?
     public var onClockMode: ((Int) -> Void)?
     public var onSendComment: ((String) -> Void)?
+    public var onSendDanmaku: ((String) -> Void)?
     public var onShowRemoteQR: (() -> Void)?
     public var onShowDetail: (() -> Void)?
     public var onSkipSettings: ((Double, Double) -> Void)?
@@ -109,6 +112,9 @@ public struct GlassMenu: View {
     }
     public func onSendComment(_ action: @escaping (String) -> Void) -> GlassMenu {
         var v = self; v.onSendComment = action; return v
+    }
+    public func onSendDanmaku(_ action: @escaping (String) -> Void) -> GlassMenu {
+        var v = self; v.onSendDanmaku = action; return v
     }
     public func onShowRemoteQR(_ action: @escaping () -> Void) -> GlassMenu {
         var v = self; v.onShowRemoteQR = action; return v
@@ -372,6 +378,20 @@ public struct GlassMenu: View {
                 get: { s.enabled },
                 set: { s.enabled = $0; onDanmakuSettings?(s); poke() }
             ))
+            HStack(spacing: 8) {
+                TextField(config.isOtherSource ? "当前片源暂不支持弹幕" : (config.isLoggedIn ? "发一条弹幕…" : "登录后可发送弹幕…"), text: $danmakuDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(!config.isLoggedIn || config.isOtherSource)
+                Button("发送") {
+                    let txt = danmakuDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !txt.isEmpty else { return }
+                    onSendDanmaku?(txt)
+                    danmakuDraft = ""
+                    poke()
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!config.isLoggedIn || config.isOtherSource || danmakuDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
             stepperRow("速度", labels: DanmakuSettings.speedLabels, index: Binding(
                 get: { s.speedIndex }, set: { s.speedIndex = $0; onDanmakuSettings?(s); poke() }
             ))
@@ -426,9 +446,9 @@ public struct GlassMenu: View {
             }
             .frame(maxHeight: 240)
             HStack(spacing: 8) {
-                TextField(config.isLoggedIn ? "发一条评论…" : "登录后可发送评论…", text: $commentDraft)
+                TextField(config.isOtherSource ? "当前片源暂不支持评论" : (config.isLoggedIn ? "发一条评论…" : "登录后可发送评论…"), text: $commentDraft)
                     .textFieldStyle(.roundedBorder)
-                    .disabled(!config.isLoggedIn)
+                    .disabled(!config.isLoggedIn || config.isOtherSource)
                 Button("发送") {
                     guard !commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                     onSendComment?(commentDraft)
@@ -436,7 +456,7 @@ public struct GlassMenu: View {
                     poke()
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!config.isLoggedIn || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!config.isLoggedIn || config.isOtherSource || commentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
     }

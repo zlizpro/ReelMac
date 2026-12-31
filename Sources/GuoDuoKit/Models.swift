@@ -254,6 +254,13 @@ public struct DanmakuItem: Codable, Identifiable, Sendable {
     public var createdAt: Int64?
     public var isMine: Bool?
     public var liked: Bool?
+
+    public init(id: String, text: String, offsetMs: Int64, color: String? = nil, mode: String? = nil,
+                likes: Int? = nil, plusOnes: Int? = nil, createdAt: Int64? = nil,
+                isMine: Bool? = nil, liked: Bool? = nil) {
+        self.id = id; self.text = text; self.offsetMs = offsetMs; self.color = color; self.mode = mode
+        self.likes = likes; self.plusOnes = plusOnes; self.createdAt = createdAt; self.isMine = isMine; self.liked = liked
+    }
 }
 
 public struct CommentResponse: Codable, Sendable {

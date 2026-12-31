@@ -84,18 +84,75 @@ extension AppState {
     public func runSearch(_ q: String) { search.runSearch(q) }
     public func loadMoreSearch() { search.loadMore() }
 
-    public func sendComment(_ text: String) {
-        guard let detail, isLoggedIn else { showNotice("请先登录后发表评论"); return }
+    /// 当前真正的播放上下文：独立播放窗口优先 playbackDetail，不用主窗口可能已经切走的 detail。
+    func currentEngagementContext() -> (seriesID: String, vid: String, episodeIndex: Int, episodeNo: Int, duration: Int)? {
+        guard let d = playbackDetail ?? detail else { return nil }
+        guard !d.episodes.isEmpty, !OtherSources.isOther(d.id) else { return nil }
+        let idx = max(0, min(engine.meta.episodeIndex, d.episodes.count - 1))
+        let ep = d.episodes[idx]
+        guard !ep.vid.isEmpty else { return nil }
+        let epNo = ep.index > 0 ? ep.index : (engine.meta.episodeNo > 0 ? engine.meta.episodeNo : idx + 1)
+        return (d.id, ep.vid, idx, epNo, ep.duration ?? 0)
+    }
+
+    public func sendComment(_ raw: String) {
+        guard isLoggedIn else { showNotice("请先登录后发表评论"); return }
+        guard let ctx = currentEngagementContext() else {
+            showNotice(OtherSources.isOther((playbackDetail ?? detail)?.id ?? "") ? "当前片源暂不支持评论" : "当前剧集信息不完整")
+            return
+        }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { showNotice("评论内容不能为空"); return }
+        guard text.count <= 500 else { showNotice("评论最多 500 字"); return }
         let c = catalog
-        let vid = detail.episodes.isEmpty ? "" : detail.episodes[min(engine.meta.episodeIndex, detail.episodes.count - 1)].vid
         Task.detached { [weak self] in
             guard let self else { return }
             do {
-                _ = try c.commentSend(id: detail.id, vid: vid, text: text)
-                let res = try c.comments(id: detail.id, vid: vid)
+                _ = try c.commentSend(id: ctx.seriesID, vid: ctx.vid, text: text)
+                let res = try c.comments(id: ctx.seriesID, vid: ctx.vid)
                 await MainActor.run {
-                    self.comments = res.items
+                    if (self.playbackDetail?.id ?? self.detail?.id) == ctx.seriesID {
+                        self.comments = res.items
+                    }
                     self.showNotice("评论已发送")
+                    self.syncMenuConfig()
+                }
+            } catch {
+                await MainActor.run { self.showNotice("发送失败：\(error.localizedDescription)") }
+            }
+        }
+    }
+
+    public func sendDanmaku(_ raw: String) {
+        guard isLoggedIn else { showNotice("请先登录后发送弹幕"); return }
+        guard let ctx = currentEngagementContext() else {
+            showNotice(OtherSources.isOther((playbackDetail ?? detail)?.id ?? "") ? "当前片源暂不支持弹幕" : "当前剧集信息不完整")
+            return
+        }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { showNotice("弹幕内容不能为空"); return }
+        guard text.count <= 100 else { showNotice("弹幕最多 100 字"); return }
+        let offsetMs = Int64(max(0, engine.currentTime) * 1000)
+        let local = DanmakuItem(id: "local-\(UUID().uuidString)", text: text, offsetMs: offsetMs,
+                                color: nil, mode: nil, likes: 0, plusOnes: 0,
+                                createdAt: Int64(Date().timeIntervalSince1970), isMine: true, liked: false)
+        let c = catalog
+        Task.detached { [weak self] in
+            guard let self else { return }
+            do {
+                _ = try c.danmakuSend(id: ctx.seriesID, vid: ctx.vid, text: text, offsetMs: offsetMs)
+                let refreshed = try? c.danmaku(id: ctx.seriesID, vid: ctx.vid, durationSec: ctx.duration)
+                await MainActor.run {
+                    guard self.engine.meta.episodeIndex == ctx.episodeIndex,
+                          (self.playbackDetail?.id ?? self.detail?.id) == ctx.seriesID else {
+                        self.showNotice("弹幕已发送")
+                        return
+                    }
+                    var items = refreshed?.items ?? self.danmaku
+                    let already = items.contains { ($0.isMine == true) && $0.text == text && abs($0.offsetMs - offsetMs) < 1500 }
+                    if !already { items.append(local) }
+                    self.danmaku = items
+                    self.showNotice("弹幕已发送")
                     self.syncMenuConfig()
                 }
             } catch {
@@ -143,6 +200,7 @@ extension AppState {
         menuConfig.comments = comments
         menuConfig.commentTotal = comments.count
         menuConfig.isLoggedIn = isLoggedIn
+        menuConfig.isOtherSource = d.map { OtherSources.isOther($0.id) } ?? false
         let skip = currentSkipSettings
         menuConfig.skipIntroSeconds = skip.introSeconds
         menuConfig.skipOutroSeconds = skip.outroSeconds

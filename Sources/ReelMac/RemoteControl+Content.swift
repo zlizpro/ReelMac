@@ -325,13 +325,28 @@ extension AppState {
         guard !trimmed.isEmpty else { return ["ok": false, "error": "弹幕内容不能为空"] }
         guard trimmed.count <= 100 else { return ["ok": false, "error": "弹幕最多 100 字"] }
         let c = catalog
+        let offset = max(0, offsetMs)
+        let duration = (playbackDetail ?? detail)?.episodes.first(where: { $0.vid == vid })?.duration ?? 0
+        let local = DanmakuItem(id: "local-\(UUID().uuidString)", text: trimmed, offsetMs: offset,
+                                color: nil, mode: nil, likes: 0, plusOnes: 0,
+                                createdAt: Int64(Date().timeIntervalSince1970), isMine: true, liked: false)
         return await withCheckedContinuation { cont in
             Task.detached { [weak self] in
-                guard let self else { return }
+                guard let self else { cont.resume(returning: ["ok": false, "error": "应用已关闭"]); return }
                 do {
-                    _ = try c.danmakuSend(id: id, vid: vid, text: trimmed, offsetMs: max(0, offsetMs))
+                    _ = try c.danmakuSend(id: id, vid: vid, text: trimmed, offsetMs: offset)
+                    let refreshed = try? c.danmaku(id: id, vid: vid, durationSec: duration)
                     await MainActor.run {
+                        let active = (self.playbackDetail?.id == id)
+                            && (self.playbackDetail?.episodes.firstIndex(where: { $0.vid == vid }) == self.engine.meta.episodeIndex)
+                        if active {
+                            var items = refreshed?.items ?? self.danmaku
+                            let already = items.contains { ($0.isMine == true) && $0.text == trimmed && abs($0.offsetMs - offset) < 1500 }
+                            if !already { items.append(local) }
+                            self.danmaku = items
+                        }
                         self.showNotice("弹幕已发送")
+                        self.syncMenuConfig()
                         cont.resume(returning: ["ok": true])
                     }
                 } catch {
