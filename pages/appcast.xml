@@ -3,23 +3,21 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.16</title>
-            <pubDate>Thu, 31 Dec 2026 16:00:41 +0800</pubDate>
-            <sparkle:version>19</sparkle:version>
-            <sparkle:shortVersionString>0.3.16</sparkle:shortVersionString>
+            <title>0.3.17</title>
+            <pubDate>Thu, 31 Dec 2026 16:17:21 +0800</pubDate>
+            <sparkle:version>20</sparkle:version>
+            <sparkle:shortVersionString>0.3.17</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.16 (build 19)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.17 (build 20)
 
-投屏遥控 + 评论/弹幕发送修复版。
+修复手机遥控发弹幕电脑不显示。
 
-- 投屏模式接入手机遥控：播放/暂停、Seek、快进快退、倍速、音量、停止投屏全部作用于投屏会话
-- 投屏页面标题、停止投屏按钮、DLNA 标识、隐藏无意义清晰度菜单
-- 新增桌面端发弹幕输入框与发送按钮
-- 评论/弹幕使用当前播放上下文，补全校验，其他片源禁用输入
-- 评论/弹幕发送后刷新当前列表，手机遥控发弹幕也会同步到当前弹幕
-- 107 条测试通过
+- 修复手机遥控发弹幕 offsetMs 误把毫秒位置再乘 1000 的问题（弹幕时间戳落在数小时后，被电脑弹幕层过滤）
+- 手机端改为发送当前毫秒进度；电脑端本地追加时若偏差超过 3 秒自动按当前播放进度落点
+- 兼容 playbackDetail / detail，独立播放窗口也能立即显示自己刚发的弹幕
+- 评论/弹幕发送链路保持：官方源 + 登录校验、空内容/长度校验、发送后刷新当前列表
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.16/ReelMac-0.3.16.dmg" length="14530600" type="application/octet-stream" sparkle:edSignature="Nkg2BNTgt40mLwnvKs/lnG0WdUS2pGmrKi5TT03p8Q2z55qsjZzWzwbiwD4S8qf1GGtEXPLuDdq1OF72oxujBQ=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.17/ReelMac-0.3.17.dmg" length="14531068" type="application/octet-stream" sparkle:edSignature="klEa+X/4mICVHkoCO6UPSqGV8vvHRnbImipJE8rVVBXFyz6+cJB+NAaSDVh1S2pXWL6noI7mN+3dL2iswVv2Dw=="/>
         </item>
     </channel>
 </rss>
