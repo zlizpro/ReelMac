@@ -192,7 +192,19 @@ public enum AppPaths {
     public static let folderName = "ReelMac"
     private static let legacyFolderName = "GuoDuoMac"
 
+    /// 测试/调试用：非 nil 时 supportDirectory() 直接返回该目录（不做旧目录迁移，不碰真实用户数据）。
+    static var overrideDirectory: URL?
+
     public static func supportDirectory() -> URL {
+        if let override = overrideDirectory {
+            try? FileManager.default.createDirectory(at: override, withIntermediateDirectories: true)
+            return override
+        }
+        if let env = ProcessInfo.processInfo.environment["REELMAC_SUPPORT_DIR"], !env.isEmpty {
+            let dir = URL(fileURLWithPath: env, isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        }
         let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         let newDir = support.appendingPathComponent(folderName, isDirectory: true)
         let oldDir = support.appendingPathComponent(legacyFolderName, isDirectory: true)

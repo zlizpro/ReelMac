@@ -2,9 +2,14 @@ import Foundation
 
 /// 手机遥控页用到的内容接口（与 Android LocalService 的响应字段保持一致）。
 public enum RemoteContentAPI {
+    /// 其他片源（西饭 / 河马）的搜索入口；线上走 OtherSources.shared，测试可换成桩。
+    nonisolated(unsafe) public static var otherSearch: (String, Int) async -> [Series] = { keyword, page in
+        await OtherSources.shared.searchOtherSources(keyword: keyword, page: page)
+    }
+
     @MainActor
     public static func handle(path: String, method: String, query: [String: String],
-                              body: [String: Any], catalog: CatalogService,
+                              body: [String: Any], catalog: CatalogProviding,
                               bridge: RemoteControlDelegate) async -> (Int, [String: Any]) {
         do {
             switch path {
@@ -34,7 +39,7 @@ public enum RemoteContentAPI {
                               "board": board])
 
             case "/api/hot":
-                let rank = try catalog.rank(board: "ranklist_hot_search_sc")
+                let rank = try catalog.rank(board: "ranklist_hot_search_sc", offset: 0, session: "")
                 return (200, ["items": seriesJSON(Array(rank.items.prefix(20)), bridge: bridge)])
 
             case "/api/suggest":
@@ -49,7 +54,7 @@ public enum RemoteContentAPI {
                 guard !q.isEmpty && q.count <= 100 else { throw remoteError("请输入剧名，最多100字") }
                 let page = Int(query["page"] ?? "") ?? 1
                 let res = try catalog.searchWithFallback(q: q, page: page)
-                let others = await OtherSources.shared.searchOtherSources(keyword: q, page: page)
+                let others = await Self.otherSearch(q, page)
                 var seen = Set(res.items.map { $0.id })
                 var merged = res.items
                 for s in others where !seen.contains(s.id) {
@@ -65,7 +70,7 @@ public enum RemoteContentAPI {
                     let d = try await OtherSources.shared.detail(seriesId: id)
                     return (200, detailJSON(d, reserved: false, bridge: bridge))
                 }
-                let d = try catalog.detail(id: id)
+                let d = try catalog.detail(id: id, lite: true)
                 return (200, detailJSON(d, reserved: bridge.remoteIsReserved(id: id), bridge: bridge))
 
             case "/api/seasons":
@@ -90,7 +95,7 @@ public enum RemoteContentAPI {
                 if path == "/api/reviews" {
                     vid = ""
                 } else if let ep = Int(query["episode"] ?? ""), ep > 0 {
-                    let d = try catalog.detail(id: id)
+                    let d = try catalog.detail(id: id, lite: true)
                     guard let match = d.episodes.first(where: { $0.index == ep }) else {
                         throw remoteError("集数不存在")
                     }
@@ -109,7 +114,7 @@ public enum RemoteContentAPI {
                 guard !commentId.isEmpty else { throw remoteError("评论编号无效") }
                 let vid: String
                 if let ep = Int(query["episode"] ?? ""), ep > 0 {
-                    let d = try catalog.detail(id: id)
+                    let d = try catalog.detail(id: id, lite: true)
                     guard let match = d.episodes.first(where: { $0.index == ep }) else { throw remoteError("集数不存在") }
                     vid = match.vid
                 } else { vid = query["vid"] ?? "" }
