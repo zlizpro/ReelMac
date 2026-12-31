@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>幕客 · 投屏接收</title>
+<style>
+  :root { --green:#00A033; --green-soft:#e7f6ec; --ink:#17201b; --muted:#7b8580; --line:#e6ebe8; --surface:#ffffff; --bg:#f4f7f5; --radius:16px; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+  .app { display:flex; min-height:100vh; }
+  .sidebar { width:214px; background:#eef3f0; border-right:1px solid var(--line); padding:18px 12px; display:flex; flex-direction:column; gap:8px; flex-shrink:0; }
+  .brand { display:flex; align-items:center; gap:10px; padding:8px 10px 18px; }
+  .brand-mark { width:30px; height:30px; border-radius:9px; background:var(--green); color:#fff; display:grid; place-items:center; font-weight:800; font-size:15px; }
+  .brand strong { display:block; font-size:15px; line-height:1.2; } .brand small { color:var(--muted); font-size:10px; letter-spacing:.08em; }
+  .nav { padding:9px 12px; border-radius:10px; color:#4a554f; font-size:14px; display:flex; align-items:center; gap:10px; }
+  .nav .ico { width:18px; text-align:center; opacity:.75; font-size:15px; }
+  .nav.active { background:var(--green); color:#fff; font-weight:600; box-shadow:0 1px 3px rgba(0,160,51,.25); }
+  .nav.active .ico { opacity:1; }
+  .nav.section { margin-top:14px; color:var(--muted); font-size:11px; padding:6px 12px 2px; }
+  .main { flex:1; min-width:0; padding:26px 34px 34px; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; margin-bottom:24px; }
+  .topbar h1 { font-size:24px; margin:0; letter-spacing:.01em; }
+  .topbar p { color:var(--muted); margin:7px 0 0; font-size:13px; }
+  .switch-wrap { display:flex; align-items:center; gap:10px; font-size:13px; color:#4a554f; }
+  .switch { width:42px; height:24px; border-radius:99px; background:var(--green); position:relative; cursor:pointer; transition:.2s; border:none; }
+  .switch.off { background:#cbd5d0; }
+  .switch::after { content:""; position:absolute; width:18px; height:18px; border-radius:50%; background:#fff; top:3px; left:21px; transition:.2s; box-shadow:0 1px 2px rgba(0,0,0,.15); }
+  .switch.off::after { left:3px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); box-shadow:0 2px 10px rgba(20,40,28,.03); }
+  .hero { display:grid; grid-template-columns:1fr 1.05fr; min-height:330px; overflow:hidden; }
+  .hero-left { padding:30px 30px 26px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; border-right:1px solid var(--line); }
+  .radar { width:150px; height:150px; border-radius:50%; background:var(--green-soft); display:grid; place-items:center; position:relative; margin-bottom:18px; }
+  .radar::before, .radar::after { content:""; position:absolute; inset:-14px; border-radius:50%; border:1px solid rgba(0,160,51,.22); animation:ripple 2.8s ease-out infinite; }
+  .radar::after { animation-delay:1.4s; }
+  .radar .core { width:78px; height:78px; border-radius:50%; background:var(--green); color:#fff; display:grid; place-items:center; font-size:30px; box-shadow:0 5px 16px rgba(0,160,51,.3); }
+  @keyframes ripple { 0% { transform:scale(.8); opacity:.9; } 100% { transform:scale(1.45); opacity:0; } }
+  .status { font-size:17px; font-weight:650; margin:0 0 6px; }
+  .status-sub { font-size:12.5px; color:var(--muted); line-height:1.7; margin:0; max-width:280px; }
+  .device-pill { margin-top:14px; display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:99px; background:#f4f8f5; color:#456052; font-size:12px; border:1px solid #e1ece4; }
+  .device-pill i { width:6px; height:6px; border-radius:50%; background:var(--green); display:inline-block; }
+  .hero-right { padding:28px; display:flex; flex-direction:column; justify-content:center; gap:16px; }
+  .now { display:none; flex-direction:column; gap:16px; }
+  .now.on { display:flex; }
+  .waiting-off { display:flex; flex-direction:column; gap:16px; }
+  .waiting-off.off { display:none; }
+  .eyebrow { font-size:11px; letter-spacing:.08em; color:var(--green); font-weight:700; text-transform:uppercase; }
+  .now-title { font-size:19px; font-weight:700; margin:0; line-height:1.35; }
+  .now-meta { font-size:12.5px; color:var(--muted); margin:-8px 0 0; }
+  .progress { height:5px; background:#edf1ee; border-radius:99px; overflow:hidden; }
+  .progress > i { display:block; height:100%; width:38%; background:var(--green); border-radius:99px; }
+  .times { display:flex; justify-content:space-between; color:var(--muted); font-size:11px; margin-top:-9px; font-variant-numeric:tabular-nums; }
+  .controls { display:flex; align-items:center; gap:10px; }
+  .btn { height:38px; padding:0 16px; border-radius:10px; border:1px solid var(--line); background:#fff; color:#37453c; font-size:13px; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; gap:7px; }
+  .btn.primary { background:var(--green); border-color:var(--green); color:#fff; }
+  .btn.ghost { color:var(--muted); border-color:transparent; background:transparent; }
+  .info-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:13px 0; border-bottom:1px solid #f0f3f1; font-size:13px; }
+  .info-row:last-child { border-bottom:0; }
+  .info-row span { color:var(--muted); font-size:12px; }
+  .info-row strong { font-weight:550; }
+  .section-title { font-size:13px; font-weight:700; color:#536158; margin:26px 0 10px; }
+  .cards { display:grid; grid-template-columns:1.15fr .85fr; gap:16px; }
+  .mini { padding:20px 22px; }
+  .mini h3 { margin:0 0 8px; font-size:14px; }
+  .mini p { margin:0; font-size:12.5px; line-height:1.7; color:var(--muted); }
+  .steps { margin:12px 0 0; padding:0; list-style:none; display:flex; flex-direction:column; gap:9px; }
+  .steps li { display:flex; gap:9px; font-size:12.5px; color:#44534a; align-items:flex-start; }
+  .steps b { width:18px; height:18px; border-radius:50%; background:var(--green-soft); color:var(--green); display:grid; place-items:center; font-size:11px; flex-shrink:0; margin-top:1px; }
+  .note { color:var(--muted); font-size:12px; margin:12px 0 0; line-height:1.7; }
+  .error { display:none; padding:12px 14px; border-radius:10px; background:#fff3f0; color:#9a3a28; font-size:12.5px; border:1px solid #f5d9d2; }
+  .error.on { display:block; }
+  @media (max-width: 760px) { .sidebar { display:none; } .main { padding:20px; } .hero, .cards { grid-template-columns:1fr; } .hero-left { border-right:0; border-bottom:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">幕</div><div><strong>幕客</strong><small>REELMAC</small></div></div>
+    <div class="nav"><span class="ico">⌂</span>首页</div>
+    <div class="nav"><span class="ico">▦</span>榜单</div>
+    <div class="nav"><span class="ico">◫</span>分类</div>
+    <div class="nav"><span class="ico">⌕</span>搜索</div>
+    <div class="nav"><span class="ico">♡</span>收藏</div>
+    <div class="nav"><span class="ico">◷</span>历史</div>
+    <div class="nav section">其他</div>
+    <div class="nav active"><span class="ico">◉</span>投屏接收</div>
+    <div class="nav"><span class="ico">↓</span>下载</div>
+    <div class="nav"><span class="ico">⚙</span>设置</div>
+  </aside>
+
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1>投屏接收</h1>
+        <p>让映匣或其他支持 DLNA 投屏的 App 把内容投到这台 Mac</p>
+      </div>
+      <div class="switch-wrap">
+        <span id="switchLabel">允许投屏</span>
+        <button class="switch" id="toggle" aria-label="允许投屏" onclick="toggleReceiver()"></button>
+      </div>
+    </div>
+
+    <section class="card hero">
+      <div class="hero-left">
+        <div class="radar"><div class="core" id="radarIcon">◉</div></div>
+        <p class="status" id="heroStatus">等待投屏…</p>
+        <p class="status-sub" id="heroSub">在映匣的播放页点「投屏」，选择这台设备即可开始播放</p>
+        <div class="device-pill"><i></i><span>幕客(Mac)</span></div>
+      </div>
+      <div class="hero-right">
+        <div class="waiting-off" id="idlePanel">
+          <span class="eyebrow">DLNA 接收端已开启</span>
+          <h2 class="now-title" style="margin:0">把剧集投到幕客</h2>
+          <ol class="steps">
+            <li><b>1</b><span>在映匣播放页点右上角的「投屏」</span></li>
+            <li><b>2</b><span>在设备列表里选择「幕客(Mac)」</span></li>
+            <li><b>3</b><span>投屏成功后会自动在幕客里播放，可用映匣控制暂停、拖动进度</span></li>
+          </ol>
+          <p class="note">只接收 DLNA 投屏；映匣的 AirPlay / Play On 不在本功能范围内。</p>
+          <div style="display:flex;gap:10px;margin-top:4px">
+            <button class="btn ghost" onclick="simulateCast()" title="仅设计稿演示">演示：开始投屏</button>
+          </div>
+        </div>
+
+        <div class="now" id="castingPanel">
+          <span class="eyebrow">正在投屏 · 来自 映匣</span>
+          <h2 class="now-title">一身腱子肉，乱世做谋臣</h2>
+          <p class="now-meta">第 67 集 · DLNA 投屏 · 1080p</p>
+          <div class="progress"><i></i></div>
+          <div class="times"><span>04:12</span><span>15:28</span></div>
+          <div class="controls">
+            <button class="btn primary" onclick="togglePlay(this)">❚❚ 暂停</button>
+            <button class="btn" onclick="stopCast()">■ 停止接收</button>
+            <button class="btn ghost" onclick="showError()">演示失败状态</button>
+          </div>
+          <div class="error" id="errorBox">投屏播放失败：不支持的视频格式或发送端已关闭。请重新在映匣投屏，或关闭后重试。</div>
+        </div>
+
+        <div class="waiting-off" id="offPanel" style="display:none">
+          <span class="eyebrow" style="color:#7b8580">接收已关闭</span>
+          <h2 class="now-title" style="margin:0">投屏接收已暂停</h2>
+          <p class="note" style="margin:0">打开右上角开关后，映匣才能在设备列表里发现幕客。</p>
+          <div><button class="btn primary" onclick="toggleReceiver()">重新开启</button></div>
+        </div>
+      </div>
+    </section>
+
+    <h2 class="section-title">接收信息</h2>
+    <div class="cards">
+      <div class="card mini">
+        <h3>当前设备</h3>
+        <div class="info-row"><span>设备名称</span><strong>幕客(Mac)</strong></div>
+        <div class="info-row"><span>协议</span><strong>DLNA / UPnP MediaRenderer</strong></div>
+        <div class="info-row"><span>状态</span><strong style="color:var(--green)">● 可被发现</strong></div>
+        <div class="info-row"><span>本机地址</span><strong>192.168.1.23:19876</strong></div>
+      </div>
+      <div class="card mini">
+        <h3>兼容说明</h3>
+        <p>支持映匣、B 站等使用标准 DLNA / UPnP 的投屏发送端。投屏期间幕客会暂停当前短剧播放，停止投屏后回到原页面。</p>
+        <p class="note">如果与幕投(Macast Next)同时开启，两者都会出现在投屏列表中，任选其一即可。</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  let enabled = true, casting = false;
+  const $ = id => document.getElementById(id);
+  function render() {
+    $('toggle').classList.toggle('off', !enabled);
+    $('switchLabel').textContent = enabled ? '允许投屏' : '已关闭';
+    $('idlePanel').classList.toggle('off', casting || !enabled);
+    $('offPanel').style.display = (!casting && !enabled) ? 'flex' : 'none';
+    $('castingPanel').classList.toggle('on', casting);
+    $('heroStatus').textContent = !enabled ? '投屏接收已暂停' : (casting ? '正在播放投屏内容' : '等待投屏…');
+    $('heroSub').textContent = !enabled ? '打开右上角开关后，映匣才能发现幕客' : (casting ? '可在映匣里暂停、继续或拖动进度' : '在映匣的播放页点「投屏」，选择这台设备即可开始播放');
+    $('radarIcon').textContent = casting ? '▶' : '◉';
+    $('errorBox').classList.remove('on');
+  }
+  function toggleReceiver(){ enabled = !enabled; if(!enabled) casting = false; render(); }
+  function simulateCast(){ if(!enabled) return; casting = true; render(); }
+  function stopCast(){ casting = false; render(); }
+  function togglePlay(btn){ btn.textContent = btn.textContent.includes('暂停') ? '❚▶ 继续' : '❚❚ 暂停'; }
+  function showError(){ $('errorBox').classList.toggle('on'); }
+  render();
+</script>
+</body>
+</html>

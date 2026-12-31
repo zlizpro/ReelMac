@@ -60,7 +60,63 @@ extension SettingsView {
                         .padding(.top, 4)
                 }
             }
+            card("投屏接收") {
+                row("允许投屏", subtitle: "DLNA / 映匣等 · 局域网 · 首次投屏需要配对确认") {
+                    toggle(switchBinding({ state.prefs.castReceiverEnabled }, { v in
+                        state.updatePrefs { $0.castReceiverEnabled = v }
+                    }))
+                }
+                divider()
+                row("设备名称", subtitle: "显示在映匣等投屏设备列表里") {
+                    TextField(state.castDefaultDeviceName(), text: Binding(
+                        get: { state.prefs.castReceiverName },
+                        set: { v in state.updatePrefs { $0.castReceiverName = v } }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13))
+                    .frame(width: 190)
+                }
+                divider()
+                row("接收状态", subtitle: castReceiverStatusSubtitle) {
+                    Text(castReceiverStatusText)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(state.castSession != nil ? Color.rmAccent : Color.rmSecondary)
+                }
+                if let err = state.castReceiverError, !err.isEmpty {
+                    Text(err)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.red)
+                        .padding(.top, 2)
+                }
+                if state.prefs.castPairedDevices.isEmpty {
+                    Text("暂无已配对设备：首次收到投屏请求时会在幕客弹窗确认，允许后自动记住该设备。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Color.rmSecondary)
+                        .padding(.top, 2)
+                } else {
+                    divider()
+                    ForEach(state.prefs.castPairedDevices) { dev in
+                        row(dev.name, subtitle: "已配对 · \(dev.ip)") {
+                            ghostButton("移除") { state.removePairedCastDevice(dev.ip) }
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    private var castReceiverStatusText: String {
+        if !state.prefs.castReceiverEnabled { return "已关闭" }
+        if let session = state.castSession { return "正在投屏：\(session.title)" }
+        if state.castReceiverRunning { return "等待投屏…" }
+        return "启动中…"
+    }
+
+    private var castReceiverStatusSubtitle: String {
+        if state.castReceiverPort > 0 {
+            return "DLNA · 端口 \(state.castReceiverPort) · 仅局域网"
+        }
+        return "DLNA · 仅局域网"
     }
 
     func saveRemotePassword() {

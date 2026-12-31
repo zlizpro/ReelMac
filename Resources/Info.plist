@@ -43,7 +43,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>幕客需要访问局域网，以便手机遥控和局域网设备发现。</string>
+	<string>幕客需要访问本地网络来接收映匣等设备的 DLNA 投屏，并与已配对的手机遥控器通信。</string>
 	<key>SUAllowsAutomaticUpdates</key>
 	<true/>
 	<key>SUAutomaticallyUpdate</key>

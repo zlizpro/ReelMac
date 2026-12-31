@@ -141,6 +141,14 @@ public struct RootView: View {
         .sheet(isPresented: $showAccountSwitcher) {
             AccountSwitcherView(state: state)
         }
+        .sheet(item: $state.castPairRequest) { req in
+            CastPairPromptView(state: state, request: req)
+        }
+        .overlay {
+            if state.castSession != nil {
+                CastPlayerOverlay(state: state)
+            }
+        }
     }
 
     // MARK: - 侧边栏

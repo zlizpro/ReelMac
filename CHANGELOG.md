@@ -1,5 +1,13 @@
 # 更新日志
 
+## 未发布
+
+- 新增「遥控与投屏」设置页：原「手机遥控」页面改名为「遥控与投屏」，新增 DLNA 投屏接收卡片
+- 内置 DLNA / UPnP MediaRenderer 接收端：SSDP 发现（MediaRenderer / ssdp:all）、设备描述、AVTransport / RenderingControl / ConnectionManager SOAP；支持映匣的 SetAVTransportURI / Play / Pause / Stop / Seek / GetTransportInfo / GetPositionInfo / GetVolume / SetVolume
+- 首次投屏的本机配对确认：未知 IP 请求时弹窗「拒绝 / 允许并记住此设备」（25 秒超时；接收端 6 秒内等确认），已配对设备保存于设置页列表，可随时移除；关闭允许投屏后全部拒绝
+- 投屏播放复用 AVPlayer 引擎并显示独立投屏覆盖层；投屏期间暂停短剧播放，停止后回到原页面；同步播放状态/进度/音量给发送端
+- Info.plist 增加 NSLocalNetworkUsageDescription；107 条测试通过，含投屏协议与配对拒绝测试
+
 ## 0.3.14 (build 17) — 2026-12-31
 
 代码重构收尾 + 并发与测试稳定性加固版。

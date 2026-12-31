@@ -133,6 +133,9 @@ public struct AppPreferences: Codable, Sendable {
     public var videoRotation: Int = 0              // 0/1/2/3 = 0°/90°/180°/270°
     public var sourcePolicyURL: String = "https://zlizpro.github.io/ReelMac/source-policy.json" // 远程签名片源策略地址（空则只用内置/本地策略）
     public var mergeEpisodes: Bool = false          // 多集合一：本季连续时间轴连播
+    public var castReceiverEnabled: Bool = true     // DLNA 投屏接收开关
+    public var castReceiverName: String = ""        // 空则使用 幕客(主机名)
+    public var castPairedDevices: [CastPairedDevice] = []
 
     enum CodingKeys: String, CodingKey {
         case quality, autoplayNext, singleLoop, themeMode, homePreview, ambientLevel
@@ -144,6 +147,7 @@ public struct AppPreferences: Codable, Sendable {
         case skipBySeries, videoFitMode, videoRotation
         case sourcePolicyURL
         case mergeEpisodes
+        case castReceiverEnabled, castReceiverName, castPairedDevices
     }
 
     public init() {}
@@ -182,6 +186,9 @@ public struct AppPreferences: Codable, Sendable {
         sourcePolicyURL = (try? c.decodeIfPresent(String.self, forKey: .sourcePolicyURL))
             ?? "https://zlizpro.github.io/ReelMac/source-policy.json"
         mergeEpisodes = (try? c.decodeIfPresent(Bool.self, forKey: .mergeEpisodes)) ?? false
+        castReceiverEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .castReceiverEnabled)) ?? true
+        castReceiverName = (try? c.decodeIfPresent(String.self, forKey: .castReceiverName)) ?? ""
+        castPairedDevices = (try? c.decodeIfPresent([CastPairedDevice].self, forKey: .castPairedDevices)) ?? []
     }
 }
 

@@ -18,6 +18,8 @@ extension AppState {
         remote.start()
         remoteURL = remote.lanBaseURL
         remoteConnected = remote.isRunning
+        setupCastReceiverIfNeeded()
+        if prefs.castReceiverEnabled { startCastReceiver() }
         syncMenuConfig()
         startCareTimer()
         if coreUpdateCancellable == nil {
@@ -70,6 +72,7 @@ extension AppState {
         pendingSyncTimer?.invalidate()
         pendingSyncTimer = nil
         preview.cancel()
+        stopCastReceiver()
         remote.stop()
         catalog.shutdown()
     }

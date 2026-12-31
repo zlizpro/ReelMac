@@ -143,6 +143,11 @@ public final class AppState: ObservableObject {
     @Published public var sourcePolicyStatus: SourcePolicyStatus = SourcePolicyStore.shared.status()
     @Published public var sourcePolicyBusy = false
     @Published public var sourcePolicyMessage: String?
+    @Published public var castReceiverRunning = false
+    @Published public var castReceiverPort: UInt16 = 0
+    @Published public var castReceiverError: String?
+    @Published public var castSession: CastSessionInfo?
+    @Published public var castPairRequest: CastPairRequest?
     @Published public var mergedPlan: MergedPlaylistPlan?
      var mergedKnownDurations: [String: Double] = [:]
     public var coreUpdateStatus: CoreUpdateStatus? { coreUpdate.status }
@@ -159,6 +164,11 @@ public final class AppState: ObservableObject {
     public let store = LocalStore.shared
     public let care = WatchCare.shared
     public let preview = ShelfPreviewPlayer()
+    public let castReceiver = DLNACastReceiver()
+    public let castEngine = PlaybackEngine()
+    var castReceiverConfigured = false
+    var castPairContinuation: CheckedContinuation<Bool, Never>?
+    var castPairTimeoutTask: Task<Void, Never>?
 
     public lazy var coreUpdate: CoreUpdateCoordinator = {
         CoreUpdateCoordinator(

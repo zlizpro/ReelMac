@@ -44,6 +44,7 @@ extension AppState {
         }
         if old.homePreview && !prefs.homePreview { preview.cancel() }
         syncRestingState()
+        syncCastReceiverWithPrefs(old: old)
         syncMenuConfig()
     }
 

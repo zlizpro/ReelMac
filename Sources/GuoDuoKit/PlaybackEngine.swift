@@ -227,6 +227,24 @@ public final class PlaybackEngine: ObservableObject {
         load(gear: gear, startAt: pos, autoPlay: wasPlaying)
     }
 
+    /// 停止并释放当前条目（投屏接收停止时清理独立播放引擎）。
+    public func stop() {
+        retryTask?.cancel()
+        clearObservers()
+        loadToken += 1
+        player.pause()
+        player.removeAllItems()
+        currentItem = nil
+        queuedNext = nil
+        currentGear = nil
+        availableGears = []
+        state = .idle
+        currentTime = 0
+        duration = 0
+        buffered = 0
+        errorMessage = nil
+    }
+
     public func play() {
         guard currentItem != nil else { return }
         errorMessage = nil
