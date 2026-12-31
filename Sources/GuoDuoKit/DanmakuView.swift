@@ -101,7 +101,7 @@ public struct DanmakuOverlay: View {
                 let offset = Double(item.offsetMs) / 1000.0
                 let elapsed = t - offset
                 guard elapsed >= 0 else { continue }
-                let text = item.text
+                let text = CommentEmoji.render(item.text)
                 let lane = hash_id(item.id, lineCap)
                 let y = bandTop + CGFloat(lane) * (fontSize + 10) + fontSize / 2
                 guard y <= bandTop + bandHeight else { continue }

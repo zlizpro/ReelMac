@@ -244,6 +244,47 @@ extension AppState {
     }
 
     @MainActor
+    public func importSourcePolicyFile() {
+        let panel = NSOpenPanel()
+        panel.title = "选择签名片源策略文件"
+        panel.allowedFileTypes = ["json"]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        sourcePolicyBusy = true
+        Task { @MainActor in
+            defer { sourcePolicyBusy = false }
+            do {
+                let p = try SourcePolicyStore.shared.installFromFile(url)
+                await OtherSources.shared.clearCaches()
+                sourcePolicyStatus = SourcePolicyStore.shared.status()
+                sourcePolicyMessage = "已导入 v\(p.version)（\(sourcePolicyStatus.source)）"
+                showNotice("片源策略已导入到 v\(p.version)")
+            } catch {
+                sourcePolicyStatus = SourcePolicyStore.shared.status()
+                sourcePolicyMessage = "导入失败：\(error.localizedDescription)"
+                showNotice("片源策略导入失败")
+            }
+        }
+    }
+
+    @MainActor
+    public func exportSourcePolicyFile() {
+        let panel = NSSavePanel()
+        let ver = SourcePolicyStore.shared.currentVersion
+        panel.title = "导出签名片源策略"
+        panel.nameFieldStringValue = "source-policy-v\(ver).json"
+        panel.allowedFileTypes = ["json"]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try SourcePolicyStore.shared.exportSignedData()
+            try data.write(to: url, options: .atomic)
+            showNotice("已导出签名片源策略 v\(ver)")
+        } catch {
+            showNotice("导出失败：\(error.localizedDescription)")
+        }
+    }
+
+    @MainActor
     public func rollbackSourcePolicy() {
         do {
             let p = try SourcePolicyStore.shared.rollback()

@@ -83,6 +83,15 @@ extension SettingsView {
                     divider()
                     row("河马入口地址", subtitle: state.sourcePolicyStatus.hemaBase) { EmptyView() }
                     divider()
+                    row("导入签名策略", subtitle: "仅接受 Ed25519 签名 JSON") {
+                        ghostButton("选择文件…") { state.importSourcePolicyFile() }
+                            .disabled(state.sourcePolicyBusy)
+                    }
+                    divider()
+                    row("导出当前策略", subtitle: "导出当前生效的签名策略包") {
+                        ghostButton("导出…") { state.exportSourcePolicyFile() }
+                    }
+                    divider()
                     row("回滚", subtitle: "回到上一版已签名策略") {
                         ghostButton("回滚") { state.rollbackSourcePolicy() }
                             .disabled(!state.sourcePolicyStatus.canRollback)

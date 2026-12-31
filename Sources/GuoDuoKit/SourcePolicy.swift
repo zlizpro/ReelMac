@@ -163,6 +163,7 @@ public enum SourcePolicyError: LocalizedError {
     case invalidURL(String)
     case versionTooLow(current: Int, incoming: Int)
     case noBackup
+    case noExportData
 
     public var errorDescription: String? {
         switch self {
@@ -174,6 +175,7 @@ public enum SourcePolicyError: LocalizedError {
         case .invalidURL(let u): return "策略包含有非法地址：\(u)"
         case .versionTooLow(let c, let i): return "策略包版本 \(i) 低于当前版本 \(c)"
         case .noBackup: return "没有可回滚的策略备份"
+        case .noExportData: return "没有可导出的签名策略包"
         }
     }
 }
@@ -312,6 +314,21 @@ public final class SourcePolicyStore {
             return snapshot()
         }
         return try install(signedData: data, source: "远程签名策略")
+    }
+
+    /// 导出当前生效的签名策略包（用于备份或分享给同一签名的客户端）。
+    public func exportSignedData() throws -> Data {
+        lock.lock(); defer { lock.unlock() }
+        expireIfNeededLocked()
+        if let data = try? Data(contentsOf: fileURL),
+           let payload = try? Self.verify(data), payload.version == currentPayload.version {
+            return data
+        }
+        if let url = Self.bundledEnvelopeURL(), let data = try? Data(contentsOf: url),
+           let payload = try? Self.verify(data), payload.version == currentPayload.version {
+            return data
+        }
+        throw SourcePolicyError.noExportData
     }
 
     public func rollback() throws -> SourcePolicyPayload {

@@ -56,6 +56,7 @@ public struct GlassMenu: View {
     @State private var sheet: Sheet?
     @State private var commentDraft = ""
     @State private var danmakuDraft = ""
+    @State private var showDanmakuEmoji = false
     @State private var lastPoke = Date()
 
     public var onSelectEpisode: ((Int) -> Void)?
@@ -379,6 +380,29 @@ public struct GlassMenu: View {
                 set: { s.enabled = $0; onDanmakuSettings?(s); poke() }
             ))
             HStack(spacing: 8) {
+                Button("😀") { showDanmakuEmoji.toggle() }
+                    .buttonStyle(.plain)
+                    .frame(width: 30, height: 30)
+                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
+                    .disabled(!config.isLoggedIn || config.isOtherSource)
+                    .help("插入弹幕表情")
+                    .popover(isPresented: $showDanmakuEmoji) {
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 32), spacing: 4)], spacing: 4) {
+                                ForEach(CommentEmoji.items) { item in
+                                    Button(item.emoji) {
+                                        danmakuDraft += "[\(item.id)]"
+                                        showDanmakuEmoji = false
+                                    }
+                                    .buttonStyle(.plain)
+                                    .frame(width: 32, height: 32)
+                                    .help(item.id)
+                                }
+                            }
+                            .padding(8)
+                        }
+                        .frame(width: 270, height: 220)
+                    }
                 TextField(config.isOtherSource ? "当前片源暂不支持弹幕" : (config.isLoggedIn ? "发一条弹幕…" : "登录后可发送弹幕…"), text: $danmakuDraft)
                     .textFieldStyle(.roundedBorder)
                     .disabled(!config.isLoggedIn || config.isOtherSource)
