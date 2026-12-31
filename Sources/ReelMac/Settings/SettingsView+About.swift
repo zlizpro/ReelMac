@@ -31,6 +31,11 @@ extension SettingsView {
                     }
                 }
                 divider()
+                row("云端同步", subtitle: state.pendingSyncCount > 0 ? "待同步 \(state.pendingSyncCount) 条离线变更（收藏/历史/进度）" : "离线变更会自动同步到账号") {
+                    ghostButton("立即同步") { state.syncPendingNow() }
+                        .disabled(state.pendingSyncCount == 0)
+                }
+                divider()
                 row("清理缓存", subtitle: "清除封面与页面缓存，不影响账号和下载") {
                     ghostButton("清理") {
                         PageCache.clearAll()

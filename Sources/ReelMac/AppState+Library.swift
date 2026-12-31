@@ -130,6 +130,25 @@ extension AppState {
         }
     }
 
+    public func syncPendingNow() {
+        guard isLoggedIn else {
+            showNotice("请先登录后再同步云端数据", seconds: 2.2)
+            return
+        }
+        guard !pendingSyncInFlight else {
+            showNotice("正在同步中…", seconds: 1.8)
+            return
+        }
+        let accountId = meInfo?.accountId ?? ""
+        guard PendingSyncStore.shared.count(for: accountId) > 0 else {
+            refreshPendingSyncCount()
+            showNotice("没有待同步的离线变更", seconds: 2)
+            return
+        }
+        showNotice("正在同步离线变更…", seconds: 1.8)
+        syncPendingQueueIfNeeded()
+    }
+
     public func syncPendingQueueIfNeeded() {
         guard isLoggedIn, !pendingSyncInFlight else { return }
         let accountId = meInfo?.accountId ?? ""

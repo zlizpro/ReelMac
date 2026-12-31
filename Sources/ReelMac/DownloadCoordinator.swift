@@ -277,6 +277,53 @@ public final class DownloadCoordinator: ObservableObject {
         }
     }
 
+    /// 重新关联已移动/重命名的下载文件：在下载目录查找同名或含 vid 的文件，并在原路径建立符号链接。
+    public func relinkSeries(seriesId: String, seriesTitle: String) {
+        let completed = tasks.filter { $0.seriesId == seriesId && $0.status == "completed" }
+        let root = settings.downloadDir
+        Task.detached { [weak self] in
+            let fm = FileManager.default
+            var candidates: [URL] = []
+            if let e = fm.enumerator(at: URL(fileURLWithPath: root),
+                                     includingPropertiesForKeys: [.isRegularFileKey],
+                                     options: [.skipsHiddenFiles]) {
+                for case let u as URL in e {
+                    if (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                        candidates.append(u)
+                    }
+                }
+            }
+            var linked = 0
+            var missing: [Int] = []
+            for t in completed {
+                guard let savePath = t.savePath, !savePath.isEmpty else { continue }
+                let original = URL(fileURLWithPath: savePath)
+                if fm.fileExists(atPath: original.path) { continue }
+                let base = original.lastPathComponent
+                let vid = t.vid ?? ""
+                let found = candidates.first { $0.lastPathComponent == base }
+                    ?? (vid.isEmpty ? nil : candidates.first { $0.lastPathComponent.contains(vid) })
+                guard let found else { missing.append(t.episodeIndex ?? 0); continue }
+                do {
+                    try fm.createDirectory(at: original.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try fm.createSymbolicLink(at: original, withDestinationURL: found)
+                    linked += 1
+                } catch {
+                    missing.append(t.episodeIndex ?? 0)
+                }
+            }
+            await MainActor.run {
+                guard let self else { return }
+                if linked > 0 {
+                    self.onNotice("已重新关联《\(seriesTitle)》\(linked) 个文件" + (missing.isEmpty ? "" : "，仍缺 \(missing.count) 集"), 3)
+                    self.auditSeries(seriesId: seriesId, seriesTitle: seriesTitle)
+                } else {
+                    self.onNotice("未找到可重新关联的文件" + (missing.isEmpty ? "" : "（缺 \(missing.count) 集）"), 2.8)
+                }
+            }
+        }
+    }
+
     /// 检查某部已下载剧的缺失集和本地文件缺失情况。
     public func auditSeries(seriesId: String, seriesTitle: String) {
         let completed = tasks.filter { $0.seriesId == seriesId && $0.status == "completed" }

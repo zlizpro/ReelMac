@@ -24,6 +24,9 @@ extension AppState {
     public func auditDownloadSeries(seriesId: String, seriesTitle: String) {
         downloads.auditSeries(seriesId: seriesId, seriesTitle: seriesTitle)
     }
+    public func relinkDownloadSeries(seriesId: String, seriesTitle: String) {
+        downloads.relinkSeries(seriesId: seriesId, seriesTitle: seriesTitle)
+    }
     public func openDownloadFolder(id: String) { downloads.openFolder(id: id) }
     public func updateDownloadSettings(_ next: DownloadSettings) { downloads.updateSettings(next) }
     public func mutateDownloadSettings(_ mutate: (inout DownloadSettings) -> Void) {

@@ -236,6 +236,9 @@ public struct DownloadsPageView: View {
                                     Button("检查《\(item.title)》缺失集/文件") {
                                         state.auditDownloadSeries(seriesId: item.id, seriesTitle: item.title)
                                     }
+                                    Button("重新关联《\(item.title)》移动的文件") {
+                                        state.relinkDownloadSeries(seriesId: item.id, seriesTitle: item.title)
+                                    }
                                 }
                             }
                             .menuStyle(.borderlessButton)
