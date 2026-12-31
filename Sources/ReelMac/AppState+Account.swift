@@ -40,6 +40,12 @@ extension AppState {
                 onlineRes = (try? c.reservations(online: true)) ?? []
                 upcomingRes = (try? c.reservations(online: false)) ?? []
             }
+            // 快照成 let 再进 MainActor.run，避免把 var 捕获进并发闭包
+            let favsFinal = favs
+            let histFinal = hist
+            let onlineFinal = onlineRes
+            let upcomingFinal = upcomingRes
+            let flushedFinal = flushedCount
             await MainActor.run {
                 self.meInfo = me
                 self.accounts = accountsRes
@@ -48,12 +54,12 @@ extension AppState {
                     PageCache.write(CachedMe(me: me, savedAt: Date().timeIntervalSince1970), key: "me")
                 }
                 if me?.loggedIn == true {
-                    self.store.replaceCloudFavorites(favs)
-                    self.store.replaceCloudHistory(hist)
-                    if flushedCount > 0 { self.showNotice("已同步 \(flushedCount) 条离线收藏/历史变更", seconds: 2.2) }
-                    self.onlineReservations = onlineRes
-                    self.upcomingReservations = upcomingRes
-                    PageCache.write(CachedReservations(online: onlineRes, upcoming: upcomingRes,
+                    self.store.replaceCloudFavorites(favsFinal)
+                    self.store.replaceCloudHistory(histFinal)
+                    if flushedFinal > 0 { self.showNotice("已同步 \(flushedFinal) 条离线收藏/历史变更", seconds: 2.2) }
+                    self.onlineReservations = onlineFinal
+                    self.upcomingReservations = upcomingFinal
+                    PageCache.write(CachedReservations(online: onlineFinal, upcoming: upcomingFinal,
                                                        savedAt: Date().timeIntervalSince1970),
                                     key: "reservations")
                 } else {
@@ -71,9 +77,10 @@ extension AppState {
     public func refreshAccounts() {
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let res = try? c.accountsList()
             await MainActor.run {
-                if let accounts = res?.accounts { self?.accounts = accounts }
+                if let accounts = res?.accounts { self.accounts = accounts }
             }
         }
     }
@@ -96,13 +103,14 @@ extension AppState {
         accountSwitchingId = id
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             // 先回放当前账号的待同步队列；未清空则中止切换，避免旧账号数据丢失/串入新账号。
             let flushed = Self.flushPendingQueue(catalog: c, accountId: fromAccount)
             if flushed.remaining > 0 {
                 await MainActor.run {
-                    self?.accountSwitchInProgress = false
-                    self?.accountSwitchingId = nil
-                    self?.refreshPendingSyncCount()
+                    self.accountSwitchInProgress = false
+                    self.accountSwitchingId = nil
+                    self.refreshPendingSyncCount()
                     completion?(L10n.format("当前有 %d 条未同步变更，请联网后重试", flushed.remaining))
                 }
                 return
@@ -110,28 +118,28 @@ extension AppState {
             do {
                 let res = try c.accountsSwitch(accountId: id)
                 await MainActor.run {
-                    self?.accountSwitchingId = nil
-                    self?.accountSwitchInProgress = false
+                    self.accountSwitchingId = nil
+                    self.accountSwitchInProgress = false
                     if let me = res.me {
-                        self?.meInfo = me
+                        self.meInfo = me
                         PageCache.write(CachedMe(me: me, savedAt: Date().timeIntervalSince1970), key: "me")
                     }
-                    if let accs = res.accounts { self?.accounts = accs }
-                    self?.store.clearLibrary()
-                    self?.favorites = []
-                    self?.historyItems = []
-                    self?.onlineReservations = []
-                    self?.upcomingReservations = []
-                    self?.loadAccount()
-                    self?.refreshPendingSyncCount()
-                    self?.showNotice(L10n.t("已切换账号"))
+                    if let accs = res.accounts { self.accounts = accs }
+                    self.store.clearLibrary()
+                    self.favorites = []
+                    self.historyItems = []
+                    self.onlineReservations = []
+                    self.upcomingReservations = []
+                    self.loadAccount()
+                    self.refreshPendingSyncCount()
+                    self.showNotice(L10n.t("已切换账号"))
                     completion?(nil)
                 }
             } catch {
                 await MainActor.run {
-                    self?.accountSwitchingId = nil
-                    self?.accountSwitchInProgress = false
-                    self?.refreshPendingSyncCount()
+                    self.accountSwitchingId = nil
+                    self.accountSwitchInProgress = false
+                    self.refreshPendingSyncCount()
                     completion?(error.localizedDescription)
                 }
             }
@@ -147,19 +155,20 @@ extension AppState {
         accountSwitchingId = id
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             do {
                 let res = try c.accountsRemove(accountId: id)
                 PendingSyncStore.shared.clear(for: id)
                 await MainActor.run {
-                    self?.accountSwitchingId = nil
-                    if let accs = res.accounts { self?.accounts = accs }
-                    self?.refreshPendingSyncCount()
-                    self?.showNotice(L10n.t("已移除账号"))
+                    self.accountSwitchingId = nil
+                    if let accs = res.accounts { self.accounts = accs }
+                    self.refreshPendingSyncCount()
+                    self.showNotice(L10n.t("已移除账号"))
                     completion?(nil)
                 }
             } catch {
                 await MainActor.run {
-                    self?.accountSwitchingId = nil
+                    self.accountSwitchingId = nil
                     completion?(error.localizedDescription)
                 }
             }
@@ -173,25 +182,26 @@ extension AppState {
         isPlayerDetached = false
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             _ = Self.flushPendingQueue(catalog: c, accountId: accountId)
             c.logout()
             PendingSyncStore.shared.clear(for: accountId)
             let remaining = (try? c.accountsList())?.accounts ?? []
             await MainActor.run {
-                self?.accountSwitchInProgress = false
-                self?.meInfo = nil
-                self?.accounts = remaining
-                self?.loginAddAccount = false
-                self?.store.clearLibrary()
-                self?.favorites = []
-                self?.historyItems = []
-                self?.onlineReservations = []
-                self?.upcomingReservations = []
-                self?.warmDetails.removeAll()
-                self?.warmOrder.removeAll()
+                self.accountSwitchInProgress = false
+                self.meInfo = nil
+                self.accounts = remaining
+                self.loginAddAccount = false
+                self.store.clearLibrary()
+                self.favorites = []
+                self.historyItems = []
+                self.onlineReservations = []
+                self.upcomingReservations = []
+                self.warmDetails.removeAll()
+                self.warmOrder.removeAll()
                 PageCache.remove(key: "me")
-                self?.refreshPendingSyncCount()
-                self?.showNotice(L10n.t("已退出当前账号"))
+                self.refreshPendingSyncCount()
+                self.showNotice(L10n.t("已退出当前账号"))
                 completion?()
             }
         }

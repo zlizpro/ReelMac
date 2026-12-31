@@ -336,10 +336,11 @@ public final class AppState: ObservableObject {
                 let store = self.store
                 let refreshHistory = self.path.last?.isPlayer != true
                 Task.detached { [weak self] in
+                    guard let self else { return }
                     store.recordProgress(entry)
                     if refreshHistory {
                         let items = store.history()
-                        await MainActor.run { self?.historyItems = items }
+                        await MainActor.run { self.historyItems = items }
                     }
                 }
             }
@@ -364,6 +365,7 @@ public final class AppState: ObservableObject {
                                                cover: cover, episodeCount: episodeCount)
                 if !self.accountSwitchInProgress {
                     Task.detached { [weak self] in
+                        guard let self else { return }
                         do {
                             let synced = try c.reportProgress(seriesId: seriesId, vid: vid, index: index,
                                                               positionMs: position, title: title,
@@ -377,7 +379,7 @@ public final class AppState: ObservableObject {
                         } catch {
                             PendingSyncStore.shared.enqueue(progressOp)
                         }
-                        await MainActor.run { self?.refreshPendingSyncCount() }
+                        await MainActor.run { self.refreshPendingSyncCount() }
                     }
                 }
             }

@@ -47,16 +47,17 @@ extension AppState {
         }
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             do {
                 try c.favoriteSet(seriesId: id, add: add)
                 PendingSyncStore.shared.remove(kind: "favorite", seriesId: id, accountId: accountId)
             } catch {
                 PendingSyncStore.shared.enqueue(op)
                 await MainActor.run {
-                    self?.showNotice("云端同步失败，已加入待同步队列", seconds: 2.2)
+                    self.showNotice("云端同步失败，已加入待同步队列", seconds: 2.2)
                 }
             }
-            await MainActor.run { self?.refreshPendingSyncCount() }
+            await MainActor.run { self.refreshPendingSyncCount() }
         }
     }
 
@@ -68,16 +69,17 @@ extension AppState {
         if isLoggedIn {
             let c = catalog
             Task.detached { [weak self] in
+                guard let self else { return }
                 do {
                     try c.historyDelete(seriesId: id)
                     PendingSyncStore.shared.remove(kind: "historyDelete", seriesId: id, accountId: accountId)
                 } catch {
                     PendingSyncStore.shared.enqueue(op)
                     await MainActor.run {
-                        self?.showNotice("离线删除已加入待同步队列", seconds: 2.2)
+                        self.showNotice("离线删除已加入待同步队列", seconds: 2.2)
                     }
                 }
-                await MainActor.run { self?.refreshPendingSyncCount() }
+                await MainActor.run { self.refreshPendingSyncCount() }
             }
         } else {
             PendingSyncStore.shared.enqueue(op)
@@ -138,14 +140,15 @@ extension AppState {
         pendingSyncInFlight = true
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let result = Self.flushPendingQueue(catalog: c, accountId: accountId)
             await MainActor.run {
-                self?.pendingSyncInFlight = false
-                self?.refreshPendingSyncCount()
+                self.pendingSyncInFlight = false
+                self.refreshPendingSyncCount()
                 if result.sent > 0 {
-                    self?.showNotice("已同步 \(result.sent) 条离线收藏/历史变更", seconds: 2.2)
-                    self?.favorites = LocalStore.shared.favorites()
-                    self?.historyItems = LocalStore.shared.history()
+                    self.showNotice("已同步 \(result.sent) 条离线收藏/历史变更", seconds: 2.2)
+                    self.favorites = LocalStore.shared.favorites()
+                    self.historyItems = LocalStore.shared.history()
                 }
             }
         }

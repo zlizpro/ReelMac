@@ -243,7 +243,7 @@ extension AppState: RemoteControlDelegate {
             ]
         }
         if let st = coreRestartPrompt {
-            let ver = st.readyVersion ?? st.stagedVersion ?? ""
+            let ver = st.readyVersion
             return [
                 "id": "core-update-\(ver)",
                 "kind": "update",

@@ -68,9 +68,10 @@ extension AppState {
     func loadFirstComments(seriesId: String, firstVid: String, token: Int) {
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let items = (try? c.comments(id: seriesId, vid: firstVid))?.items ?? []
             await MainActor.run {
-                guard let self, self.openSeriesToken == token, self.detail?.id == seriesId else { return }
+                guard self.openSeriesToken == token, self.detail?.id == seriesId else { return }
                 self.comments = items
                 self.syncMenuConfig()
             }
@@ -99,7 +100,6 @@ extension AppState {
         let epNo = ep.index
         let epDuration = ep.duration ?? 0
         let media = self.media
-        let catalog = self.catalog
         let quality = prefs.quality
         // 只有上次观看的正是这一集时才恢复进度，避免点第 10 集却跳到上次第 3 集的时间点。
         let resume: Int64 = {
@@ -256,10 +256,11 @@ extension AppState {
         if OtherSources.isOther(seriesID) { return }
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let dm = try? c.danmaku(id: seriesID, vid: vid, durationSec: duration)
             let cm = try? c.comments(id: seriesID, vid: vid)
             await MainActor.run {
-                guard let self, self.playRequestToken == token,
+                guard self.playRequestToken == token,
                       self.engine.meta.episodeIndex == episodeIndex else { return }
                 if let expected = expectedSeriesID, (self.playbackDetail?.id ?? self.detail?.id) != expected { return }
                 self.danmaku = dm?.items ?? []
@@ -280,10 +281,11 @@ extension AppState {
         let quality = prefs.quality
         if OtherSources.isOther(seriesID) {
             Task.detached { [weak self] in
+                guard let self else { return }
                 guard let list = try? await OtherSources.shared.play(seriesId: seriesID, vid: nextEp.vid),
                       let gear = list.first else { return }
                 await MainActor.run {
-                    guard let self, self.prefs.gaplessPlayback, self.prefs.autoplayNext, !self.prefs.singleLoop, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
+                    guard self.prefs.gaplessPlayback, self.prefs.autoplayNext, !self.prefs.singleLoop, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
                           self.engine.meta.episodeIndex == currentIndex else { return }
                     let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
                                             episodeIndex: nextIndex, episodeNo: nextEp.index)
@@ -293,11 +295,12 @@ extension AppState {
         } else {
             let media = self.media
             Task.detached { [weak self] in
+                guard let self else { return }
                 guard let list = try? media.gears(for: nextEp.vid),
                       let gear = media.pickGear(list, prefer: quality) else { return }
                 media.prefetch(vid: nextEp.vid, quality: gear.definition)
                 await MainActor.run {
-                    guard let self, self.prefs.gaplessPlayback, self.prefs.autoplayNext, !self.prefs.singleLoop, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
+                    guard self.prefs.gaplessPlayback, self.prefs.autoplayNext, !self.prefs.singleLoop, (self.playbackDetail?.id ?? self.detail?.id) == seriesID,
                           self.engine.meta.episodeIndex == currentIndex else { return }
                     let meta = PlaybackMeta(seriesId: seriesID, title: title, cover: cover,
                                             episodeIndex: nextIndex, episodeNo: nextEp.index)
@@ -336,10 +339,11 @@ extension AppState {
         let ep = d.episodes[meta.episodeIndex]
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let dm = try? c.danmaku(id: d.id, vid: ep.vid, durationSec: ep.duration ?? 0)
             let cm = try? c.comments(id: d.id, vid: ep.vid)
             await MainActor.run {
-                guard let self, self.detail?.id == d.id,
+                guard self.detail?.id == d.id,
                       self.engine.meta.episodeIndex == meta.episodeIndex else { return }
                 self.danmaku = dm?.items ?? []
                 self.comments = cm?.items ?? []

@@ -56,7 +56,7 @@ extension AppState {
     }
 
     public func remoteQualities() -> [[String: Any]] {
-        gears.map { ["key": $0.definition ?? "", "label": $0.label, "width": $0.shortSide] }
+        gears.map { ["key": $0.definition, "label": $0.label, "width": $0.shortSide] }
     }
 
     public func remoteQualityKey() -> String { prefs.quality }

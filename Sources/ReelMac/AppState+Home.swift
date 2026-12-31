@@ -90,9 +90,10 @@ extension AppState {
             if token != homeFeedToken { return }
             let reqNext = next
             let reqSession = session
-            guard let page = try? await Task.detached { () -> ItemPage? in
+            let pageTask = Task.detached(operation: { () -> ItemPage? in
                 try? c.forYou(channel: "16", offset: reqNext, cell: cell, session: reqSession)
-            }.value, !page.items.isEmpty else { break }
+            })
+            guard let page = await pageTask.value, !page.items.isEmpty else { break }
             for s in page.items where !seen.contains(s.id) {
                 shown.append(s); seen.insert(s.id)
             }
@@ -125,7 +126,7 @@ extension AppState {
         return await withTaskGroup(of: (Int, [Series]).self) { group in
             for (i, board) in boards.enumerated() {
                 group.addTask {
-                    let page = try? await Task.detached { () -> ItemPage? in
+                    let page = await Task.detached { () -> ItemPage? in
                         try? c.rank(board: board, offset: 0, session: "")
                     }.value
                     return (i, page?.items ?? [])
@@ -147,14 +148,15 @@ extension AppState {
         if warmDetailLookup(id) != nil { return }
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard let detail = try? c.detail(id: id) else { return }
             let seasons = (try? c.seasons(id: id)) ?? []
             if let ep = detail.episodes.first, !ep.vid.isEmpty {
                 _ = try? c.play(vid: ep.vid)
             }
-            await MainActor.run { [weak self] in
-                self?.storeWarmDetail(id: id, detail: detail, seasons: seasons)
+            await MainActor.run {
+                self.storeWarmDetail(id: id, detail: detail, seasons: seasons)
             }
         }
     }

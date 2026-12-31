@@ -137,10 +137,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         editMenu.addItem(makeItem("撤销", action: #selector(menuUndo(_:)), key: "z", target: self))
         editMenu.addItem(makeItem("重做", action: #selector(menuRedo(_:)), key: "z", mods: [.command, .shift], target: self))
         editMenu.addItem(.separator())
-        editMenu.addItem(makeItem("剪切", action: Selector(("cut:")), key: "x"))
-        editMenu.addItem(makeItem("复制", action: Selector(("copy:")), key: "c"))
-        editMenu.addItem(makeItem("粘贴", action: Selector(("paste:")), key: "v"))
-        editMenu.addItem(makeItem("全选", action: Selector(("selectAll:")), key: "a"))
+        editMenu.addItem(makeItem("剪切", action: #selector(NSText.cut(_:)), key: "x"))
+        editMenu.addItem(makeItem("复制", action: #selector(NSText.copy(_:)), key: "c"))
+        editMenu.addItem(makeItem("粘贴", action: #selector(NSText.paste(_:)), key: "v"))
+        editMenu.addItem(makeItem("全选", action: #selector(NSText.selectAll(_:)), key: "a"))
         editItem.submenu = editMenu
         root.addItem(editItem)
 

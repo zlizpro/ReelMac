@@ -192,7 +192,7 @@ open class PlaybackRemoteBridge: RemoteControlDelegate {
 
     open func remoteQualities() -> [[String: Any]] {
         (engine?.availableGears ?? []).map {
-            ["key": $0.definition ?? "", "label": $0.label, "width": $0.shortSide]
+            ["key": $0.definition, "label": $0.label, "width": $0.shortSide]
         }
     }
 

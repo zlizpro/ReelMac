@@ -20,11 +20,12 @@ extension AppState {
         }
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let on = (try? c.reservations(online: true)) ?? []
             let off = (try? c.reservations(online: false)) ?? []
             await MainActor.run {
-                self?.onlineReservations = on
-                self?.upcomingReservations = off
+                self.onlineReservations = on
+                self.upcomingReservations = off
                 PageCache.write(CachedReservations(online: on, upcoming: off,
                                                    savedAt: Date().timeIntervalSince1970),
                                 key: "reservations")
@@ -39,21 +40,22 @@ extension AppState {
         }
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             do {
                 try c.setReservation(seriesId: seriesId, add: add)
                 let on = (try? c.reservations(online: true)) ?? []
                 let off = (try? c.reservations(online: false)) ?? []
                 await MainActor.run {
-                    self?.onlineReservations = on
-                    self?.upcomingReservations = off
+                    self.onlineReservations = on
+                    self.upcomingReservations = off
                     PageCache.write(CachedReservations(online: on, upcoming: off,
                                                        savedAt: Date().timeIntervalSince1970),
                                     key: "reservations")
-                    self?.showNotice(add ? "已预约" : "已取消预约")
+                    self.showNotice(add ? "已预约" : "已取消预约")
                 }
             } catch {
                 await MainActor.run {
-                    self?.showNotice("预约失败：\(error.localizedDescription)")
+                    self.showNotice("预约失败：\(error.localizedDescription)")
                 }
             }
         }

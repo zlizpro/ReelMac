@@ -37,8 +37,8 @@ extension AppState {
         // 默认清晰度：正在播放时立即切到对应档位（当前档位相同则跳过）
         if old.quality != prefs.quality,
            [PlaybackEngine.State.playing, .paused, .buffering, .loading].contains(engine.state),
-           let targetGear = gears.first(where: { ($0.definition ?? "").lowercased() == prefs.quality.lowercased() }),
-           (engine.currentGear?.definition ?? "").lowercased() != (targetGear.definition ?? "").lowercased() {
+           let targetGear = gears.first(where: { $0.definition.lowercased() == prefs.quality.lowercased() }),
+           (engine.currentGear?.definition ?? "").lowercased() != targetGear.definition.lowercased() {
             engine.switchGear(to: targetGear)
             preloadNextEpisodeIfNeeded(currentIndex: engine.meta.episodeIndex)
         }

@@ -70,11 +70,12 @@ public final class CoreUpdateCoordinator: ObservableObject {
         pollInFlight = true
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let st = try? c.coreUpdateStatus()
             await MainActor.run {
-                self?.pollInFlight = false
-                if let st { self?.apply(st) }
-                self?.maybeAutoCheck()
+                self.pollInFlight = false
+                if let st { self.apply(st) }
+                self.maybeAutoCheck()
             }
         }
     }
@@ -87,10 +88,11 @@ public final class CoreUpdateCoordinator: ObservableObject {
         autoCheckInFlight = true
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             let st = try? c.coreUpdateCheck(autoDownload: true)
             await MainActor.run {
-                self?.autoCheckInFlight = false
-                if let st { self?.apply(st) }
+                self.autoCheckInFlight = false
+                if let st { self.apply(st) }
             }
         }
     }
@@ -152,8 +154,9 @@ public final class CoreUpdateCoordinator: ObservableObject {
     public func refreshStatus() {
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             if let st = try? c.coreUpdateStatus() {
-                await MainActor.run { self?.apply(st, promptIfReady: false) }
+                await MainActor.run { self.apply(st, promptIfReady: false) }
             }
         }
     }
@@ -163,23 +166,24 @@ public final class CoreUpdateCoordinator: ObservableObject {
         busy = true
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             do {
                 let st = try c.coreUpdateCheck(autoDownload: true)
                 await MainActor.run {
-                    self?.busy = false
-                    self?.apply(st)
+                    self.busy = false
+                    self.apply(st)
                     if st.isRestartReady {
                         // 弹窗与自动重启已在 apply 中触发
                     } else if let err = st.lastError, !err.isEmpty {
-                        self?.onNotice("Core 更新检查失败：\(err)")
+                        self.onNotice("Core 更新检查失败：\(err)")
                     } else {
-                        self?.onNotice("Core 已是最新（v\(st.currentVersion ?? self?.catalog.coreVersion ?? "")）")
+                        self.onNotice("Core 已是最新（v\(st.currentVersion ?? self.catalog.coreVersion)）")
                     }
                 }
             } catch {
                 await MainActor.run {
-                    self?.busy = false
-                    self?.onNotice("Core 更新检查失败：\(error.localizedDescription)")
+                    self.busy = false
+                    self.onNotice("Core 更新检查失败：\(error.localizedDescription)")
                 }
             }
         }
@@ -188,14 +192,15 @@ public final class CoreUpdateCoordinator: ObservableObject {
     public func setChannel(mode: String, customUrl: String? = nil) {
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             do {
                 let st = try c.coreUpdateChannel(mode: mode, customUrl: customUrl)
                 await MainActor.run {
-                    self?.apply(st, promptIfReady: false)
-                    self?.onNotice("Core 更新渠道：\(st.modeLabel)")
+                    self.apply(st, promptIfReady: false)
+                    self.onNotice("Core 更新渠道：\(st.modeLabel)")
                 }
             } catch {
-                await MainActor.run { self?.onNotice("切换 Core 更新渠道失败：\(error.localizedDescription)") }
+                await MainActor.run { self.onNotice("切换 Core 更新渠道失败：\(error.localizedDescription)") }
             }
         }
     }
@@ -208,15 +213,16 @@ public final class CoreUpdateCoordinator: ObservableObject {
         promptedVersion = ""
         let c = catalog
         Task.detached { [weak self] in
+            guard let self else { return }
             do {
                 let st = try c.coreUpdateRollback()
                 await MainActor.run {
-                    self?.apply(st, promptIfReady: false)
-                    self?.rollbackRestartPending = true
-                    self?.onNotice("已清除热更 Core，重启应用后恢复内置基线")
+                    self.apply(st, promptIfReady: false)
+                    self.rollbackRestartPending = true
+                    self.onNotice("已清除热更 Core，重启应用后恢复内置基线")
                 }
             } catch {
-                await MainActor.run { self?.onNotice("回滚 Core 失败：\(error.localizedDescription)") }
+                await MainActor.run { self.onNotice("回滚 Core 失败：\(error.localizedDescription)") }
             }
         }
     }

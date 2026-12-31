@@ -306,13 +306,9 @@ public final class SourcePolicyStore {
             throw SourcePolicyError.invalidFormat
         }
         let incoming = try Self.verify(data)
-        lock.lock()
-        let current = currentPayload.version
-        lock.unlock()
+        let current = lock.withLock { currentPayload.version }
         if incoming.version <= current {
-            lock.lock()
-            lastErrorText = nil
-            lock.unlock()
+            lock.withLock { lastErrorText = nil }
             return snapshot()
         }
         return try install(signedData: data, source: "远程签名策略")

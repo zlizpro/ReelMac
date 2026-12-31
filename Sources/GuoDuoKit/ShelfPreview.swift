@@ -93,9 +93,9 @@ public final class ShelfPreviewPlayer: ObservableObject {
         timeObserver = p.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 0.25, preferredTimescale: 600), queue: .main
         ) { [weak self] t in
-            if t.seconds.isFinite, t.seconds > 0 {
-                self?.currentPositionMs = Int64(t.seconds * 1000)
-            }
+            guard t.seconds.isFinite, t.seconds > 0 else { return }
+            let ms = Int64(t.seconds * 1000)
+            Task { @MainActor [weak self] in self?.currentPositionMs = ms }
         }
     }
 }

@@ -39,7 +39,7 @@ extension AppState {
         downloads.loadInitial()
         startSourcePolicyPolling()
         startPendingSyncTimer()
-        await loadAccount()
+        loadAccount()
         do {
             let catalog = self.catalog
             async let h: HomeResponse = Task.detached { try catalog.home() }.value
@@ -76,8 +76,9 @@ extension AppState {
 
     public func refresh() async {
         do {
-            let h = try await Task.detached { try self.catalog.home() }.value
-            let r = try await Task.detached { try self.catalog.rank() }.value
+            let catalog = self.catalog
+            let h = try await Task.detached { try catalog.home() }.value
+            let r = try await Task.detached { try catalog.rank() }.value
             home = h
             rankItems = r.items
             feedItems = h.forYou.items

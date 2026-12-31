@@ -5,7 +5,7 @@ import GuoDuoKit
 extension AppState {
     public func selectGear(_ gear: Gear) {
         engine.switchGear(to: gear)
-        updatePrefs { $0.quality = gear.definition ?? $0.quality }
+        updatePrefs { $0.quality = gear.definition }
         syncMenuConfig()
         preloadNextEpisodeIfNeeded(currentIndex: engine.meta.episodeIndex)
     }
@@ -79,9 +79,11 @@ extension AppState {
             } catch {
                 errText = error.localizedDescription
             }
-            await MainActor.run { [weak self] in
-                guard let self, self.playRequestToken == token else { return }
-                if let list = nextList, !list.isEmpty,
+            let listSnapshot = nextList
+            let errorSnapshot = errText
+            await MainActor.run {
+                guard self.playRequestToken == token else { return }
+                if let list = listSnapshot, !list.isEmpty,
                    let gear = media.pickGear(list, prefer: prefer, maxShortSide: maxSide) {
                     self.gears = list
                     let useMeta = self.engine.meta.seriesId == seriesID ? self.engine.meta : meta
@@ -95,7 +97,7 @@ extension AppState {
                         self.playbackRecoveryAttempts = 0
                     }
                 } else {
-                    self.scheduleNextPlaybackRecovery(reason: errText ?? "没有可用播放清晰度")
+                    self.scheduleNextPlaybackRecovery(reason: errorSnapshot ?? "没有可用播放清晰度")
                 }
             }
         }
@@ -110,6 +112,7 @@ extension AppState {
         let token = playRequestToken
         showNotice("当前片源不可用，正在尝试切换到\(targetKind.label)…", seconds: 2.4)
         Task.detached { [weak self] in
+            guard let self else { return }
             var newDetail: Detail?
             var targetIndex: Int?
             do {
@@ -125,9 +128,11 @@ extension AppState {
             } catch {
                 // 换源失败时按原错误提示用户，不覆盖当前播放状态。
             }
-            await MainActor.run { [weak self] in
-                guard let self, self.playRequestToken == token else { return }
-                guard let newDetail, let targetIndex else {
+            let detailSnapshot = newDetail
+            let indexSnapshot = targetIndex
+            await MainActor.run {
+                guard self.playRequestToken == token else { return }
+                guard let newDetail = detailSnapshot, let targetIndex = indexSnapshot else {
                     let friendly = "本集暂无可用播放源（已自动刷新 \(self.playbackRecoveryAttempts) 次）。可换一集、切换清晰度或稍后重试。"
                     if self.engine.errorMessage != friendly { self.engine.surfaceFailure(friendly) }
                     return

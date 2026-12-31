@@ -148,7 +148,6 @@ Task { @MainActor in
         }
         try? FileManager.default.removeItem(atPath: "/tmp/gd_probe_store/library.json")
 
-        let care = WatchCare.shared
         let crossMidnight = WatchCare.inWindow(minute: 2 * 60, start: 23 * 60 + 30, end: 7 * 60)
         let outside = WatchCare.inWindow(minute: 12 * 60, start: 23 * 60 + 30, end: 7 * 60)
         print("care: crossMidnight=\(crossMidnight) outside=\(outside) window=\(WatchCare.rangeLabel(start: 1410, end: 420))")

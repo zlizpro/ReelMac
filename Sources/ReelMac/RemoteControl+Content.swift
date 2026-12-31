@@ -73,11 +73,12 @@ extension AppState {
         }
         return await withCheckedContinuation { cont in
             Task.detached { [weak self] in
+                guard let self else { return }
                 do {
                     try c.downloadAction(id: id, action: action, removeFile: action == "delete" || action == "cancel")
                     let items = (try? c.downloadList()) ?? []
                     await MainActor.run {
-                        self?.downloads.applyTasks(items, notify: true)
+                        self.downloads.applyTasks(items, notify: true)
                         cont.resume(returning: ["ok": true])
                     }
                 } catch {
@@ -95,6 +96,7 @@ extension AppState {
         let c = catalog
         return await withCheckedContinuation { cont in
             Task.detached { [weak self] in
+                guard let self else { return }
                 do {
                     let d: Detail = try local ?? c.detail(id: id)
                     let eps: [DetailEpisode]
@@ -118,9 +120,9 @@ extension AppState {
                     let count = try c.downloadAddBatch(items: items)
                     let list = (try? c.downloadList()) ?? []
                     await MainActor.run {
-                        self?.downloads.applyTasks(list, notify: true)
-                        if count > 0 { self?.showNotice("已加入下载队列：\(count) 集") }
-                        cont.resume(returning: ["ok": true, "count": count, "items": self?.remoteDownloads() ?? []])
+                        self.downloads.applyTasks(list, notify: true)
+                        if count > 0 { self.showNotice("已加入下载队列：\(count) 集") }
+                        cont.resume(returning: ["ok": true, "count": count, "items": self.remoteDownloads()])
                     }
                 } catch {
                     await MainActor.run { cont.resume(returning: ["ok": false, "error": error.localizedDescription]) }
@@ -134,13 +136,14 @@ extension AppState {
         let c = catalog
         return await withCheckedContinuation { cont in
             Task.detached { [weak self] in
+                guard let self else { return }
                 do {
                     let res = try c.downloadMerge(seriesId: seriesId, outputName: outputName)
                     let list = (try? c.downloadList()) ?? []
                     let path = (res["outputPath"] as? String) ?? ""
                     await MainActor.run {
-                        self?.downloads.applyTasks(list, notify: true)
-                        self?.showNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)")
+                        self.downloads.applyTasks(list, notify: true)
+                        self.showNotice(path.isEmpty ? "整剧合并完成" : "已合并：\(path)")
                         cont.resume(returning: ["ok": true, "path": path, "result": res])
                     }
                 } catch {
@@ -172,13 +175,14 @@ extension AppState {
         let c = catalog
         return await withCheckedContinuation { cont in
             Task.detached { [weak self] in
+                guard let self else { return }
                 do {
                     _ = try c.phoneLogin(phone: p, code: cd, sessionId: sessionId)
                     await MainActor.run {
-                        self?.loginAddAccount = false
-                        self?.loadAccount()
-                        self?.refreshAccounts()
-                        self?.showNotice("登录成功")
+                        self.loginAddAccount = false
+                        self.loadAccount()
+                        self.refreshAccounts()
+                        self.showNotice("登录成功")
                         cont.resume(returning: ["ok": true, "message": "登录成功"])
                     }
                 } catch {
@@ -187,10 +191,10 @@ extension AppState {
                         do {
                             _ = try c.phoneVerifyMFA(sessionId: sessionId)
                             await MainActor.run {
-                                self?.loginAddAccount = false
-                                self?.loadAccount()
-                                self?.refreshAccounts()
-                                self?.showNotice("登录成功")
+                                self.loginAddAccount = false
+                                self.loadAccount()
+                                self.refreshAccounts()
+                                self.showNotice("登录成功")
                                 cont.resume(returning: ["ok": true, "message": "登录成功"])
                             }
                         } catch {
@@ -213,15 +217,16 @@ extension AppState {
         let c = catalog
         return await withCheckedContinuation { cont in
             Task.detached { [weak self] in
+                guard let self else { return }
                 do {
                     let res = try c.raw("comments.send", params: [
                         "id": id, "vid": vid, "text": trimmed, "images": images,
                     ])
                     let refreshed = try? c.comments(id: id, vid: vid)
                     await MainActor.run {
-                        if let refreshed { self?.comments = refreshed.items }
-                        self?.showNotice("评论已发送")
-                        self?.syncMenuConfig()
+                        if let refreshed { self.comments = refreshed.items }
+                        self.showNotice("评论已发送")
+                        self.syncMenuConfig()
                         cont.resume(returning: ["ok": true, "result": res])
                     }
                 } catch {
@@ -322,10 +327,11 @@ extension AppState {
         let c = catalog
         return await withCheckedContinuation { cont in
             Task.detached { [weak self] in
+                guard let self else { return }
                 do {
                     _ = try c.danmakuSend(id: id, vid: vid, text: trimmed, offsetMs: max(0, offsetMs))
                     await MainActor.run {
-                        self?.showNotice("弹幕已发送")
+                        self.showNotice("弹幕已发送")
                         cont.resume(returning: ["ok": true])
                     }
                 } catch {
