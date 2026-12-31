@@ -3,21 +3,22 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.14</title>
-            <pubDate>Thu, 31 Dec 2026 13:36:46 +0800</pubDate>
-            <sparkle:version>17</sparkle:version>
-            <sparkle:shortVersionString>0.3.14</sparkle:shortVersionString>
+            <title>0.3.15</title>
+            <pubDate>Thu, 31 Dec 2026 14:50:27 +0800</pubDate>
+            <sparkle:version>18</sparkle:version>
+            <sparkle:shortVersionString>0.3.15</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.14 (build 17)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.15 (build 18)
 
-代码重构收尾 + 并发与测试稳定性加固版。
+遥控与投屏 · DLNA 投屏接收版。
 
-- RemoteAuth 状态读写统一加锁，登录哈希锁外计算并复核密码状态，避免竞态和死锁
-- 移除全局可变测试缝隙：其他片源搜索改为 RemoteRouter 注入；测试数据目录改为作用域临时覆盖
-- PlayerView 本地键盘监听增加主线程兜底检查，避免非主线程触发崩溃
-- 调试/发布构建 0 warning，105 条测试全部通过
+- 设置「手机遥控」升级为「遥控与投屏」，新增投屏接收卡片
+- 内置 DLNA / UPnP MediaRenderer 接收端，支持映匣等 DLNA 投屏（SSDP + AVTransport / RenderingControl / ConnectionManager）
+- 首次投屏需本机配对确认，已配对设备可记录、查看、移除
+- 支持暂停/继续/Seek/停止/音量，投屏期间暂停短剧播放
+- 107 条测试通过
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.14/ReelMac-0.3.14.dmg" length="14196673" type="application/octet-stream" sparkle:edSignature="sSV7P4IKAKqaWI5cKW1cMb+hKEiEKKC42QPDTYHQbZ1JOiRbro9dUacCa5RC8X9wnrMBFYDYUoDWQzmSnYn9BA=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.15/ReelMac-0.3.15.dmg" length="14390949" type="application/octet-stream" sparkle:edSignature="IDPi+QokPHHkRD6iBixuJzz8RGYAlWZs2f5wfMHkt6QiGLCGE4j2nWKkyeZz+rvASym4AyxT2pyt5Rr5h9DyAw=="/>
         </item>
     </channel>
 </rss>

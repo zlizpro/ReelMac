@@ -1,6 +1,6 @@
 # 更新日志
 
-## 未发布
+## 0.3.15 (build 18) — 2026-12-31
 
 - 新增「遥控与投屏」设置页：原「手机遥控」页面改名为「遥控与投屏」，新增 DLNA 投屏接收卡片
 - 内置 DLNA / UPnP MediaRenderer 接收端：SSDP 发现（MediaRenderer / ssdp:all）、设备描述、AVTransport / RenderingControl / ConnectionManager SOAP；支持映匣的 SetAVTransportURI / Play / Pause / Stop / Seek / GetTransportInfo / GetPositionInfo / GetVolume / SetVolume
