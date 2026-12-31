@@ -71,10 +71,16 @@ public final class WatchCare {
 
     public func secondsUntilRest(prefs: AppPreferences, now: Date = Date()) -> Int? {
         guard prefs.restOn, !isResting(prefs: prefs, now: now) else { return nil }
+        // start == end 视为不生效（与 inWindow 一致），不存在“即将进入休息”
+        if prefs.restStart == prefs.restEnd { return nil }
         let cal = Calendar.current
-        let nowMin = cal.component(.hour, from: now) * 60 + cal.component(.minute, from: now)
-        let delta = ((prefs.restStart - nowMin) % 1440 + 1440) % 1440
-        return delta * 60
+        var comps = cal.dateComponents([.year, .month, .day], from: now)
+        comps.hour = prefs.restStart / 60
+        comps.minute = prefs.restStart % 60
+        comps.second = 0
+        guard var next = cal.date(from: comps) else { return nil }
+        if next <= now { next = cal.date(byAdding: .day, value: 1, to: next) ?? next }
+        return max(0, Int(next.timeIntervalSince(now)))
     }
 
     public func resetWatch() {

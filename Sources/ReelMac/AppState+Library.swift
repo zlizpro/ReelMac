@@ -1,0 +1,156 @@
+import AppKit
+import AVFoundation
+import Combine
+import Foundation
+import GuoDuoKit
+import MediaPlayer
+
+extension AppState {
+    public func toggleFavorite(_ id: String, enabled: Bool? = nil) {
+        guard let detail = detail, detail.id == id else {
+            let entry = favorites.first(where: { $0.seriesId == id })
+                ?? historyItems.first(where: { $0.seriesId == id })
+            let next = enabled ?? (entry == nil)
+            LocalStore.shared.setFavorite(id, enabled: next, entry: entry)
+            favorites = LocalStore.shared.favorites()
+            pushFavoriteToCloud(id, add: next)
+            showNotice(next ? "已加入追剧" : "已取消追剧")
+            syncMenuConfig()
+            return
+        }
+        let next = enabled ?? !store.isFavorite(id)
+        store.setFavorite(id, enabled: next, entry: LibraryEntry(
+            seriesId: detail.id, title: detail.title, cover: detail.cover ?? "",
+            vid: detail.episodes.first?.vid ?? "", episodeCount: detail.episodeCount
+        ))
+        favorites = store.favorites()
+        pushFavoriteToCloud(id, add: next)
+        showNotice(next ? "已加入追剧" : "已取消追剧")
+        syncMenuConfig()
+    }
+
+    public func refreshPendingSyncCount() {
+        let key = isLoggedIn ? (meInfo?.accountId ?? "") : ""
+        let n = PendingSyncStore.shared.count(for: key)
+        if pendingSyncCount != n { pendingSyncCount = n }
+    }
+
+    func pushFavoriteToCloud(_ id: String, add: Bool) {
+        guard !OtherSources.isOther(id) else { return }
+        let accountId = isLoggedIn ? meInfo?.accountId : nil
+        let op = PendingSyncOp(kind: "favorite", seriesId: id, add: add, accountId: accountId)
+        if !isLoggedIn {
+            // 未登录也记录意图，登录后 loadAccount 会先回放队列再拉云端列表。
+            PendingSyncStore.shared.enqueue(op)
+            refreshPendingSyncCount()
+            return
+        }
+        let c = catalog
+        Task.detached { [weak self] in
+            guard let self else { return }
+            do {
+                try c.favoriteSet(seriesId: id, add: add)
+                PendingSyncStore.shared.remove(kind: "favorite", seriesId: id, accountId: accountId)
+            } catch {
+                PendingSyncStore.shared.enqueue(op)
+                await MainActor.run {
+                    self.showNotice("云端同步失败，已加入待同步队列", seconds: 2.2)
+                }
+            }
+            await MainActor.run { self.refreshPendingSyncCount() }
+        }
+    }
+
+    public func deleteHistory(_ id: String) {
+        store.deleteHistory(id)
+        historyItems = store.history()
+        let accountId = isLoggedIn ? meInfo?.accountId : nil
+        let op = PendingSyncOp(kind: "historyDelete", seriesId: id, accountId: accountId)
+        if isLoggedIn {
+            let c = catalog
+            Task.detached { [weak self] in
+                guard let self else { return }
+                do {
+                    try c.historyDelete(seriesId: id)
+                    PendingSyncStore.shared.remove(kind: "historyDelete", seriesId: id, accountId: accountId)
+                } catch {
+                    PendingSyncStore.shared.enqueue(op)
+                    await MainActor.run {
+                        self.showNotice("离线删除已加入待同步队列", seconds: 2.2)
+                    }
+                }
+                await MainActor.run { self.refreshPendingSyncCount() }
+            }
+        } else {
+            PendingSyncStore.shared.enqueue(op)
+            refreshPendingSyncCount()
+        }
+        showNotice("已从观看历史移除")
+    }
+
+    // MARK: - 离线同步队列
+
+    nonisolated static func flushPendingQueue(catalog: CatalogService, accountId: String) -> (sent: Int, remaining: Int) {
+        let ops = PendingSyncStore.shared.all(for: accountId)
+        guard !ops.isEmpty else { return (0, 0) }
+        var remaining: [PendingSyncOp] = []
+        var sent = 0
+        for op in ops {
+            do {
+                switch op.kind {
+                case "favorite":
+                    try catalog.favoriteSet(seriesId: op.seriesId, add: op.add ?? false)
+                case "historyDelete":
+                    try catalog.historyDelete(seriesId: op.seriesId)
+                case "progress":
+                    guard let vid = op.vid, !vid.isEmpty else { continue }
+                    let synced = try catalog.reportProgress(
+                        seriesId: op.seriesId, vid: vid, index: op.episodeIndex ?? 1,
+                        positionMs: Int64(op.positionMs ?? 0), title: op.title ?? "",
+                        cover: op.cover ?? "", episodeCount: op.episodeCount ?? 0,
+                        accountId: accountId.isEmpty ? nil : accountId
+                    )
+                    if !synced { remaining.append(op); continue }
+                default:
+                    continue
+                }
+                sent += 1
+            } catch {
+                remaining.append(op)
+            }
+        }
+        PendingSyncStore.shared.replace(for: accountId, with: remaining)
+        return (sent, remaining.count)
+    }
+
+    func startPendingSyncTimer() {
+        pendingSyncTimer?.invalidate()
+        pendingSyncTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.syncPendingQueueIfNeeded() }
+        }
+    }
+
+    public func syncPendingQueueIfNeeded() {
+        guard isLoggedIn, !pendingSyncInFlight else { return }
+        let accountId = meInfo?.accountId ?? ""
+        guard PendingSyncStore.shared.count(for: accountId) > 0 else {
+            refreshPendingSyncCount()
+            return
+        }
+        pendingSyncInFlight = true
+        let c = catalog
+        Task.detached { [weak self] in
+            guard let self else { return }
+            let result = Self.flushPendingQueue(catalog: c, accountId: accountId)
+            await MainActor.run {
+                self.pendingSyncInFlight = false
+                self.refreshPendingSyncCount()
+                if result.sent > 0 {
+                    self.showNotice("已同步 \(result.sent) 条离线收藏/历史变更", seconds: 2.2)
+                    self.favorites = LocalStore.shared.favorites()
+                    self.historyItems = LocalStore.shared.history()
+                }
+            }
+        }
+    }
+}

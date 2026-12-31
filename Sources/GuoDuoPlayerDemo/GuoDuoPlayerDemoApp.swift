@@ -83,7 +83,7 @@ final class DemoModel: ObservableObject {
     }
 
     func switchEpisode(_ delta: Int) {
-        guard let detail, let media else { return }
+        guard let detail, media != nil else { return }
         let target = max(1, min(detail.episodes.count, episodeIndex + delta))
         episodeIndex = target
         try? loadEpisode(target)

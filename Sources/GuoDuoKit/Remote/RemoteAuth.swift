@@ -10,7 +10,8 @@ import Foundation
 /// - 状态持久化在 `~/Library/Application Support/ReelMac/remote-state.json`（权限 0600），
 ///   避免未签名开发版访问系统钥匙串时弹出登录密码框；重启 app 后 tvId / 授权仍有效。
 public final class RemoteAuth: ObservableObject {
-    public static let shared = RemoteAuth()
+    public static let shared = RemoteAuth(stateURL: AppPaths.supportDirectory()
+        .appendingPathComponent("remote-state.json"))
     public static let cookieName = "reelmac_remote"
     private static let legacyCookieNames = ["lvguo_remote"]
 
@@ -29,9 +30,14 @@ public final class RemoteAuth: ObservableObject {
     private var failures = 0
     private var lockedUntil: Date = .distantPast
     private let lock = NSLock()
+    private let stateURL: URL
+    private let clock: () -> Date
 
-    private init() {
-        if let data = Self.readState(),
+    /// 测试可注入：状态文件路径与时钟（锁定期限用 clock 推时间，不 sleep）。
+    init(stateURL: URL, clock: @escaping () -> Date = Date.init) {
+        self.stateURL = stateURL
+        self.clock = clock
+        if let data = try? Data(contentsOf: stateURL),
            let decoded = try? JSONDecoder().decode(State.self, from: data) {
             state = decoded
         } else {
@@ -91,7 +97,7 @@ public final class RemoteAuth: ObservableObject {
 
     /// 校验密码；连错 5 次锁 60 秒，之后每多错一次再锁 60 秒。
     public func login(password: String) -> LoginResult {
-        let now = Date()
+        let now = clock()
         lock.lock()
         if now < lockedUntil {
             let wait = Int(ceil(lockedUntil.timeIntervalSince(now)))
@@ -214,19 +220,11 @@ public final class RemoteAuth: ObservableObject {
         hex(Array(data))
     }
 
-    private static func stateFileURL() -> URL {
-        return AppPaths.supportDirectory().appendingPathComponent("remote-state.json")
-    }
-
     private func save() {
         guard let data = try? JSONEncoder().encode(state) else { return }
-        let url = Self.stateFileURL()
+        let url = stateURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-    }
-
-    private static func readState() -> Data? {
-        try? Data(contentsOf: stateFileURL())
     }
 }

@@ -125,17 +125,18 @@ extension AppState {
         guard !urlString.isEmpty, !nowPlayingArtworkLoading.contains(urlString) else { return }
         nowPlayingArtworkLoading.insert(urlString)
         Task.detached(priority: .utility) { [weak self] in
+            guard let self else { return }
             guard let url = URL(string: urlString),
                   let (data, _) = try? await URLSession.shared.data(from: url),
                   let image = NSImage(data: data) else {
-                await MainActor.run { self?.nowPlayingArtworkLoading.remove(urlString) }
+                await MainActor.run { _ = self.nowPlayingArtworkLoading.remove(urlString) }
                 return
             }
             let art = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
             await MainActor.run {
-                self?.nowPlayingArtwork[urlString] = art
-                self?.nowPlayingArtworkLoading.remove(urlString)
-                self?.updateNowPlayingInfo()
+                self.nowPlayingArtwork[urlString] = art
+                self.nowPlayingArtworkLoading.remove(urlString)
+                self.updateNowPlayingInfo()
             }
         }
     }
@@ -156,6 +157,7 @@ extension AppState {
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
         Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
             do {
                 let cg = try generator.copyCGImage(at: time, actualTime: nil)
                 let rep = NSBitmapImageRep(cgImage: cg)
@@ -177,11 +179,11 @@ extension AppState {
                 let url = dir.appendingPathComponent(name)
                 try png.write(to: url, options: .atomic)
                 await MainActor.run {
-                    self?.showNotice("截图已保存：Downloads/幕客截图/\(name)", seconds: 3.0)
+                    self.showNotice("截图已保存：Downloads/幕客截图/\(name)", seconds: 3.0)
                 }
             } catch {
                 await MainActor.run {
-                    self?.showNotice("截图失败：\(error.localizedDescription)", seconds: 3.0)
+                    self.showNotice("截图失败：\(error.localizedDescription)", seconds: 3.0)
                 }
             }
         }

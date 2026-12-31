@@ -147,13 +147,16 @@ struct RMPlaceholderPoster: View {
     }
 }
 
+/// 跨 Task 边界传已解码图片的盒子：NSImage 在 macOS 14 前未标 Sendable，这里由主线程独占读写。
+private struct RMImageBox: @unchecked Sendable { let image: NSImage }
+
 /// 封面图加载器：下载后按显示尺寸降采样，并用 NSCache 限制解码图内存（避免全尺寸海报解码占数百 MB）。
 @MainActor
 final class RMImageLoader {
     static let shared = RMImageLoader()
     private let cache = NSCache<NSString, NSImage>()
-    private var inflight: [String: Task<NSImage?, Never>] = [:]
-    private static let diskLimit: Int64 = 300 << 20
+    private var inflight: [String: Task<RMImageBox?, Never>] = [:]
+    nonisolated private static let diskLimit: Int64 = 300 << 20
     nonisolated private static let trimLock = NSLock()
     nonisolated(unsafe) private static var lastTrimAt: TimeInterval = 0
     nonisolated private static let diskDirectory: URL = {
@@ -217,8 +220,8 @@ final class RMImageLoader {
     func load(urlString: String, maxPixel: Int) async -> NSImage? {
         let key = "\(urlString)#\(maxPixel)"
         if let img = cache.object(forKey: key as NSString) { return img }
-        if let running = inflight[key] { return await running.value }
-        let task = Task.detached(priority: .utility) { () -> NSImage? in
+        if let running = inflight[key] { return await running.value?.image }
+        let task = Task.detached(priority: .utility) { () -> RMImageBox? in
             guard let url = URL(string: urlString) else { return nil }
             let file = Self.diskFile(for: urlString)
             var bytes: Data?
@@ -244,10 +247,10 @@ final class RMImageLoader {
                 }
             }
             guard let bytes, let image = Self.downsample(data: bytes, maxPixel: maxPixel) else { return nil }
-            return image
+            return RMImageBox(image: image)
         }
         inflight[key] = task
-        let image = await task.value
+        let image = await task.value?.image
         inflight[key] = nil
         if let image {
             let cost = Int(min(image.size.width * image.size.height * 4, 32 * 1024 * 1024))

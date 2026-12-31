@@ -119,84 +119,92 @@ public struct AVPlayerLayerView: NSViewRepresentable {
             ) { [weak self] _ in
                 self?.togglePiP()
             }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let engine = self.engine else { return event }
-                // 带 Cmd/Ctrl/Option 的快捷键（如 ⌘F、⌘Q）交还系统；输入框聚焦时（菜单内评论）交还输入框。
-                if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                    return event
-                }
-                let responder = NSApp.keyWindow?.firstResponder
-                if responder is NSTextView || responder is NSTextField { return event }
-                switch event.keyCode {
-                case 49:                                                     // Space：短按播放/暂停，长按 350ms 纯净 2×
-                    if event.isARepeat { return nil }
-                    holdTask?.cancel()
-                    holdTriggered = false
-                    rateBeforeHold = engine.rate
-                    holdTask = Task { @MainActor [weak self] in
-                        try? await Task.sleep(nanoseconds: 350_000_000)
-                        guard !Task.isCancelled, let self else { return }
-                        if engine.state == .playing || engine.state == .buffering {
-                            self.holdTriggered = true
-                            engine.setRate(2.0)
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] rawEvent in
+                nonisolated(unsafe) let event = rawEvent
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let engine = self.engine else { return false }
+                    // 带 Cmd/Ctrl/Option 的快捷键（如 ⌘F、⌘Q）交还系统；输入框聚焦时（菜单内评论）交还输入框。
+                    if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                        return false
+                    }
+                    let responder = NSApp.keyWindow?.firstResponder
+                    if responder is NSTextView || responder is NSTextField { return false }
+                    switch event.keyCode {
+                    case 49:                                                     // Space：短按播放/暂停，长按 350ms 纯净 2×
+                        if event.isARepeat { return true }
+                        self.holdTask?.cancel()
+                        self.holdTriggered = false
+                        self.rateBeforeHold = engine.rate
+                        self.holdTask = Task { @MainActor [weak self] in
+                            try? await Task.sleep(nanoseconds: 350_000_000)
+                            guard !Task.isCancelled, let self else { return }
+                            if engine.state == .playing || engine.state == .buffering {
+                                self.holdTriggered = true
+                                engine.setRate(2.0)
+                            }
+                        }
+                        return true
+                    case 123: engine.skip(by: -10); return true                     // ←
+                    case 124: engine.skip(by: 10); return true                      // →
+                    case 126: engine.setVolume(engine.volume + 0.1); return true    // ↑
+                    case 125: engine.setVolume(engine.volume - 0.1); return true    // ↓
+                    case 36, 76: engine.togglePlayPause(); return true              // Return / Enter
+                    case 53, 27:                                                   // Esc / menu
+                        NotificationCenter.default.post(name: .guoduoRevealGlassMenu, object: nil)
+                        return true
+                    default:
+                        switch event.charactersIgnoringModifiers?.lowercased() {
+                        case "j": engine.skip(by: -10); return true
+                        case "l": engine.skip(by: 10); return true
+                        case "k": engine.pause(); return true
+                        case "m": engine.toggleMute(); return true
+                        case "f": Self.toggleFullscreen(); return true
+                        case "p":
+                            NotificationCenter.default.post(name: .guoduoRequestDetachPlayer, object: nil)
+                            return true
+                        case "i":
+                            NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
+                            return true
+                        case "a":
+                            NotificationCenter.default.post(name: .guoduoToggleAutoplay, object: nil)
+                            return true
+                        case "[":
+                            engine.setRate(max(0.25, engine.rate - 0.25)); return true
+                        case "]":
+                            engine.setRate(min(2.0, engine.rate + 0.25)); return true
+                        case "s":
+                            engine.setRate(max(0.25, engine.rate - 0.25)); return true
+                        case "d":
+                            engine.setRate(min(2.0, engine.rate + 0.25)); return true
+                        default: return false
                         }
                     }
-                    return nil
-                case 123: engine.skip(by: -10); return nil                     // ←
-                case 124: engine.skip(by: 10); return nil                      // →
-                case 126: engine.setVolume(engine.volume + 0.1); return nil    // ↑
-                case 125: engine.setVolume(engine.volume - 0.1); return nil    // ↓
-                case 36, 76: engine.togglePlayPause(); return nil              // Return / Enter
-                case 53, 27:                                                   // Esc / menu
-                    NotificationCenter.default.post(name: .guoduoRevealGlassMenu, object: nil)
-                    return nil
-                default:
-                    switch event.charactersIgnoringModifiers?.lowercased() {
-                    case "j": engine.skip(by: -10); return nil
-                    case "l": engine.skip(by: 10); return nil
-                    case "k": engine.pause(); return nil
-                    case "m": engine.toggleMute(); return nil
-                    case "f": Self.toggleFullscreen(); return nil
-                    case "p":
-                        NotificationCenter.default.post(name: .guoduoRequestDetachPlayer, object: nil)
-                        return nil
-                    case "i":
-                        NotificationCenter.default.post(name: .guoduoTogglePiP, object: nil)
-                        return nil
-                    case "a":
-                        NotificationCenter.default.post(name: .guoduoToggleAutoplay, object: nil)
-                        return nil
-                    case "[":
-                        engine.setRate(max(0.25, engine.rate - 0.25)); return nil
-                    case "]":
-                        engine.setRate(min(2.0, engine.rate + 0.25)); return nil
-                    case "s":
-                        engine.setRate(max(0.25, engine.rate - 0.25)); return nil
-                    case "d":
-                        engine.setRate(min(2.0, engine.rate + 0.25)); return nil
-                    default: return event
-                    }
                 }
+                return consumed ? nil : event
             }
-            keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] event in
-                guard let self, let engine = self.engine else { return event }
-                if event.keyCode == 49 {
-                    holdTask?.cancel()
-                    holdTask = nil
-                    if holdTriggered {
-                        engine.setRate(rateBeforeHold)
-                        holdTriggered = false
-                    } else if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
-                        return event
-                    } else {
-                        let responder = NSApp.keyWindow?.firstResponder
-                        if !(responder is NSTextView) && !(responder is NSTextField) {
-                            engine.togglePlayPause()
+            keyUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyUp) { [weak self] rawEvent in
+                nonisolated(unsafe) let event = rawEvent
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self, let engine = self.engine else { return false }
+                    if event.keyCode == 49 {
+                        self.holdTask?.cancel()
+                        self.holdTask = nil
+                        if self.holdTriggered {
+                            engine.setRate(self.rateBeforeHold)
+                            self.holdTriggered = false
+                        } else if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                            return false
+                        } else {
+                            let responder = NSApp.keyWindow?.firstResponder
+                            if !(responder is NSTextView) && !(responder is NSTextField) {
+                                engine.togglePlayPause()
+                            }
                         }
+                        return true
                     }
-                    return nil
+                    return false
                 }
-                return event
+                return consumed ? nil : event
             }
         }
 

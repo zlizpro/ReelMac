@@ -216,7 +216,8 @@ public final class PlaybackEngine: ObservableObject {
     public func clearQueuedNext() {
         if let old = queuedNext?.item { player.remove(old) }
         queuedNext = nil
-        if state == .ended { state = .ended }
+        // 刷新播放活动状态（熄屏/卡顿看门狗跟随 state 的 didSet）
+        updatePlaybackActivity()
     }
 
     /// 切换清晰度，尽量保持当前进度和播放状态。

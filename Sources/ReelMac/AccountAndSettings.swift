@@ -139,9 +139,12 @@ public struct LoginView: View {
     private func sendCode() async {
         busy = true
         let c = state.catalog
+        // @State 只能在主线程读：先拷到局部常量再进后台任务
+        let phone = self.phone
+        let sessionId = self.sessionId
         do {
-            let res = try await Task.detached { try c.phoneSendCode(phone: self.phone, sessionId: self.sessionId) }.value
-            sessionId = res.sessionId ?? ""
+            let res = try await Task.detached { try c.phoneSendCode(phone: phone, sessionId: sessionId) }.value
+            self.sessionId = res.sessionId ?? ""
             codeSent = true
             state.showNotice("验证码已发送")
         } catch {
@@ -153,8 +156,14 @@ public struct LoginView: View {
     private func doPhoneLogin() async {
         busy = true
         let c = state.catalog
+        let phone = self.phone
+        let code = self.code
+        let sessionId = self.sessionId
+        let addAccount = self.addAccount
         do {
-            _ = try await Task.detached { try c.phoneLogin(phone: self.phone, code: self.code, sessionId: self.sessionId, addAccount: self.addAccount) }.value
+            _ = try await Task.detached {
+                try c.phoneLogin(phone: phone, code: code, sessionId: sessionId, addAccount: addAccount)
+            }.value
             state.loginAddAccount = false
             state.loadAccount()
             state.refreshAccounts()
@@ -163,7 +172,9 @@ public struct LoginView: View {
         } catch {
             let msg = error.localizedDescription
             if msg.contains("MFA") || msg.contains("二次验证") {
-                _ = try? await Task.detached { try c.phoneVerifyMFA(sessionId: self.sessionId, addAccount: self.addAccount) }.value
+                _ = try? await Task.detached {
+                    try c.phoneVerifyMFA(sessionId: sessionId, addAccount: addAccount)
+                }.value
                 state.loginAddAccount = false
                 state.loadAccount()
                 state.refreshAccounts()

@@ -38,6 +38,18 @@ final class SSRFGuardTests: XCTestCase {
         XCTAssertTrue(SSRFGuard.isFakeIPv4([198, 19, 255, 1]))
         XCTAssertFalse(SSRFGuard.isFakeIPv4([198, 20, 1, 1]))
     }
+
+    // ipv4Bytes/ipv6Bytes 改用 withUnsafeBytes 后的回归测试
+    func testAddressBytes() {
+        XCTAssertEqual(SSRFGuard.ipv4Bytes("1.2.3.4"), [1, 2, 3, 4])
+        XCTAssertEqual(SSRFGuard.ipv4Bytes("192.168.1.10"), [192, 168, 1, 10])
+        XCTAssertNil(SSRFGuard.ipv4Bytes("not-an-ip"))
+        XCTAssertEqual(SSRFGuard.ipv6Bytes("::1")?.last, 1)
+        XCTAssertEqual(SSRFGuard.ipv6Bytes("::1")?.count, 16)
+        XCTAssertEqual(SSRFGuard.ipv6Bytes("2606:4700:4700::1111"),
+                       [0x26, 0x06, 0x47, 0x00, 0x47, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0x11, 0x11])
+        XCTAssertNil(SSRFGuard.ipv6Bytes("nope"))
+    }
 }
 
 final class OtherSourcesParsingTests: XCTestCase {

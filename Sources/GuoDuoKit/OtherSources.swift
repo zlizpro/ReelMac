@@ -39,16 +39,14 @@ public enum OtherSourceError: LocalizedError, Equatable, Sendable {
 public enum SSRFGuard {
     static func ipv4Bytes(_ host: String) -> [UInt8]? {
         var addr = in_addr()
-        return host.withCString { inet_pton(AF_INET, $0, &addr) == 1 }
-            ? Array(UnsafeBufferPointer(start: UnsafeRawPointer(&addr).assumingMemoryBound(to: UInt8.self), count: 4))
-            : nil
+        guard host.withCString({ inet_pton(AF_INET, $0, &addr) == 1 }) else { return nil }
+        return withUnsafeBytes(of: &addr) { Array($0.prefix(4)) }
     }
 
     static func ipv6Bytes(_ host: String) -> [UInt8]? {
         var addr = in6_addr()
-        return host.withCString { inet_pton(AF_INET6, $0, &addr) == 1 }
-            ? Array(UnsafeBufferPointer(start: UnsafeRawPointer(&addr).assumingMemoryBound(to: UInt8.self), count: 16))
-            : nil
+        guard host.withCString({ inet_pton(AF_INET6, $0, &addr) == 1 }) else { return nil }
+        return withUnsafeBytes(of: &addr) { Array($0.prefix(16)) }
     }
 
     static func isPublicIPv4(_ b: [UInt8]) -> Bool {
@@ -361,12 +359,9 @@ public final class OtherSources {
     // MARK: genres
 
     public func genres(source: String, forceRefresh: Bool = false) async throws -> [Genre] {
-        lock.lock()
-        if !forceRefresh, let hit = genreCache[source], hit.expires > Date() {
-            lock.unlock()
+        if !forceRefresh, let hit = lock.withLock({ genreCache[source] }), hit.expires > Date() {
             return hit.items
         }
-        lock.unlock()
         let items: [Genre]
         if source == OtherSourceKind.xifan.rawValue {
             let result = try await xifanGet(SourcePolicyStore.shared.snapshot().xifan.portalPath, params: ["reqType": "duanjuCategory"])
@@ -406,9 +401,7 @@ public final class OtherSources {
             guard !out.isEmpty else { throw OtherSourceError.unavailable("河马没有返回可用题材") }
             items = out
         }
-        lock.lock()
-        genreCache[source] = (Date().addingTimeInterval(300), items)
-        lock.unlock()
+        lock.withLock { genreCache[source] = (Date().addingTimeInterval(300), items) }
         return items
     }
 
