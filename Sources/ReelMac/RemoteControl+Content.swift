@@ -327,7 +327,7 @@ extension AppState {
         let c = catalog
         let offset = max(0, offsetMs)
         let duration = (playbackDetail ?? detail)?.episodes.first(where: { $0.vid == vid })?.duration ?? 0
-        let local = DanmakuItem(id: "local-\(UUID().uuidString)", text: trimmed, offsetMs: offset,
+        var local = DanmakuItem(id: "local-\(UUID().uuidString)", text: trimmed, offsetMs: offset,
                                 color: nil, mode: nil, likes: 0, plusOnes: 0,
                                 createdAt: Int64(Date().timeIntervalSince1970), isMine: true, liked: false)
         return await withCheckedContinuation { cont in
@@ -337,11 +337,15 @@ extension AppState {
                     _ = try c.danmakuSend(id: id, vid: vid, text: trimmed, offsetMs: offset)
                     let refreshed = try? c.danmaku(id: id, vid: vid, durationSec: duration)
                     await MainActor.run {
-                        let active = (self.playbackDetail?.id == id)
-                            && (self.playbackDetail?.episodes.firstIndex(where: { $0.vid == vid }) == self.engine.meta.episodeIndex)
+                        let d = self.playbackDetail ?? self.detail
+                        let active = (d?.id == id)
+                            && (d?.episodes.firstIndex(where: { $0.vid == vid }) == self.engine.meta.episodeIndex)
                         if active {
+                            // 手机端用 extrapolated position 发送；若网络/暂停导致偏差过大，按电脑当前进度重新落点，保证能立即看到
+                            let nowMs = Int64(max(0, self.engine.currentTime) * 1000)
+                            if abs(local.offsetMs - nowMs) > 3000 { local.offsetMs = nowMs }
                             var items = refreshed?.items ?? self.danmaku
-                            let already = items.contains { ($0.isMine == true) && $0.text == trimmed && abs($0.offsetMs - offset) < 1500 }
+                            let already = items.contains { ($0.isMine == true) && $0.text == trimmed && abs($0.offsetMs - local.offsetMs) < 1500 }
                             if !already { items.append(local) }
                             self.danmaku = items
                         }

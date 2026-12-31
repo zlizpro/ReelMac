@@ -1801,7 +1801,7 @@ function RemotePage(){
   function moreSheet(){
     const dmInput=h('textarea',{placeholder:'发一条弹幕…',rows:1,style:'flex:1;min-width:0;border:1px solid var(--sep);border-radius:10px;background:var(--fill-2);color:var(--t1);padding:8px 10px;font-size:13px'});
     const dmBtn=h('button',{class:'btn btn-primary',text:'发弹幕'});
-    dmBtn.onclick=async()=>{const txt=dmInput.value.trim();if(!txt){toast('请输入弹幕内容');return}dmBtn.disabled=true;try{await api('/api/danmaku/send',{id:S.tv.id,vid:S.tv.vid||'',text:txt,offsetMs:Math.round((Number(S.tv.position)||0)*1000)});dmInput.value='';toast('弹幕已发送')}catch(e){toast(e.message)}finally{dmBtn.disabled=false}};
+    dmBtn.onclick=async()=>{const txt=dmInput.value.trim();if(!txt){toast('请输入弹幕内容');return}dmBtn.disabled=true;try{await api('/api/danmaku/send',{id:S.tv.id,vid:S.tv.vid||'',text:txt,offsetMs:Math.max(0,Math.round(position()))});dmInput.value='';toast('弹幕已发送')}catch(e){toast(e.message)}finally{dmBtn.disabled=false}};
     const dmRow=h('div',{style:'display:flex;gap:8px;align-items:center;padding:10px 14px'},dmInput,dmBtn);
     const auto=h('button',{class:'switch',role:'switch','aria-checked':String(!!S.tv.autoplay),'aria-label':'自动连播'});
     const lock=h('button',{class:'switch',role:'switch','aria-checked':String(!!S.tv.speedLocked),'aria-label':'换集保持倍速'});
