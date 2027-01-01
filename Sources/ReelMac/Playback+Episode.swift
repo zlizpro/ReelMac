@@ -138,6 +138,7 @@ extension AppState {
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
                                          gears: list)
+                        self.persistCurrentPlaybackNow(positionMs: Int64(max(0, effectiveResume)))
                         self.setErrorMessage(nil)
                         if !self.isPlayerDetached { self.path = [.detail(seriesID), .player(seriesID)] }
                         self.syncMenuConfig()
@@ -173,6 +174,7 @@ extension AppState {
                                                             cover: seriesCover,
                                                             episodeIndex: clamped, episodeNo: epNo),
                                          gears: list)
+                        self.persistCurrentPlaybackNow(positionMs: Int64(max(0, effectiveResume)))
                         self.setErrorMessage(nil)
                         if !self.isPlayerDetached { self.path = [.detail(seriesID), .player(seriesID)] }
                         self.syncMenuConfig()

@@ -343,9 +343,13 @@ public final class AppState: ObservableObject {
         engine.onFinalFailure = { [weak self] message in
             Task { @MainActor in self?.recoverFromPlaybackFailure(reason: message) }
         }
+        engine.onSnapshot = { [weak self] ms in
+            Task { @MainActor in self?.persistCurrentPlaybackNow(positionMs: ms) }
+        }
         engine.onProgressMs = { [weak self] ms in
             guard let self, let detail = self.playbackDetail ?? self.detail,
-                  self.engine.meta.episodeIndex < detail.episodes.count else { return }
+                  self.engine.meta.episodeIndex < detail.episodes.count,
+                  self.engine.state != .loading else { return }
             let ep = detail.episodes[self.engine.meta.episodeIndex]
             self.noteMergedDuration(self.engine.duration)
             self.maybeSkipOutro(detail: detail, epIndex: self.engine.meta.episodeIndex, ep: ep, ms: ms)
@@ -365,7 +369,7 @@ public final class AppState: ObservableObject {
                 let store = self.store
                 let refreshHistory = self.path.last?.isPlayer != true
                 let stateNow = self.engine.state
-                let activeNow = stateNow == .playing || stateNow == .paused || stateNow == .buffering || stateNow == .loading
+                let activeNow = stateNow == .playing || stateNow == .paused || stateNow == .buffering
                 let savedIdx = detail.episodes.firstIndex(where: { $0.index == ep.index })
                     ?? max(0, self.engine.meta.episodeIndex)
                 let lastPlay = activeNow ? LastPlayback(
@@ -375,7 +379,7 @@ public final class AppState: ObservableObject {
                 ) : nil
                 Task.detached { [weak self] in
                     guard let self else { return }
-                    store.recordProgress(entry)
+                    store.recordProgress(entry, force: true)
                     if let lastPlay { LastPlaybackStore.save(lastPlay) }
                     if refreshHistory {
                         let items = store.history()

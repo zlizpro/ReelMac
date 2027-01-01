@@ -355,7 +355,7 @@ public final class LocalStore {
     }
 
     /// 记录本地进度；`progressTime` 与收藏时间分开，避免播放把收藏排序顶乱。
-    public func recordProgress(_ entry: LibraryEntry) {
+    public func recordProgress(_ entry: LibraryEntry, force: Bool = false) {
         guard !entry.seriesId.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
@@ -365,7 +365,7 @@ public final class LocalStore {
         if let idx = snapshot.history.firstIndex(where: { $0.seriesId == e.seriesId }) {
             let old = snapshot.history[idx]
             // 冲突合并：只接受更靠后的集数，或同集更靠后的播放位置
-            let newer = e.episodeIndex > old.episodeIndex ||
+            let newer = force || e.episodeIndex > old.episodeIndex ||
                         (e.episodeIndex == old.episodeIndex && e.positionMs >= old.positionMs)
             if newer {
                 e.watchedMs = max(old.watchedMs, e.watchedMs)

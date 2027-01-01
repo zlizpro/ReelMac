@@ -65,6 +65,7 @@ public final class PlaybackEngine: ObservableObject {
     public var onFinalFailure: ((String) -> Void)?
     /// 每 ~0.5 秒回报一次播放进度（毫秒），供核心 progress.report 使用。
     public var onProgressMs: ((Int64) -> Void)?
+    public var onSnapshot: ((Int64) -> Void)?
 
     private let player = AVQueuePlayer()
     private var currentItem: AVPlayerItem?
@@ -231,6 +232,9 @@ public final class PlaybackEngine: ObservableObject {
 
     /// 停止并释放当前条目（投屏接收停止时清理独立播放引擎）。
     public func stop() {
+        if state == .playing || state == .paused || state == .buffering || state == .loading {
+            onSnapshot?(Int64(max(0, currentTime) * 1000))
+        }
         retryTask?.cancel()
         clearObservers()
         loadToken += 1
@@ -261,6 +265,9 @@ public final class PlaybackEngine: ObservableObject {
     }
 
     public func pause() {
+        if state == .playing || state == .buffering || state == .loading {
+            onSnapshot?(Int64(max(0, currentTime) * 1000))
+        }
         player.pause()
         if state == .playing || state == .buffering || state == .loading { state = .paused }
     }
@@ -276,6 +283,7 @@ public final class PlaybackEngine: ObservableObject {
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = target
         lastProgressReport = -1
+        onSnapshot?(Int64(max(0, target) * 1000))
     }
 
     private func applyPresentationSize(_ size: CGSize) {

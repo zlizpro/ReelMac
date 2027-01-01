@@ -47,7 +47,22 @@ public struct SeriesDetailView: View {
     }
 
     private var resume: (episodeIndex: Int, positionMs: Int)? {
-        state.store.resumePosition(seriesID)
+        // 当前播放器正在本剧时，优先用播放器当前分集/进度，避免历史记录滞后时续播按钮消失或指错集
+        if state.engine.meta.seriesId == seriesID, state.nowPlayingEpisodeNo > 0 {
+            switch state.engine.state {
+            case .playing, .paused, .buffering, .loading:
+                return (state.nowPlayingEpisodeNo, Int(max(0, state.engine.currentTime) * 1000))
+            default: break
+            }
+        }
+        if let r = state.store.resumePosition(seriesID), r.positionMs > 0 { return r }
+        if let last = state.resumePrompt, last.seriesId == seriesID, last.episodeNumber > 0 {
+            return (last.episodeNumber, Int(last.positionMs))
+        }
+        if let last = LastPlaybackStore.load(), last.seriesId == seriesID, last.episodeNumber > 0 {
+            return (last.episodeNumber, Int(last.positionMs))
+        }
+        return nil
     }
 
     public var body: some View {

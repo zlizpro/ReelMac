@@ -1,25 +1,62 @@
 import Foundation
+import GuoDuoKit
 import SwiftUI
 
 extension AppState {
+    /// 在起播、暂停、Seek、停止时立即落盘当前播放位置，避免等 2 秒轮询期间退出导致丢进度。
+    func persistCurrentPlaybackNow(positionMs: Int64? = nil) {
+        guard let d = playbackDetail ?? detail,
+              engine.meta.seriesId == d.id,
+              engine.meta.episodeIndex >= 0,
+              engine.meta.episodeIndex < d.episodes.count else { return }
+        let stateNow = engine.state
+        guard stateNow == .playing || stateNow == .paused || stateNow == .buffering || stateNow == .loading else { return }
+        let idx = engine.meta.episodeIndex
+        let ep = d.episodes[idx]
+        let ms = positionMs ?? Int64(max(0, engine.currentTime) * 1000)
+        let entry = LibraryEntry(seriesId: d.id, title: d.title, cover: d.cover ?? "", vid: ep.vid,
+                                 episodeIndex: ep.index, episodeCount: d.episodeCount,
+                                 positionMs: Int(ms), durationMs: Int(max(0, engine.duration) * 1000))
+        let last = LastPlayback(seriesId: d.id, title: d.title, cover: d.cover ?? "",
+                                episodeIndex: idx, episodeNumber: ep.index,
+                                positionMs: Int64(max(0, ms)), updatedAt: Date().timeIntervalSince1970)
+        let store = self.store
+        let refreshHistory = path.last?.isPlayer != true
+        Task.detached { [weak self] in
+            store.recordProgress(entry, force: true)
+            LastPlaybackStore.save(last)
+            if refreshHistory {
+                let items = store.history()
+                await MainActor.run { self?.historyItems = items }
+            }
+        }
+    }
+
     public func loadResumePromptIfNeeded() {
         guard resumePrompt == nil else { return }
-        if let last = LastPlaybackStore.load() {
-            resumePrompt = last
-            return
-        }
-        // 兼容从旧版本升级/文件被清理的情况：last-playback.json 不存在时，从本地观看历史恢复上次播放。
+        let fileItem = LastPlaybackStore.load()
+        // 兼容旧版本升级/文件滞后：历史通常是最近播放写入的，比较两者更新时间，取更新的那条。
         let candidates = store.history().filter {
             !$0.seriesId.isEmpty && !$0.title.isEmpty && $0.episodeIndex > 0 && $0.positionMs >= 5000
         }
-        guard let e = candidates.max(by: { ($0.progressTime > 0 ? $0.progressTime : $0.time) < ($1.progressTime > 0 ? $1.progressTime : $1.time) }) else { return }
-        let updatedAt: Double = {
-            let ms = e.progressTime > 0 ? e.progressTime : e.time
-            return ms > 10_000_000_000 ? Double(ms) / 1000 : Double(ms)
-        }()
-        let item = LastPlayback(seriesId: e.seriesId, title: e.title, cover: e.cover,
-                                episodeIndex: max(0, e.episodeIndex - 1), episodeNumber: e.episodeIndex,
-                                positionMs: Int64(max(0, e.positionMs)), updatedAt: updatedAt)
+        var historyItem: LastPlayback?
+        if let e = candidates.max(by: { ($0.progressTime > 0 ? $0.progressTime : $0.time) < ($1.progressTime > 0 ? $1.progressTime : $1.time) }) {
+            let updatedAt: Double = {
+                let ms = e.progressTime > 0 ? e.progressTime : e.time
+                return ms > 10_000_000_000 ? Double(ms) / 1000 : Double(ms)
+            }()
+            historyItem = LastPlayback(seriesId: e.seriesId, title: e.title, cover: e.cover,
+                                       episodeIndex: max(0, e.episodeIndex - 1), episodeNumber: e.episodeIndex,
+                                       positionMs: Int64(max(0, e.positionMs)), updatedAt: updatedAt)
+        }
+        let chosen: LastPlayback?
+        switch (fileItem, historyItem) {
+        case let (f?, h?): chosen = h.updatedAt > f.updatedAt ? h : f
+        case let (f?, nil): chosen = f
+        case let (nil, h?): chosen = h
+        default: chosen = nil
+        }
+        guard let item = chosen else { return }
         resumePrompt = item
         LastPlaybackStore.save(item)
     }
