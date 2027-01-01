@@ -6,7 +6,22 @@ extension AppState {
         guard resumePrompt == nil else { return }
         if let last = LastPlaybackStore.load() {
             resumePrompt = last
+            return
         }
+        // 兼容从旧版本升级/文件被清理的情况：last-playback.json 不存在时，从本地观看历史恢复上次播放。
+        let candidates = store.history().filter {
+            !$0.seriesId.isEmpty && !$0.title.isEmpty && $0.episodeIndex > 0 && $0.positionMs >= 5000
+        }
+        guard let e = candidates.max(by: { ($0.progressTime > 0 ? $0.progressTime : $0.time) < ($1.progressTime > 0 ? $1.progressTime : $1.time) }) else { return }
+        let updatedAt: Double = {
+            let ms = e.progressTime > 0 ? e.progressTime : e.time
+            return ms > 10_000_000_000 ? Double(ms) / 1000 : Double(ms)
+        }()
+        let item = LastPlayback(seriesId: e.seriesId, title: e.title, cover: e.cover,
+                                episodeIndex: max(0, e.episodeIndex - 1), episodeNumber: e.episodeIndex,
+                                positionMs: Int64(max(0, e.positionMs)), updatedAt: updatedAt)
+        resumePrompt = item
+        LastPlaybackStore.save(item)
     }
 
     public func continueLastPlayback(_ item: LastPlayback) {
