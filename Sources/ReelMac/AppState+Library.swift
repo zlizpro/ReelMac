@@ -173,3 +173,79 @@ extension AppState {
         }
     }
 }
+
+
+// MARK: - 本地数据备份
+
+private struct ReelMacBackupFile: Codable {
+    var format: String = "reelmac-backup"
+    var version: Int = 1
+    var exportedAt: Double = Date().timeIntervalSince1970
+    var appVersion: String = ""
+    var favorites: [LibraryEntry] = []
+    var history: [LibraryEntry] = []
+    var prefs: AppPreferences = AppPreferences()
+}
+
+extension AppState {
+    public func exportLibraryBackup() {
+        let panel = NSSavePanel()
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmm"
+        panel.title = "导出幕客数据备份"
+        panel.nameFieldStringValue = "幕客备份-\(f.string(from: Date())).json"
+        panel.allowedFileTypes = ["json"]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        var prefs = self.prefs
+        prefs.usageConsent = true
+        let backup = ReelMacBackupFile(
+            appVersion: (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "",
+            favorites: store.favorites(),
+            history: store.history(),
+            prefs: prefs
+        )
+        do {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            enc.dateEncodingStrategy = .millisecondsSince1970
+            let data = try enc.encode(backup)
+            try data.write(to: url, options: .atomic)
+            showNotice("已导出备份：收藏 \(backup.favorites.count) 部，历史 \(backup.history.count) 条", seconds: 2.8)
+        } catch {
+            showNotice("导出备份失败：\(error.localizedDescription)", seconds: 2.8)
+        }
+    }
+
+    public func importLibraryBackup() {
+        let panel = NSOpenPanel()
+        panel.title = "选择幕客数据备份"
+        panel.allowedFileTypes = ["json"]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .millisecondsSince1970
+            let backup = try dec.decode(ReelMacBackupFile.self, from: data)
+            guard backup.format == "reelmac-backup" else {
+                showNotice("不是有效的幕客备份文件", seconds: 2.6)
+                return
+            }
+            let alert = NSAlert()
+            alert.messageText = "导入本地数据备份？"
+            alert.informativeText = "将覆盖本机的收藏（\(backup.favorites.count) 部）、历史（\(backup.history.count) 条）和设置；不会修改账号登录状态。"
+            alert.addButton(withTitle: "导入并覆盖")
+            alert.addButton(withTitle: "取消")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            var prefs = backup.prefs
+            prefs.usageConsent = true
+            store.restoreBackup(favorites: backup.favorites, history: backup.history, prefs: prefs)
+            favorites = backup.favorites
+            historyItems = backup.history
+            updatePrefs { _ in }
+            clearCommentsState()
+            showNotice("已导入备份：收藏 \(backup.favorites.count) 部，历史 \(backup.history.count) 条", seconds: 2.8)
+        } catch {
+            showNotice("导入备份失败：\(error.localizedDescription)", seconds: 2.8)
+        }
+    }
+}

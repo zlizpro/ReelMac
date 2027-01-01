@@ -320,6 +320,15 @@ public final class LocalStore {
         persistLocked()
     }
 
+    /// 从本地备份恢复收藏 / 历史 / 偏好（不涉及账号登录和云端）。
+    public func restoreBackup(favorites: [LibraryEntry], history: [LibraryEntry], prefs: AppPreferences) {
+        lock.lock(); defer { lock.unlock() }
+        snapshot.fav = favorites
+        snapshot.history = history
+        snapshot.prefs = prefs
+        persistLocked()
+    }
+
     public func clearLibrary() {
         lock.lock(); defer { lock.unlock() }
         snapshot.fav = []

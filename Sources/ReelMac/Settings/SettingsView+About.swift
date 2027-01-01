@@ -36,6 +36,13 @@ extension SettingsView {
                         .disabled(state.pendingSyncCount == 0)
                 }
                 divider()
+                row("数据备份", subtitle: "导出 / 导入本机收藏、观看历史和偏好设置") {
+                    HStack(spacing: 6) {
+                        ghostButton("导出备份…") { state.exportLibraryBackup() }
+                        ghostButton("导入备份…") { state.importLibraryBackup() }
+                    }
+                }
+                divider()
                 row("清理缓存", subtitle: "清除封面与页面缓存，不影响账号和下载") {
                     ghostButton("清理") {
                         PageCache.clearAll()
