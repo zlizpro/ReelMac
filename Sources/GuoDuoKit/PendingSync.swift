@@ -15,12 +15,16 @@ public struct PendingSyncOp: Codable, Equatable, Sendable, Identifiable {
     public var title: String?
     public var cover: String?
     public var episodeCount: Int?
+    public var attempts: Int?
+    public var lastError: String?
+    public var lastTriedAt: Double?
 
     public init(id: String = UUID().uuidString, kind: String, seriesId: String,
                 add: Bool? = nil, timestamp: Double = Date().timeIntervalSince1970,
                 accountId: String? = nil,
                 vid: String? = nil, episodeIndex: Int? = nil, positionMs: Int? = nil,
-                title: String? = nil, cover: String? = nil, episodeCount: Int? = nil) {
+                title: String? = nil, cover: String? = nil, episodeCount: Int? = nil,
+                attempts: Int? = nil, lastError: String? = nil, lastTriedAt: Double? = nil) {
         self.id = id
         self.kind = kind
         self.seriesId = seriesId
@@ -33,6 +37,9 @@ public struct PendingSyncOp: Codable, Equatable, Sendable, Identifiable {
         self.title = title
         self.cover = cover
         self.episodeCount = episodeCount
+        self.attempts = attempts
+        self.lastError = lastError
+        self.lastTriedAt = lastTriedAt
     }
 }
 

@@ -9,6 +9,8 @@ extension AppState {
     // MARK: - 账号 / 收藏 / 历史
 
     public func loadAccount() {
+        accountLoadGeneration += 1
+        let generation = accountLoadGeneration
         let c = catalog
         Task.detached { [weak self] in
             guard let self else { return }
@@ -47,6 +49,7 @@ extension AppState {
             let upcomingFinal = upcomingRes
             let flushedFinal = flushedCount
             await MainActor.run {
+                guard self.accountLoadGeneration == generation else { return }
                 self.meInfo = me
                 self.accounts = accountsRes
                 self.pendingSyncCount = PendingSyncStore.shared.count(for: me?.accountId ?? "")
@@ -256,5 +259,21 @@ extension AppState {
         cloudRefreshInFlight = true
         lastCloudRefreshAt = now
         loadAccount()
+    }
+}
+
+
+extension AppState {
+    public func refreshCloudLibraryNow() {
+        guard isLoggedIn else {
+            showNotice("请先登录后刷新官方历史/收藏", seconds: 2.2)
+            return
+        }
+        guard !cloudRefreshInFlight else {
+            showNotice("正在从官方刷新…", seconds: 1.6)
+            return
+        }
+        showNotice("正在从官方刷新历史/收藏…", seconds: 1.8)
+        refreshCloudLibraryIfNeeded(force: true)
     }
 }

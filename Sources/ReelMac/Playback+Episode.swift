@@ -119,7 +119,12 @@ extension AppState {
             return Int64(max(0, r.positionMs))
         }()
         let introMs = Int64(max(0, prefs.skipBySeries[seriesID]?.introSeconds ?? 0) * 1000)
-        let effectiveResume: Int64 = (startAtMs == nil && introMs > 0 && resume <= introMs) ? introMs : resume
+        var normalizedResume = resume
+        // 对齐绿果 TV：片尾最后 1.5 秒内视作已看完，当集从头开始，避免停在最后一秒
+        if epDuration > 0 && normalizedResume >= Int64(epDuration) * 1000 - 1500 {
+            normalizedResume = 0
+        }
+        let effectiveResume: Int64 = (startAtMs == nil && introMs > 0 && normalizedResume <= introMs) ? introMs : normalizedResume
         lastOutroSkippedKey = ""
         Task.detached { [weak self] in
             guard let self else { return }

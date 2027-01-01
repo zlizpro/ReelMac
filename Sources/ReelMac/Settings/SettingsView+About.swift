@@ -31,9 +31,18 @@ extension SettingsView {
                     }
                 }
                 divider()
-                row("云端同步", subtitle: state.pendingSyncCount > 0 ? "待同步 \(state.pendingSyncCount) 条离线变更（收藏/历史/进度）" : "离线变更会自动同步到账号") {
-                    ghostButton("立即同步") { state.syncPendingNow() }
-                        .disabled(state.pendingSyncCount == 0)
+                row("云端同步", subtitle: {
+                    if state.pendingSyncCount > 0 {
+                        let extra = state.pendingSyncDetail.map { "（\($0)）" } ?? ""
+                        return "待同步 \(state.pendingSyncCount) 条离线变更（收藏/历史/进度）\(extra)"
+                    }
+                    return "离线变更会自动同步，也可从官方重新拉取历史/收藏"
+                }()) {
+                    HStack(spacing: 6) {
+                        ghostButton("立即同步") { state.syncPendingNow() }
+                            .disabled(state.pendingSyncCount == 0)
+                        ghostButton("从官方刷新") { state.refreshCloudLibraryNow() }
+                    }
                 }
                 divider()
                 row("数据备份", subtitle: "导出 / 导入本机收藏、观看历史和偏好设置") {

@@ -266,6 +266,19 @@ public final class LocalStore {
         var fav: [LibraryEntry] = []
         var history: [LibraryEntry] = []
         var prefs: AppPreferences = AppPreferences()
+        var historyDeletedAt: [String: Int64] = [:]
+
+        enum CodingKeys: String, CodingKey { case fav, history, prefs, historyDeletedAt }
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            fav = (try? c.decodeIfPresent([LibraryEntry].self, forKey: .fav)) ?? []
+            history = (try? c.decodeIfPresent([LibraryEntry].self, forKey: .history)) ?? []
+            prefs = (try? c.decodeIfPresent(AppPreferences.self, forKey: .prefs)) ?? AppPreferences()
+            historyDeletedAt = (try? c.decodeIfPresent([String: Int64].self, forKey: .historyDeletedAt)) ?? [:]
+        }
     }
 
     private let lock = NSLock()
@@ -333,6 +346,7 @@ public final class LocalStore {
         lock.lock(); defer { lock.unlock() }
         snapshot.fav = []
         snapshot.history = []
+        snapshot.historyDeletedAt = [:]
         persistLocked()
     }
 
@@ -362,6 +376,7 @@ public final class LocalStore {
         var e = entry
         if e.time == 0 { e.time = now }
         e.progressTime = now
+        snapshot.historyDeletedAt.removeValue(forKey: e.seriesId)
         if let idx = snapshot.history.firstIndex(where: { $0.seriesId == e.seriesId }) {
             let old = snapshot.history[idx]
             // 冲突合并：只接受更靠后的集数，或同集更靠后的播放位置
@@ -384,6 +399,12 @@ public final class LocalStore {
         var merged: [String: LibraryEntry] = [:]
         for e in snapshot.history { merged[e.seriesId] = e }
         for e in items {
+            if let deletedAt = snapshot.historyDeletedAt[e.seriesId] {
+                // 云端口径的 progressTime 可能是秒或毫秒，统一比较；删除前的旧记录不复活
+                let cloudMs = e.progressTime > 10_000_000_000 ? e.progressTime : e.progressTime * 1000
+                if cloudMs <= deletedAt { continue }
+                snapshot.historyDeletedAt.removeValue(forKey: e.seriesId)
+            }
             if let old = merged[e.seriesId], old.progressTime > e.progressTime { continue }
             merged[e.seriesId] = e
         }
@@ -394,7 +415,13 @@ public final class LocalStore {
     public func deleteHistory(_ id: String) {
         lock.lock(); defer { lock.unlock() }
         snapshot.history.removeAll { $0.seriesId == id }
+        snapshot.historyDeletedAt[id] = Int64(Date().timeIntervalSince1970 * 1000)
         persistLocked()
+    }
+
+    public func historyDeletedAt(_ id: String) -> Int64? {
+        lock.lock(); defer { lock.unlock() }
+        return snapshot.historyDeletedAt[id]
     }
 
     public func completed(_ id: String, knownEpisodeCount: Int? = nil) -> Bool {

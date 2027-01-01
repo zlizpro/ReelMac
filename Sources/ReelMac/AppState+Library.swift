@@ -31,8 +31,14 @@ extension AppState {
 
     public func refreshPendingSyncCount() {
         let key = isLoggedIn ? (meInfo?.accountId ?? "") : ""
-        let n = PendingSyncStore.shared.count(for: key)
-        if pendingSyncCount != n { pendingSyncCount = n }
+        let ops = PendingSyncStore.shared.all(for: key)
+        if pendingSyncCount != ops.count { pendingSyncCount = ops.count }
+        if let failed = ops.last(where: { ($0.lastError ?? "").isEmpty == false }) {
+            let detail = "重试 \(failed.attempts ?? 0) 次：" + (failed.lastError ?? "")
+            if pendingSyncDetail != detail { pendingSyncDetail = detail }
+        } else if pendingSyncDetail != nil {
+            pendingSyncDetail = nil
+        }
     }
 
     func pushFavoriteToCloud(_ id: String, add: Bool) {
@@ -95,7 +101,9 @@ extension AppState {
         guard !ops.isEmpty else { return (0, 0) }
         var remaining: [PendingSyncOp] = []
         var sent = 0
-        for op in ops {
+        for var op in ops {
+            op.attempts = (op.attempts ?? 0) + 1
+            op.lastTriedAt = Date().timeIntervalSince1970
             do {
                 switch op.kind {
                 case "favorite":
@@ -110,12 +118,17 @@ extension AppState {
                         cover: op.cover ?? "", episodeCount: op.episodeCount ?? 0,
                         accountId: accountId.isEmpty ? nil : accountId
                     )
-                    if !synced { remaining.append(op); continue }
+                    if !synced {
+                        op.lastError = "仅保存到本地（云端暂未确认）"
+                        remaining.append(op); continue
+                    }
                 default:
                     continue
                 }
+                op.lastError = nil
                 sent += 1
             } catch {
+                op.lastError = error.localizedDescription
                 remaining.append(op)
             }
         }

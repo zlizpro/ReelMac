@@ -131,6 +131,7 @@ public final class AppState: ObservableObject {
     @Published public var accountSwitchingId: String?
     @Published public var loginAddAccount = false
     @Published public var pendingSyncCount = 0
+    @Published public var pendingSyncDetail: String?
     @Published public var reopenAccountSwitcherAfterLogin = false
     var accountSwitchInProgress = false
     @Published public var favorites: [LibraryEntry] = []
@@ -247,6 +248,7 @@ public final class AppState: ObservableObject {
     var commentsContextSeriesID = ""
     var commentsContextVid = ""
     var cloudRefreshInFlight = false
+    var accountLoadGeneration = 0
     var lastCloudRefreshAt: TimeInterval = 0
     var cloudRefreshTimer: Timer?
     var cloudRefreshObserver: NSObjectProtocol?
