@@ -153,18 +153,21 @@ extension AppState {
     }
 
     public func prefetchDetailForContinue(_ id: String) {
-        guard !id.isEmpty, !OtherSources.isOther(id), warmDetailLookup(id) == nil else { return }
+        guard !id.isEmpty, !OtherSources.isOther(id), warmDetailLookup(id) == nil,
+              !warmPrefetching.contains(id) else { return }
+        warmPrefetching.insert(id)
         let c = catalog
         let quality = prefs.quality
         Task.detached { [weak self] in
             guard let self else { return }
-            guard let detail = try? c.detail(id: id) else { return }
-            let seasons = (try? c.seasons(id: id)) ?? []
-            if let ep = detail.episodes.first, !ep.vid.isEmpty {
+            let detail = try? c.detail(id: id)
+            let seasons = detail == nil ? [] : ((try? c.seasons(id: id)) ?? [])
+            if let ep = detail?.episodes.first, !ep.vid.isEmpty {
                 _ = try? c.play(vid: ep.vid, quality: quality)
             }
             await MainActor.run {
-                self.storeWarmDetail(id: id, detail: detail, seasons: seasons)
+                self.warmPrefetching.remove(id)
+                if let detail { self.storeWarmDetail(id: id, detail: detail, seasons: seasons) }
             }
         }
     }

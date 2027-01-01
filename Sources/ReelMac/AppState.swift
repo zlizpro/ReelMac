@@ -255,6 +255,7 @@ public final class AppState: ObservableObject {
     var homeFeedToken = 0
     var warmDetails: [String: (detail: Detail, seasons: [Season], at: Date)] = [:]
     var warmOrder: [String] = []
+    var warmPrefetching = Set<String>()
 
     public init() {
         StartupTrace.mark("stateInitStart")
