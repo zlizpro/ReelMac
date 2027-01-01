@@ -21,6 +21,7 @@ extension AppState {
                 danmaku = []
                 clearCommentsState()
                 path = [.detail(id)]
+                syncSidebarResumeForOpenedSeries(id)
                 if startAt > 0 { showNotice("从上次观看位置继续") }
             } catch {
                 if token == openSeriesToken { setErrorMessage(error.localizedDescription) }
@@ -35,6 +36,7 @@ extension AppState {
             danmaku = []
             clearCommentsState()
             path = [.detail(id)]
+            syncSidebarResumeForOpenedSeries(id)
             if let firstVid = warm.detail.episodes.first?.vid, !firstVid.isEmpty {
                 loadFirstComments(seriesId: warm.detail.id, firstVid: firstVid, token: token)
             }
@@ -52,6 +54,7 @@ extension AppState {
             danmaku = []
             clearCommentsState()
             path = [.detail(id)]
+            syncSidebarResumeForOpenedSeries(id)
             // 首集评论异步加载，避免在主线程做核心/网络调用造成打开详情卡顿。
             if let firstVid = d.episodes.first?.vid, !firstVid.isEmpty {
                 loadFirstComments(seriesId: d.id, firstVid: firstVid, token: token)

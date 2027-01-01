@@ -74,6 +74,26 @@ extension AppState {
         LastPlaybackStore.save(item)
     }
 
+    /// 打开某部剧详情（未播放）时，让侧边栏的「上次播放」卡片同步显示该剧的历史记录。
+    func syncSidebarResumeForOpenedSeries(_ seriesID: String) {
+        switch engine.state {
+        case .playing, .paused, .buffering, .loading: return
+        default: break
+        }
+        if let w = store.watched(seriesID), w.episodeIndex > 0, !w.title.isEmpty {
+            let item = LastPlayback(seriesId: w.seriesId, title: w.title, cover: w.cover,
+                                    episodeIndex: max(0, w.episodeIndex - 1), episodeNumber: w.episodeIndex,
+                                    positionMs: Int64(max(0, w.positionMs)), updatedAt: Date().timeIntervalSince1970)
+            resumePrompt = item
+            syncMenuConfig()
+            return
+        }
+        if let last = LastPlaybackStore.load(), last.seriesId == seriesID {
+            resumePrompt = last
+            syncMenuConfig()
+        }
+    }
+
     /// 官方历史合并完成后，用更新时间最新的历史刷新侧边栏「上次播放」卡片。
     public func refreshResumePromptFromHistoryIfNeeded() {
         guard engine.state != .playing, engine.state != .paused, engine.state != .buffering, engine.state != .loading else { return }
