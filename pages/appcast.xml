@@ -3,22 +3,21 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.25</title>
-            <pubDate>Fri, 01 Jan 2027 12:17:28 +0800</pubDate>
-            <sparkle:version>28</sparkle:version>
-            <sparkle:shortVersionString>0.3.25</sparkle:shortVersionString>
+            <title>0.3.26</title>
+            <pubDate>Fri, 01 Jan 2027 13:35:34 +0800</pubDate>
+            <sparkle:version>29</sparkle:version>
+            <sparkle:shortVersionString>0.3.26</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.25 (build 28)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.26 (build 29)
 
-续播可靠性 + 官方同步增强版。
+独立播放窗口尺寸修复。
 
-- 续播入口统一：详情页/历史/收藏/继续观看/侧边栏，带分集和时间；不弹窗
-- 修复重启续播回到第 1 集与位置混乱；起播/暂停/Seek/停止立即串行落盘
-- 官方历史/收藏 5 分钟 + 回前台刷新，设置可手动「从官方刷新」
-- 历史删除墓碑、账号 generation 防串号、离线重试详情
+- 独立播放窗口改为观察视频真实比例（PlaybackEngine.presentationSize），横屏视频加载后立即放大到合适尺寸
+- 普通独立播放窗口默认 80% × 88%，自动独立窗口（切换栏目时）默认 50% × 72%
+- 竖屏短剧保持原始比例并提高最小宽度，画面不拉伸
 - 107 条测试通过
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.25/ReelMac-0.3.25.dmg" length="14923502" type="application/octet-stream" sparkle:edSignature="E6/NfZAbLougn8cMGir+IlIcl+UXHOr98bhVBA5kepUDHBigzffq1K+9LdYu6vkn/yf5bnfObohlMX1QdQNSCw=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.26/ReelMac-0.3.26.dmg" length="14923885" type="application/octet-stream" sparkle:edSignature="omcrTwJiSGCyiTzkpv9B62H9p8prWqWiP4H7EK8nJC6a0+LQ6SkJtgwl336yi5vXXB9n3lMFM7oIsWm+D76wAA=="/>
         </item>
     </channel>
 </rss>
