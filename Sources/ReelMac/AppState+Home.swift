@@ -47,6 +47,7 @@ extension AppState {
         homeBoardsInFlight = true
         defer { homeBoardsInFlight = false }
         let c = catalog
+        if force { await Task.detached { c.invalidateFeedCache() }.value }
         async let heroTask = Task.detached { Array(((try? c.rank(board: "ranklist_hot_sc").items) ?? []).prefix(5)) }.value
         async let hotTask = Task.detached { (try? c.rank(board: "ranklist_hot_play_sc").items) ?? [] }.value
         async let newTask = Task.detached { (try? c.rank(board: "ranklist_new_rank_sc").items) ?? [] }.value

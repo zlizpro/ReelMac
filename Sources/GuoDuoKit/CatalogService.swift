@@ -48,8 +48,19 @@ public final class CatalogService {
         return page.page
     }
 
+    /// 清空核心的榜单/推荐 feed 缓存：通过触发 feedCacheTtlSecs 变更让核心 evict rank:* 缓存。
+    public func invalidateFeedCache() {
+        _ = try? raw("core.options.set", params: ["feedCacheTtlSecs": 179])
+        _ = try? raw("core.options.set", params: ["feedCacheTtlSecs": 180])
+    }
+
     public func rank(board: String = "", offset: Int = 0, session: String = "") throws -> ItemPage {
         try call("rank", params: ["board": board, "offset": offset, "session": session], as: ItemPage.self)
+    }
+
+    public func rankFresh(board: String = "", offset: Int = 0, session: String = "") throws -> ItemPage {
+        if offset == 0 { invalidateFeedCache() }
+        return try rank(board: board, offset: offset, session: session)
     }
 
     public func categoryList(type: String = "all", board: String = "",

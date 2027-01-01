@@ -1464,7 +1464,7 @@ function HomePage(){
     st.advance=()=>{if(st.feed<FEEDS.length-1){st.feed++;st.offset=0;st.session='';return true}return false};
     const first=st.feed===0&&st.offset===0;
     let j;
-    try{j=await api('/api/home?board='+BOARD.rec+'&filter='+FEEDS[st.feed]+'&offset='+st.offset+'&session='+encodeURIComponent(st.session),null,signal)}
+    try{j=await api('/api/home?board='+BOARD.rec+'&filter='+FEEDS[st.feed]+'&offset='+st.offset+'&session='+encodeURIComponent(st.session)+(st.offset===0?'&fresh=1':''),null,signal)}
     catch(e){if(first&&!hero.querySelector('img'))heroWrap.hidden=true;throw e}
     if(first){heroWrap.hidden=false;renderHero((j.items||[]).slice(0,5));return {...j,items:(j.items||[]).slice(5)}}
     return j;
@@ -1491,7 +1491,7 @@ function HomePage(){
   hero.replaceChildren(h('div',{class:'hero-card'}),h('div',{class:'hero-card'}));
   async function rail(host,board,count,rank){
     host.replaceChildren(...Array.from({length:4},skeletonTile));
-    try{const j=await api('/api/home?board='+board+'&filter=&offset=0&session=');const items=(j.items||[]).slice(0,count);
+    try{const j=await api('/api/home?board='+board+'&filter=&offset=0&session=&fresh=1');const items=(j.items||[]).slice(0,count);
       if(!items.length)throw Error();host.replaceChildren(...items.map((s,n)=>tile(s,rank?{rank:n+1}:{})))}
     catch(_){host.closest('section').hidden=true}
   }

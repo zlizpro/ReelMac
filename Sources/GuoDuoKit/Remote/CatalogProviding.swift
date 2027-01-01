@@ -10,6 +10,15 @@ public protocol CatalogProviding {
     func detail(id: String, lite: Bool) throws -> Detail
     func seasons(id: String, quick: Bool) throws -> [Season]
     func raw(_ action: String, params: [String: Any]) throws -> [String: Any]
+    func invalidateFeedCache()
+    func rankFresh(board: String, offset: Int, session: String) throws -> ItemPage
+}
+
+public extension CatalogProviding {
+    func invalidateFeedCache() {}
+    func rankFresh(board: String, offset: Int, session: String) throws -> ItemPage {
+        try rank(board: board, offset: offset, session: session)
+    }
 }
 
 extension CatalogService: CatalogProviding {}

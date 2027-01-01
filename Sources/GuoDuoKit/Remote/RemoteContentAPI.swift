@@ -21,8 +21,11 @@ public enum RemoteContentAPI {
                     }
                 }
                 let page: ItemPage
+                let wantFresh = offset == 0 && (query["fresh"] == "1" || query["refresh"] == "1")
+                if wantFresh { await Task.detached { catalog.invalidateFeedCache() }.value }
                 if filter.isEmpty {
-                    page = try catalog.rank(board: board, offset: offset, session: session)
+                    page = try (wantFresh ? catalog.rankFresh(board: board, offset: offset, session: session)
+                                          : catalog.rank(board: board, offset: offset, session: session))
                 } else {
                     page = try catalog.categoryList(type: "all", board: board,
                                                     selected: ["精选": filter],
