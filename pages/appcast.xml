@@ -3,20 +3,20 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.22</title>
-            <pubDate>Fri, 01 Jan 2027 10:55:19 +0800</pubDate>
-            <sparkle:version>25</sparkle:version>
-            <sparkle:shortVersionString>0.3.22</sparkle:shortVersionString>
+            <title>0.3.23</title>
+            <pubDate>Fri, 01 Jan 2027 11:07:23 +0800</pubDate>
+            <sparkle:version>26</sparkle:version>
+            <sparkle:shortVersionString>0.3.23</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.22 (build 25)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.23 (build 26)
 
-首页继续观看加速 + 上次播放侧边栏卡片。
+首页数据刷新与全屏布局修复。
 
-- 详情打开不再等待季信息；继续观看前 3 部和 hero 首部提前预热；悬停预热去重
-- 播放进度保存到 last-playback.json；重新打开在侧边栏显示「上次播放」卡片，一键续播，不再弹窗
+- 首页强制刷新不再被普通刷新抢占丢弃
+- 「为你推荐」按实际列数填充两行，全屏/宽屏不再出现右侧空白
 - 107 条测试通过
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.22/ReelMac-0.3.22.dmg" length="14874831" type="application/octet-stream" sparkle:edSignature="xHlqQWZUsYD1ODHkjp/hIJOxKO0y90HJbk3AftteK/HXOuET4zaMv2ZUS9032U4oOYAVIECmCw6oHiCrc3S0Ag=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.23/ReelMac-0.3.23.dmg" length="14887841" type="application/octet-stream" sparkle:edSignature="zO+2HMOnziBuqCM1k3iLVbvPLre3FMmRrrYJaamVDQCWDpOUqaVvJZIsd+1MFbLeU4Yn+dGkbfJFrEUWfdPwCQ=="/>
         </item>
     </channel>
 </rss>
