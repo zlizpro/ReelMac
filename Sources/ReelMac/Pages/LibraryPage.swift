@@ -123,7 +123,8 @@ public struct LibraryPageView: View {
                                                     title: e.title.isEmpty ? "未命名" : e.title)
                                                 .aspectRatio(3 / 4, contentMode: .fit)
                                             if e.episodeIndex > 0 {
-                                                Text("看到第 \(e.episodeIndex) 集")
+                                                let total = max(0, e.positionMs / 1000)
+                                                Text(e.positionMs > 0 ? "看到第 \(e.episodeIndex) 集 · \(String(format: "%d:%02d", total / 60, total % 60))" : "看到第 \(e.episodeIndex) 集")
                                                     .font(.system(size: 10, weight: .medium))
                                                     .foregroundStyle(.white)
                                                     .padding(.horizontal, 6).padding(.vertical, 2)

@@ -62,7 +62,16 @@ public struct SeriesDetailView: View {
         if let last = LastPlaybackStore.load(), last.seriesId == seriesID, last.episodeNumber > 0 {
             return (last.episodeNumber, Int(last.positionMs))
         }
+        // 只要本地/官方历史里有本剧记录，即使接近片尾或进度为 0，也保留「续播当前集」入口
+        if let w = state.store.watched(seriesID), w.episodeIndex > 0 {
+            return (w.episodeIndex, max(0, w.positionMs))
+        }
         return nil
+    }
+
+    private func resumeTimeText(_ ms: Int) -> String {
+        let total = max(0, ms / 1000)
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 
     public var body: some View {
@@ -203,7 +212,7 @@ public struct SeriesDetailView: View {
                             Button {
                                 state.playEpisode(resumeIndex, startAtMs: Int64(resume.positionMs))
                             } label: {
-                                Label("续播第 \(resume.episodeIndex) 集", systemImage: "clock.arrow.circlepath")
+                                Label("续播第 \(resume.episodeIndex) 集 · \(resumeTimeText(resume.positionMs))", systemImage: "clock.arrow.circlepath")
                             }
                             .buttonStyle(RMGhostButtonStyle())
                         }
