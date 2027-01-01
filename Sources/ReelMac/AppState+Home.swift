@@ -41,11 +41,22 @@ extension AppState {
 
     /// 首页横排数据：5 分钟 TTL + in-flight 防重；手动刷新/过期才重新请求。
     public func refreshHomeBoardsIfNeeded(force: Bool = false) async {
-        if homeBoardsInFlight { return }
+        if homeBoardsInFlight {
+            // 首页 .task 可能先发起了普通刷新，此时启动后的强制刷新不能直接丢掉；
+            // 标记 pending，当前请求结束后再执行一次绕过核心缓存的强制刷新。
+            if force { homeBoardsPendingForce = true }
+            return
+        }
         let now = Date().timeIntervalSince1970
         if !force && now - lastHomeBoardsRefreshAt < 300 { return }
         homeBoardsInFlight = true
-        defer { homeBoardsInFlight = false }
+        defer {
+            homeBoardsInFlight = false
+            if homeBoardsPendingForce {
+                homeBoardsPendingForce = false
+                Task { await self.refreshHomeBoardsIfNeeded(force: true) }
+            }
+        }
         let c = catalog
         if force { await Task.detached { c.invalidateFeedCache() }.value }
         async let heroTask = Task.detached { Array(((try? c.rank(board: "ranklist_hot_sc").items) ?? []).prefix(5)) }.value

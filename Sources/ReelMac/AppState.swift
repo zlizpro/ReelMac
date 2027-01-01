@@ -250,6 +250,7 @@ public final class AppState: ObservableObject {
      var openSeriesToken = 0
      var playRequestToken = 0
     var homeBoardsInFlight = false
+    var homeBoardsPendingForce = false
     var lastHomeBoardsRefreshAt: TimeInterval = 0
     let homeCacheURL: URL
     let rankCacheURL: URL
