@@ -366,9 +366,11 @@ public final class AppState: ObservableObject {
                 let refreshHistory = self.path.last?.isPlayer != true
                 let stateNow = self.engine.state
                 let activeNow = stateNow == .playing || stateNow == .paused || stateNow == .buffering || stateNow == .loading
+                let savedIdx = detail.episodes.firstIndex(where: { $0.index == ep.index })
+                    ?? max(0, self.engine.meta.episodeIndex)
                 let lastPlay = activeNow ? LastPlayback(
                     seriesId: detail.id, title: detail.title, cover: detail.cover ?? "",
-                    episodeIndex: max(0, self.engine.meta.episodeIndex), episodeNumber: ep.index,
+                    episodeIndex: max(0, savedIdx), episodeNumber: ep.index,
                     positionMs: Int64(max(0, ms)), updatedAt: now
                 ) : nil
                 Task.detached { [weak self] in

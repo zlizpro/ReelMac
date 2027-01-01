@@ -179,14 +179,17 @@ struct ContinueCard: View {
 
     private func play() {
         let id = item.seriesId
-        let resumeAt = Int64(item.positionMs ?? 0)
+        let itemPos = Int64(item.positionMs ?? 0)
+        let itemIdx = max(0, (item.episodeIndex ?? 1) - 1)
         Task {
-            await state.openSeries(id: id, resumeAtMs: resumeAt)
+            await state.openSeries(id: id, resumeAtMs: itemPos)
             guard state.detail?.id == id else { return }
+            // 本地历史接近片尾时 resumePosition 会返回 nil，不能因此退回第 1 集；
+            // 优先用历史记录，否则至少沿用卡片自己的分集和进度。
             if let resume = state.store.resumePosition(id), resume.episodeIndex > 0 {
                 state.playEpisode(resume.episodeIndex - 1, startAtMs: Int64(resume.positionMs))
             } else {
-                state.playEpisode(0)
+                state.playEpisode(itemIdx, startAtMs: itemPos)
             }
         }
     }

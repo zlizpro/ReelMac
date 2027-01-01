@@ -13,8 +13,11 @@ extension AppState {
         resumePrompt = nil
         Task { @MainActor in
             await openSeries(id: item.seriesId, resumeAtMs: item.positionMs)
-            guard detail?.id == item.seriesId else { return }
-            playEpisode(item.episodeIndex, startAtMs: item.positionMs, usePlaybackContext: false)
+            guard let d = detail, d.id == item.seriesId else { return }
+            // 用分集编号兜底校正，避免保存的 0-based index 和最新分集列表错位时播到第 1 集
+            let idx = d.episodes.firstIndex(where: { $0.index == item.episodeNumber })
+                ?? min(max(0, item.episodeIndex), max(0, d.episodes.count - 1))
+            playEpisode(idx, startAtMs: item.positionMs, usePlaybackContext: false)
         }
     }
 
