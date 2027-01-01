@@ -3,20 +3,20 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.23</title>
-            <pubDate>Fri, 01 Jan 2027 11:07:23 +0800</pubDate>
-            <sparkle:version>26</sparkle:version>
-            <sparkle:shortVersionString>0.3.23</sparkle:shortVersionString>
+            <title>0.3.24</title>
+            <pubDate>Fri, 01 Jan 2027 11:15:11 +0800</pubDate>
+            <sparkle:version>27</sparkle:version>
+            <sparkle:shortVersionString>0.3.24</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.23 (build 26)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.24 (build 27)
 
-首页数据刷新与全屏布局修复。
+上次播放恢复修复。
 
-- 首页强制刷新不再被普通刷新抢占丢弃
-- 「为你推荐」按实际列数填充两行，全屏/宽屏不再出现右侧空白
+- 重启后继续观看不再退回第 1 集，按分集编号/卡片进度续播
+- 升级后 last-playback.json 缺失时从本地观看历史恢复侧边栏「上次播放」卡片
 - 107 条测试通过
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.23/ReelMac-0.3.23.dmg" length="14887841" type="application/octet-stream" sparkle:edSignature="zO+2HMOnziBuqCM1k3iLVbvPLre3FMmRrrYJaamVDQCWDpOUqaVvJZIsd+1MFbLeU4Yn+dGkbfJFrEUWfdPwCQ=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.24/ReelMac-0.3.24.dmg" length="14892219" type="application/octet-stream" sparkle:edSignature="lnP+KS78sHEpjfh5v/5hK46+H7UnpE0tLfekV+Foa7sLJ2299G1PTDcSCXp4Fzf7yFvHVqaAUKXMOGz1Wol/CA=="/>
         </item>
     </channel>
 </rss>
