@@ -3,22 +3,20 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.21</title>
-            <pubDate>Fri, 01 Jan 2027 10:44:12 +0800</pubDate>
-            <sparkle:version>24</sparkle:version>
-            <sparkle:shortVersionString>0.3.21</sparkle:shortVersionString>
+            <title>0.3.22</title>
+            <pubDate>Fri, 01 Jan 2027 10:55:19 +0800</pubDate>
+            <sparkle:version>25</sparkle:version>
+            <sparkle:shortVersionString>0.3.22</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.21 (build 24)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.22 (build 25)
 
-短剧体验打磨版。
+首页继续观看加速 + 上次播放侧边栏卡片。
 
-- 首页与手机遥控器数据及时性：核心 feed 缓存失效、遥控 fresh=1、首页刷新按钮
-- 评论区：展开全部、分页加载、总数、评分/点赞/日期、点赞与回复
-- 下载：单集剧集导出/检查、检查全部已下载剧集、其他片源下载保护
-- 数据备份：导出 / 导入本机收藏、观看历史和偏好设置
+- 详情打开不再等待季信息；继续观看前 3 部和 hero 首部提前预热；悬停预热去重
+- 播放进度保存到 last-playback.json；重新打开在侧边栏显示「上次播放」卡片，一键续播，不再弹窗
 - 107 条测试通过
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.21/ReelMac-0.3.21.dmg" length="14817187" type="application/octet-stream" sparkle:edSignature="q4arxZNyf4VnbPMOlpgChowYSGlC9uOjioihqIdrRQLU0Tro9SHadjoo/F00Y1Dw8lBGxnbWJRocCS1Tv9F5Aw=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.22/ReelMac-0.3.22.dmg" length="14874831" type="application/octet-stream" sparkle:edSignature="xHlqQWZUsYD1ODHkjp/hIJOxKO0y90HJbk3AftteK/HXOuET4zaMv2ZUS9032U4oOYAVIECmCw6oHiCrc3S0Ag=="/>
         </item>
     </channel>
 </rss>
