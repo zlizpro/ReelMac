@@ -1470,8 +1470,15 @@ function HomePage(){
     return j;
   }});
   const recSec=h('section',{class:'section'},h('div',{class:'section-head'},h('h2',{text:'为你推荐'})),feed.el);
+  function reload(){
+    feed.reset();
+    loadContinue();
+    rail(hotRail,BOARD.hot,10,true);
+    rail(newRail,BOARD.fresh,12,false);
+  }
+  const refreshBtn=h('button',{class:'link',text:'刷新',style:'font-size:13px;padding:6px 8px',onclick:reload});
   const el=h('section',{class:'page home'},
-    navbar({left:[h('div',{class:'brand'},h('img',{src:'/reelmac-icon.png',alt:''}),h('b',{},'幕客'))],right:[searchBtn()]}),
+    navbar({left:[h('div',{class:'brand'},h('img',{src:'/reelmac-icon.png',alt:''}),h('b',{},'幕客'))],right:[refreshBtn,searchBtn()]}),
     heroWrap,contSec,hotSec,newSec,recSec);
   function renderHero(items){
     hero.replaceChildren(...items.map(s=>{
@@ -1501,12 +1508,12 @@ function HomePage(){
     catch(_){contSec.hidden=true}
   }
   let started=false;
-  return {el,tab:'home',title:'首页',show(){if(!started){started=true;feed.reset();setTimeout(()=>rail(hotRail,BOARD.hot,10,true),120);setTimeout(()=>rail(newRail,BOARD.fresh,12,false),240)}loadContinue()}};
+  return {el,tab:'home',title:'首页',show(){if(!started){started=true;feed.reset();setTimeout(()=>rail(hotRail,BOARD.hot,10,true),120);setTimeout(()=>rail(newRail,BOARD.fresh,12,false),240);loadContinue()}else{reload()}}};
 }
 
 function BoardPage(route){
   const names={[BOARD.hot]:'热播榜',[BOARD.fresh]:'新剧上线',[BOARD.rec]:'推荐'};const name=names[route.board]||'榜单';
-  const feed=pagedGrid({fetch:(st,signal)=>api('/api/home?board='+route.board+'&filter=&offset='+st.offset+'&session='+encodeURIComponent(st.session),null,signal)});
+  const feed=pagedGrid({fetch:(st,signal)=>api('/api/home?board='+route.board+'&filter=&offset='+st.offset+'&session='+encodeURIComponent(st.session)+(st.offset===0?'&fresh=1':''),null,signal)});
   const el=h('section',{class:'page'},navbar({title:name,left:[backBtn()]}),feed.el);
   let started=false;return {el,title:name,show(){if(!started){started=true;feed.reset()}},destroy:feed.destroy};
 }
