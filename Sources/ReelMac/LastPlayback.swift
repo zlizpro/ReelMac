@@ -38,12 +38,13 @@ public enum LastPlaybackStore {
             try? FileManager.default.removeItem(at: fileURL)
             return nil
         }
-        guard !item.seriesId.isEmpty, !item.title.isEmpty, item.positionMs >= 5000 else { return nil }
+        guard !item.seriesId.isEmpty, !item.title.isEmpty, item.positionMs >= 0 else { return nil }
         return item
     }
 
     public static func save(_ item: LastPlayback) {
         guard let data = try? JSONEncoder().encode(item) else { return }
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: fileURL, options: .atomic)
     }
 

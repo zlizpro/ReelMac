@@ -50,7 +50,7 @@ extension AppState {
         let fileItem = LastPlaybackStore.load()
         // 兼容旧版本升级/文件滞后：历史通常是最近播放写入的，比较两者更新时间，取更新的那条。
         let candidates = store.history().filter {
-            !$0.seriesId.isEmpty && !$0.title.isEmpty && $0.episodeIndex > 0 && $0.positionMs >= 5000
+            !$0.seriesId.isEmpty && !$0.title.isEmpty && $0.episodeIndex > 0 && $0.positionMs >= 0
         }
         var historyItem: LastPlayback?
         if let e = candidates.max(by: { ($0.progressTime > 0 ? $0.progressTime : $0.time) < ($1.progressTime > 0 ? $1.progressTime : $1.time) }) {
@@ -98,7 +98,7 @@ extension AppState {
     public func refreshResumePromptFromHistoryIfNeeded() {
         guard engine.state != .playing, engine.state != .paused, engine.state != .buffering, engine.state != .loading else { return }
         let candidates = store.history().filter {
-            !$0.seriesId.isEmpty && !$0.title.isEmpty && $0.episodeIndex > 0 && $0.positionMs >= 5000
+            !$0.seriesId.isEmpty && !$0.title.isEmpty && $0.episodeIndex > 0 && $0.positionMs >= 0
         }
         guard let e = candidates.max(by: {
             ($0.progressTime > 0 ? $0.progressTime : $0.time) < ($1.progressTime > 0 ? $1.progressTime : $1.time)
