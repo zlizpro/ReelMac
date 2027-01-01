@@ -234,6 +234,10 @@ public struct DownloadsPageView: View {
                                 }
                             }
                             Menu("导出 / 检查") {
+                                Button("检查全部已下载剧集") {
+                                    state.auditAllDownloads()
+                                }
+                                Divider()
                                 ForEach(ownedSeries, id: \.id) { item in
                                     Button("导出《\(item.title)》弹幕/评论（\(item.count) 集）") {
                                         state.exportDownloadSidecars(seriesId: item.id, seriesTitle: item.title)

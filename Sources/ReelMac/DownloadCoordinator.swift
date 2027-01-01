@@ -281,6 +281,65 @@ public final class DownloadCoordinator: ObservableObject {
         }
     }
 
+    /// 一次检查所有已完成下载的剧：缺失集 + 本地文件缺失，结果合并到 auditText。
+    public func auditAllSeries() {
+        let completed = tasks.filter { $0.status == "completed" }
+        guard !completed.isEmpty else {
+            onNotice("还没有已完成的下载任务", 2.2)
+            return
+        }
+        var groups: [String: (title: String, items: [DownloadTaskItem])] = [:]
+        for t in completed {
+            let id = t.seriesId ?? ""
+            guard !id.isEmpty else { continue }
+            let old = groups[id] ?? (t.seriesTitle ?? id, [])
+            groups[id] = (old.title, old.items + [t])
+        }
+        guard !groups.isEmpty else {
+            onNotice("没有可检查的剧集", 2.2)
+            return
+        }
+        let c = catalog
+        Task.detached { [weak self] in
+            let fm = FileManager.default
+            var lines: [String] = []
+            for (sid, group) in groups.sorted(by: { $0.value.title < $1.value.title }) {
+                var present: [Int] = []
+                var missingFiles: [Int] = []
+                for t in group.items {
+                    let ep = t.episodeIndex ?? 0
+                    if let p = t.savePath, !p.isEmpty, fm.fileExists(atPath: p) { present.append(ep) }
+                    else { missingFiles.append(ep) }
+                }
+                var missingEps: [Int] = []
+                var totalDesc = "总集数未知"
+                if let d = try? c.detail(id: sid, lite: true) {
+                    let expected = d.episodes.map { $0.index }.filter { $0 > 0 }
+                    if !expected.isEmpty {
+                        let got = Set(present)
+                        missingEps = expected.filter { !got.contains($0) }
+                        totalDesc = "共 \(expected.count) 集"
+                    }
+                }
+                func epList(_ arr: [Int]) -> String {
+                    let sorted = Array(Set(arr)).sorted()
+                    let shown = sorted.prefix(16).map { "第\($0)集" }.joined(separator: "、")
+                    return sorted.count > 16 ? shown + " 等 \(sorted.count) 集" : shown
+                }
+                var parts = ["《\(group.title)》\(totalDesc)，已有 \(present.count) 集"]
+                parts.append(missingEps.isEmpty ? "分集完整" : "缺 \(missingEps.count) 集：\(epList(missingEps))")
+                if !missingFiles.isEmpty { parts.append("本地文件缺失 \(missingFiles.count) 集：\(epList(missingFiles))") }
+                lines.append(parts.joined(separator: "；"))
+            }
+            let text = lines.joined(separator: "\n")
+            await MainActor.run {
+                guard let self else { return }
+                self.auditText = text
+                self.onNotice("已检查 \(groups.count) 部已下载剧集，详见下载页", 2.8)
+            }
+        }
+    }
+
     /// 重新关联已移动/重命名的下载文件：在下载目录查找同名或含 vid 的文件，并在原路径建立符号链接。
     public func relinkSeries(seriesId: String, seriesTitle: String) {
         let completed = tasks.filter { $0.seriesId == seriesId && $0.status == "completed" }

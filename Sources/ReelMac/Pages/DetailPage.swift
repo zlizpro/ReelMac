@@ -310,7 +310,18 @@ public struct SeriesDetailView: View {
                             .background(Color.rmSurface2, in: Circle())
                             .overlay(Circle().stroke(Color.rmBorder, lineWidth: 1))
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(c.user ?? "观众").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.rmText)
+                            HStack(spacing: 6) {
+                                Text(c.user ?? "观众").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.rmText)
+                                if let score = c.score, !score.isEmpty {
+                                    Text("评分 \(score)").font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                                }
+                                if let likes = c.likes, likes > 0 {
+                                    Text("\(likes) 赞").font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                                }
+                                if let ts = c.createdAt, ts > 0 {
+                                    Text(commentDateText(ts)).font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                                }
+                            }
                             Text(CommentEmoji.render(c.text ?? "")).font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
                         }
                         Spacer(minLength: 0)
@@ -378,6 +389,13 @@ public struct SeriesDetailView: View {
             .background(Color.rmSurface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.rmBorder, lineWidth: 1))
         }
+    }
+
+    private func commentDateText(_ ts: Int64) -> String {
+        let seconds = ts > 10_000_000_000 ? Double(ts) / 1000 : Double(ts)
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date(timeIntervalSince1970: seconds))
     }
 
     private func formatPlays(_ p: Int64) -> String {
