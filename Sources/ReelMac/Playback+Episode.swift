@@ -89,6 +89,7 @@ extension AppState {
         guard let detail = chosen else { return }
         guard index >= 0, index < detail.episodes.count else { return }
         if !usePlaybackContext && isPlayerDetached { isPlayerDetached = false }
+        resumePrompt = nil
         playbackDetail = detail
         if prefs.mergeEpisodes { rebuildMergedPlan() }
         let clamped = index

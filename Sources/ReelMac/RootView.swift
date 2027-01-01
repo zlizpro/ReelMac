@@ -148,9 +148,6 @@ public struct RootView: View {
         .sheet(item: $state.castPairRequest) { req in
             CastPairPromptView(state: state, request: req)
         }
-        .sheet(item: $state.resumePrompt) { item in
-            ResumePlaybackPromptView(state: state, item: item)
-        }
         .overlay {
             if state.castSession != nil {
                 CastPlayerOverlay(state: state)
@@ -578,7 +575,10 @@ private struct NowPlayingSidebarCard: View {
         }
     }
 
+    private var lastPlayback: LastPlayback? { isLive ? nil : state.resumePrompt }
+
     private var statusText: String {
+        if lastPlayback != nil { return L10n.t("可继续") }
         switch engine.state {
         case .playing: return L10n.t("播放中")
         case .paused: return L10n.t("已暂停")
@@ -589,24 +589,49 @@ private struct NowPlayingSidebarCard: View {
     }
 
     private var title: String {
+        if let last = lastPlayback {
+            return last.title.isEmpty ? L10n.t("上次播放") : last.title
+        }
         let t = state.playbackDetail?.title ?? engine.meta.title
         return t.isEmpty ? L10n.t("正在播放") : t
     }
 
     private var cover: String {
-        state.playbackDetail?.cover ?? engine.meta.cover
+        if let last = lastPlayback { return last.cover }
+        return state.playbackDetail?.cover ?? engine.meta.cover
+    }
+
+    private var episodeNo: Int {
+        if let last = lastPlayback { return max(1, last.episodeNumber) }
+        return max(1, engine.meta.episodeNo > 0 ? engine.meta.episodeNo : engine.meta.episodeIndex + 1)
     }
 
     private var isDetached: Bool { state.isPlayerDetached }
 
+    private func primaryAction() {
+        if let last = lastPlayback {
+            state.continueLastPlayback(last)
+        } else {
+            state.openNowPlaying()
+        }
+    }
+
+    private func toggleAction() {
+        if let last = lastPlayback {
+            state.continueLastPlayback(last)
+        } else {
+            state.remoteTogglePlay()
+        }
+    }
+
     var body: some View {
-        if isLive {
+        if isLive || lastPlayback != nil {
             if collapsed {
-                Button { state.openNowPlaying() } label: {
+                Button { primaryAction() } label: {
                     RMCover(urlString: cover, title: title, cornerRadius: 6)
                         .frame(width: 40, height: 54)
                         .overlay(alignment: .bottomTrailing) {
-                            Image(systemName: engine.state == .playing ? "waveform" : "pause.fill")
+                            Image(systemName: lastPlayback != nil ? "play.fill" : (engine.state == .playing ? "waveform" : "pause.fill"))
                                 .font(.system(size: 8, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(3)
@@ -617,12 +642,17 @@ private struct NowPlayingSidebarCard: View {
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
-                .help(L10n.t("正在播放"))
+                .help(L10n.t(lastPlayback != nil ? "继续上次播放" : "正在播放"))
+                .contextMenu {
+                    if lastPlayback != nil {
+                        Button(L10n.t("不再提示")) { state.dismissResumePrompt(clear: true) }
+                    }
+                }
             } else {
                 VStack(alignment: .leading, spacing: 7) {
                     HStack(spacing: 5) {
-                        Circle().fill(Color.rmAccent).frame(width: 6, height: 6)
-                        Text(L10n.t("正在播放"))
+                        Circle().fill(lastPlayback != nil ? Color.rmMuted : Color.rmAccent).frame(width: 6, height: 6)
+                        Text(L10n.t(lastPlayback != nil ? "上次播放" : "正在播放"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Color.rmSecondary)
                         Spacer(minLength: 0)
@@ -631,7 +661,7 @@ private struct NowPlayingSidebarCard: View {
                             .foregroundStyle(Color.rmAccent)
                     }
                     HStack(spacing: 6) {
-                        Button { state.openNowPlaying() } label: {
+                        Button { primaryAction() } label: {
                             HStack(spacing: 8) {
                                 RMCover(urlString: cover, title: title, cornerRadius: 5)
                                     .frame(width: 36, height: 48)
@@ -640,8 +670,7 @@ private struct NowPlayingSidebarCard: View {
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundStyle(Color.rmText)
                                         .lineLimit(1)
-                                    let epNo = engine.meta.episodeNo > 0 ? engine.meta.episodeNo : engine.meta.episodeIndex + 1
-                                    Text(L10n.format("第 %d 集", max(1, epNo)))
+                                    Text(L10n.format("第 %d 集", episodeNo))
                                         .font(.system(size: 9))
                                         .foregroundStyle(Color.rmSecondary)
                                         .lineLimit(1)
@@ -651,19 +680,19 @@ private struct NowPlayingSidebarCard: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(isDetached ? L10n.t("显示独立播放器") : L10n.t("回到播放页"))
+                        .help(lastPlayback != nil ? L10n.t("继续上次播放") : (isDetached ? L10n.t("显示独立播放器") : L10n.t("回到播放页")))
 
                         VStack(spacing: 4) {
-                            Button { state.remoteTogglePlay() } label: {
-                                Image(systemName: engine.state == .playing ? "pause.fill" : "play.fill")
+                            Button { toggleAction() } label: {
+                                Image(systemName: lastPlayback != nil ? "play.fill" : (engine.state == .playing ? "pause.fill" : "play.fill"))
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(Color.rmText)
                                     .frame(width: 24, height: 21)
                                     .background(Color.rmSurface2, in: RoundedRectangle(cornerRadius: 5))
                             }
                             .buttonStyle(.plain)
-                            .help(engine.state == .playing ? L10n.t("暂停") : L10n.t("继续播放"))
-                            if isDetached {
+                            .help(lastPlayback != nil ? L10n.t("继续播放") : (engine.state == .playing ? L10n.t("暂停") : L10n.t("继续播放")))
+                            if isDetached && lastPlayback == nil {
                                 Button { state.attachPlayer() } label: {
                                     Image(systemName: "rectangle.compress.vertical")
                                         .font(.system(size: 10, weight: .semibold))
@@ -683,6 +712,11 @@ private struct NowPlayingSidebarCard: View {
                     .stroke(Color.rmBorder, lineWidth: 1))
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)
+                .contextMenu {
+                    if lastPlayback != nil {
+                        Button(L10n.t("不再提示")) { state.dismissResumePrompt(clear: true) }
+                    }
+                }
             }
         }
     }
