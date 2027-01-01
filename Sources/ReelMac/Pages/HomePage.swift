@@ -12,11 +12,17 @@ public struct HomeShelfView: View {
     @State private var heroHovering = false
     @State private var heroMaxPixel = 1400
     @State private var recommendOffset = 0
+    @State private var recommendGridWidth: CGFloat = 0
 
     private var recommendItems: [Series] {
         if !state.homeDeck.shown.isEmpty { return state.homeDeck.shown }
         let items = state.home?.forYou.items ?? []
         return items.isEmpty ? state.rankItems : items
+    }
+
+    private var recommendColumnCount: Int {
+        let w = recommendGridWidth > 0 ? recommendGridWidth : 1200
+        return max(2, min(8, Int((w + 16) / (148 + 16))))
     }
 
     private var heroItems: [Series] {
@@ -153,23 +159,24 @@ public struct HomeShelfView: View {
 
     @ViewBuilder
     private var recommendGrid: some View {
+        let pageCount = recommendColumnCount * 2
         let pageItems: [Series] = {
             let all = recommendItems
-            if all.count <= 12 { return all }
+            if all.count <= pageCount { return all }
             let start = recommendOffset % all.count
             let slice = Array(all.dropFirst(start))
-            let first = Array(slice.prefix(12))
-            if first.count < 12 { return first + Array(all.prefix(12 - first.count)) }
+            let first = Array(slice.prefix(pageCount))
+            if first.count < pageCount { return first + Array(all.prefix(pageCount - first.count)) }
             return first
         }()
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("为你推荐").font(.system(size: 15, weight: .semibold)).foregroundStyle(Color.rmText)
                 Spacer()
-                if recommendItems.count > 12 {
+                if recommendItems.count > pageCount {
                     Button("换一批") {
                         withAnimation(.easeInOut(duration: 0.18)) {
-                            recommendOffset = (recommendOffset + 12) % recommendItems.count
+                            recommendOffset = (recommendOffset + pageCount) % recommendItems.count
                         }
                     }
                     .buttonStyle(.plain)
@@ -191,11 +198,19 @@ public struct HomeShelfView: View {
                         .overlay(Text("暂无内容").font(.system(size: 12)).foregroundStyle(Color.rmSecondary))
                 }
             } else {
-                LazyVGrid(columns: RMVGRID.adaptive, alignment: .leading, spacing: 18) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: recommendColumnCount),
+                          alignment: .leading, spacing: 18) {
                     ForEach(pageItems) { s in
                         PosterCard(state: state, series: s)
                     }
                 }
+                .background(GeometryReader { geo in
+                    Color.clear
+                        .onAppear { recommendGridWidth = geo.size.width }
+                        .onChange(of: geo.size.width) { w in
+                            if abs(w - recommendGridWidth) > 1 { recommendGridWidth = w }
+                        }
+                })
             }
         }
     }
