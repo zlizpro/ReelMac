@@ -2,9 +2,23 @@ import Foundation
 import GuoDuoKit
 import SwiftUI
 
+private let playbackPersistQueue = DispatchQueue(label: "dev.zliz.reelmac.playback-persist")
+
 extension AppState {
+    func enqueuePlaybackPersist(entry: LibraryEntry, last: LastPlayback?, refreshHistory: Bool) {
+        let store = self.store
+        playbackPersistQueue.async { [weak self] in
+            store.recordProgress(entry, force: true)
+            if let last { LastPlaybackStore.save(last) }
+            if refreshHistory {
+                let items = store.history()
+                Task { @MainActor in self?.historyItems = items }
+            }
+        }
+    }
+
     /// 在起播、暂停、Seek、停止时立即落盘当前播放位置，避免等 2 秒轮询期间退出导致丢进度。
-    func persistCurrentPlaybackNow(positionMs: Int64? = nil) {
+    func persistCurrentPlaybackNow(positionMs: Int64? = nil, wait: Bool = false) {
         guard let d = playbackDetail ?? detail,
               engine.meta.seriesId == d.id,
               engine.meta.episodeIndex >= 0,
@@ -20,15 +34,14 @@ extension AppState {
         let last = LastPlayback(seriesId: d.id, title: d.title, cover: d.cover ?? "",
                                 episodeIndex: idx, episodeNumber: ep.index,
                                 positionMs: Int64(max(0, ms)), updatedAt: Date().timeIntervalSince1970)
-        let store = self.store
         let refreshHistory = path.last?.isPlayer != true
-        Task.detached { [weak self] in
-            store.recordProgress(entry, force: true)
-            LastPlaybackStore.save(last)
-            if refreshHistory {
-                let items = store.history()
-                await MainActor.run { self?.historyItems = items }
+        if wait {
+            playbackPersistQueue.sync {
+                store.recordProgress(entry, force: true)
+                LastPlaybackStore.save(last)
             }
+        } else {
+            enqueuePlaybackPersist(entry: entry, last: last, refreshHistory: refreshHistory)
         }
     }
 

@@ -68,7 +68,7 @@ extension AppState {
     }
 
     public func stop() {
-        persistCurrentPlaybackNow()
+        persistCurrentPlaybackNow(wait: true)
         careTimer?.invalidate()
         coreUpdate.stop()
         sourcePolicyTask?.cancel()

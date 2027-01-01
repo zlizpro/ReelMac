@@ -366,7 +366,6 @@ public final class AppState: ObservableObject {
                                          cover: detail.cover ?? "", vid: ep.vid,
                                          episodeIndex: ep.index, episodeCount: detail.episodeCount,
                                          positionMs: Int(ms), durationMs: Int(durationMs))
-                let store = self.store
                 let refreshHistory = self.path.last?.isPlayer != true
                 let stateNow = self.engine.state
                 let activeNow = stateNow == .playing || stateNow == .paused || stateNow == .buffering
@@ -377,15 +376,7 @@ public final class AppState: ObservableObject {
                     episodeIndex: max(0, savedIdx), episodeNumber: ep.index,
                     positionMs: Int64(max(0, ms)), updatedAt: now
                 ) : nil
-                Task.detached { [weak self] in
-                    guard let self else { return }
-                    store.recordProgress(entry, force: true)
-                    if let lastPlay { LastPlaybackStore.save(lastPlay) }
-                    if refreshHistory {
-                        let items = store.history()
-                        await MainActor.run { self.historyItems = items }
-                    }
-                }
+                self.enqueuePlaybackPersist(entry: entry, last: lastPlay, refreshHistory: refreshHistory)
             }
 
             // 云端进度上报：后台线程，最多每 10 秒一次，换集时立即上报。
