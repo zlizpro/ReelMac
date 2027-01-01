@@ -3,20 +3,22 @@
     <channel>
         <title>ReelMac</title>
         <item>
-            <title>0.3.24</title>
-            <pubDate>Fri, 01 Jan 2027 11:15:11 +0800</pubDate>
-            <sparkle:version>27</sparkle:version>
-            <sparkle:shortVersionString>0.3.24</sparkle:shortVersionString>
+            <title>0.3.25</title>
+            <pubDate>Fri, 01 Jan 2027 12:17:28 +0800</pubDate>
+            <sparkle:version>28</sparkle:version>
+            <sparkle:shortVersionString>0.3.25</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.24 (build 27)
+            <description sparkle:format="markdown"><![CDATA[# 幕客 0.3.25 (build 28)
 
-上次播放恢复修复。
+续播可靠性 + 官方同步增强版。
 
-- 重启后继续观看不再退回第 1 集，按分集编号/卡片进度续播
-- 升级后 last-playback.json 缺失时从本地观看历史恢复侧边栏「上次播放」卡片
+- 续播入口统一：详情页/历史/收藏/继续观看/侧边栏，带分集和时间；不弹窗
+- 修复重启续播回到第 1 集与位置混乱；起播/暂停/Seek/停止立即串行落盘
+- 官方历史/收藏 5 分钟 + 回前台刷新，设置可手动「从官方刷新」
+- 历史删除墓碑、账号 generation 防串号、离线重试详情
 - 107 条测试通过
 ]]></description>
-            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.24/ReelMac-0.3.24.dmg" length="14892219" type="application/octet-stream" sparkle:edSignature="lnP+KS78sHEpjfh5v/5hK46+H7UnpE0tLfekV+Foa7sLJ2299G1PTDcSCXp4Fzf7yFvHVqaAUKXMOGz1Wol/CA=="/>
+            <enclosure url="https://github.com/zlizpro/ReelMac/releases/download/v0.3.25/ReelMac-0.3.25.dmg" length="14923502" type="application/octet-stream" sparkle:edSignature="E6/NfZAbLougn8cMGir+IlIcl+UXHOr98bhVBA5kepUDHBigzffq1K+9LdYu6vkn/yf5bnfObohlMX1QdQNSCw=="/>
         </item>
     </channel>
 </rss>
