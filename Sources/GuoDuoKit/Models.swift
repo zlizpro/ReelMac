@@ -283,9 +283,12 @@ public struct CommentItem: Codable, Identifiable, Sendable {
     public var diggCount: Int64?
     public var createdAt: Int64?
     public var user: String?
+    public var liked: Bool?
+    public var isMine: Bool?
+    public var replyCount: Int?
 
     enum CodingKeys: String, CodingKey {
-        case id, text, score, likes, createdAt, user
+        case id, text, score, likes, createdAt, user, liked, isMine, replyCount
         case diggCount = "digg_count"
     }
 }

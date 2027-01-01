@@ -110,6 +110,64 @@ extension AppState {
         commentsContextVid = ""
     }
 
+    public func reloadComments() {
+        guard !commentsContextSeriesID.isEmpty, !commentsContextVid.isEmpty,
+              !OtherSources.isOther(commentsContextSeriesID) else { return }
+        let c = catalog
+        let sid = commentsContextSeriesID
+        let vid = commentsContextVid
+        Task.detached { [weak self] in
+            let res = try? c.comments(id: sid, vid: vid)
+            await MainActor.run {
+                guard let self else { return }
+                guard self.commentsContextSeriesID == sid, self.commentsContextVid == vid else { return }
+                if let res { self.applyCommentPage(res, seriesID: sid, vid: vid, append: false) }
+            }
+        }
+    }
+
+    public func toggleCommentLike(commentId: String, currentlyLiked: Bool) {
+        guard isLoggedIn else { showNotice("请先登录后点赞", seconds: 2.2); return }
+        guard !OtherSources.isOther(commentsContextSeriesID) else { return }
+        let target = !currentlyLiked
+        let c = catalog
+        Task.detached { [weak self] in
+            do {
+                _ = try c.raw("comments.like", params: ["commentId": commentId, "liked": target])
+                await MainActor.run { self?.reloadComments() }
+            } catch {
+                await MainActor.run { self?.showNotice("点赞失败：\(error.localizedDescription)", seconds: 2.4) }
+            }
+        }
+    }
+
+    public func replyToComment(commentId: String, text raw: String) {
+        guard isLoggedIn else { showNotice("请先登录后回复", seconds: 2.2); return }
+        guard !OtherSources.isOther(commentsContextSeriesID),
+              !commentsContextSeriesID.isEmpty, !commentsContextVid.isEmpty else {
+            showNotice("当前分集暂不支持回复", seconds: 2.2); return
+        }
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { showNotice("回复内容不能为空", seconds: 2); return }
+        guard text.count <= 500 else { showNotice("回复最多 500 字", seconds: 2); return }
+        let c = catalog
+        let sid = commentsContextSeriesID
+        let vid = commentsContextVid
+        Task.detached { [weak self] in
+            do {
+                _ = try c.raw("comments.reply", params: [
+                    "seriesId": sid, "vid": vid, "commentId": commentId, "text": text, "images": [],
+                ])
+                await MainActor.run {
+                    self?.showNotice("回复已发送", seconds: 2.2)
+                    self?.reloadComments()
+                }
+            } catch {
+                await MainActor.run { self?.showNotice("回复失败：\(error.localizedDescription)", seconds: 2.4) }
+            }
+        }
+    }
+
     public func loadMoreComments() {
         guard !commentsLoadingMore, commentsHasMore,
               let cursor = commentsCursor, !cursor.isEmpty,

@@ -37,6 +37,8 @@ public struct SeriesDetailView: View {
     @State private var showDownloadOptions = false
     @State private var showAllComments = false
     @State private var showEpisodePicker = false
+    @State private var replyTarget: CommentItem?
+    @State private var replyDraft = ""
 
     private var loading: Bool { state.detail?.id != seriesID }
 
@@ -76,6 +78,26 @@ public struct SeriesDetailView: View {
                 await state.openSeries(id: seriesID)
             }
             if state.isLoggedIn { state.loadReservations() }
+        }
+        .sheet(item: $replyTarget) { target in
+            VStack(alignment: .leading, spacing: 12) {
+                Text("回复 \(target.user ?? "观众")").font(.system(size: 15, weight: .semibold))
+                TextField("写回复…", text: $replyDraft)
+                    .textFieldStyle(.roundedBorder)
+                HStack {
+                    Spacer()
+                    Button("取消") { replyTarget = nil }
+                        .buttonStyle(RMGhostButtonStyle())
+                    Button("发送回复") {
+                        state.replyToComment(commentId: target.id, text: replyDraft)
+                        replyTarget = nil
+                    }
+                    .buttonStyle(RMPrimaryButtonStyle())
+                    .disabled(replyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+            .padding(18)
+            .frame(width: 420)
         }
         .sheet(isPresented: $showEpisodePicker) {
             if let d = state.detail, d.id == seriesID {
@@ -323,6 +345,31 @@ public struct SeriesDetailView: View {
                                 }
                             }
                             Text(CommentEmoji.render(c.text ?? "")).font(.system(size: 12)).foregroundStyle(Color.rmSecondary)
+                            HStack(spacing: 12) {
+                                Button {
+                                    state.toggleCommentLike(commentId: c.id, currentlyLiked: c.liked ?? false)
+                                } label: {
+                                    Label("\(c.likes ?? 0)", systemImage: (c.liked == true) ? "heart.fill" : "heart")
+                                        .font(.system(size: 10))
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle((c.liked == true) ? Color.red : Color.rmMuted)
+                                .disabled(!state.isLoggedIn || OtherSources.isOther(d.id))
+                                Button {
+                                    replyTarget = c
+                                    replyDraft = ""
+                                } label: {
+                                    Label("回复", systemImage: "arrowshape.turn.up.left")
+                                        .font(.system(size: 10))
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.rmMuted)
+                                .disabled(!state.isLoggedIn || OtherSources.isOther(d.id))
+                                if let rc = c.replyCount, rc > 0 {
+                                    Text("\(rc) 条回复").font(.system(size: 10)).foregroundStyle(Color.rmMuted)
+                                }
+                            }
+                            .padding(.top, 2)
                         }
                         Spacer(minLength: 0)
                     }
