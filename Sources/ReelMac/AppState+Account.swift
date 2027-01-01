@@ -68,6 +68,7 @@ extension AppState {
                 }
                 self.favorites = self.store.favorites()
                 self.historyItems = self.store.history()
+                self.refreshResumePromptFromHistoryIfNeeded()
                 self.syncMenuConfig()
                 StartupTrace.mark("accountLoaded")
             }
