@@ -121,6 +121,7 @@ public final class AppState: ObservableObject {
     @Published public var notice: String?
     @Published public var playbackRecoveryTrace: [String] = []
     @Published public var lightsOff = false
+    @Published public var resumePrompt: LastPlayback?
     @Published public var remoteURL: URL?
     @Published public var remoteConnected = false
 
@@ -362,9 +363,17 @@ public final class AppState: ObservableObject {
                                          positionMs: Int(ms), durationMs: Int(durationMs))
                 let store = self.store
                 let refreshHistory = self.path.last?.isPlayer != true
+                let stateNow = self.engine.state
+                let activeNow = stateNow == .playing || stateNow == .paused || stateNow == .buffering || stateNow == .loading
+                let lastPlay = activeNow ? LastPlayback(
+                    seriesId: detail.id, title: detail.title, cover: detail.cover ?? "",
+                    episodeIndex: max(0, self.engine.meta.episodeIndex), episodeNumber: ep.index,
+                    positionMs: Int64(max(0, ms)), updatedAt: now
+                ) : nil
                 Task.detached { [weak self] in
                     guard let self else { return }
                     store.recordProgress(entry)
+                    if let lastPlay { LastPlaybackStore.save(lastPlay) }
                     if refreshHistory {
                         let items = store.history()
                         await MainActor.run { self.historyItems = items }

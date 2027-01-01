@@ -21,6 +21,7 @@ extension AppState {
         setupCastReceiverIfNeeded()
         if prefs.castReceiverEnabled { startCastReceiver() }
         syncMenuConfig()
+        loadResumePromptIfNeeded()
         startCareTimer()
         if coreUpdateCancellable == nil {
             coreUpdateCancellable = coreUpdate.objectWillChange.sink { [weak self] _ in

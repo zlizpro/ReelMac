@@ -148,6 +148,9 @@ public struct RootView: View {
         .sheet(item: $state.castPairRequest) { req in
             CastPairPromptView(state: state, request: req)
         }
+        .sheet(item: $state.resumePrompt) { item in
+            ResumePlaybackPromptView(state: state, item: item)
+        }
         .overlay {
             if state.castSession != nil {
                 CastPlayerOverlay(state: state)
