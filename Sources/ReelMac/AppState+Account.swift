@@ -69,6 +69,8 @@ extension AppState {
                 self.favorites = self.store.favorites()
                 self.historyItems = self.store.history()
                 self.refreshResumePromptFromHistoryIfNeeded()
+                self.cloudRefreshInFlight = false
+                self.lastCloudRefreshAt = Date().timeIntervalSince1970
                 self.syncMenuConfig()
                 StartupTrace.mark("accountLoaded")
             }
@@ -221,5 +223,38 @@ extension AppState {
         warmOrder.removeAll()
         PageCache.remove(key: "me")
         showNotice("已退出登录")
+    }
+}
+
+
+extension AppState {
+    /// 官方历史/收藏定时或回到前台时静默拉取（默认最多每 60 秒一次，定时 5 分钟）。
+    public func startCloudRefresh() {
+        if cloudRefreshTimer == nil {
+            let timer = Timer(timeInterval: 300, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard NSApp.isActive else { return }
+                    self?.refreshCloudLibraryIfNeeded()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            cloudRefreshTimer = timer
+        }
+        if cloudRefreshObserver == nil {
+            cloudRefreshObserver = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor in self?.refreshCloudLibraryIfNeeded() }
+            }
+        }
+    }
+
+    public func refreshCloudLibraryIfNeeded(force: Bool = false) {
+        guard isLoggedIn, !cloudRefreshInFlight else { return }
+        let now = Date().timeIntervalSince1970
+        if !force && now - lastCloudRefreshAt < 60 { return }
+        cloudRefreshInFlight = true
+        lastCloudRefreshAt = now
+        loadAccount()
     }
 }

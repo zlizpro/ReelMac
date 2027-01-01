@@ -43,6 +43,7 @@ extension AppState {
         startSourcePolicyPolling()
         startPendingSyncTimer()
         loadAccount()
+        startCloudRefresh()
         do {
             let catalog = self.catalog
             async let h: HomeResponse = Task.detached { try catalog.home() }.value
@@ -75,6 +76,10 @@ extension AppState {
         sourcePolicyTask = nil
         pendingSyncTimer?.invalidate()
         pendingSyncTimer = nil
+        cloudRefreshTimer?.invalidate()
+        cloudRefreshTimer = nil
+        if let cloudRefreshObserver { NotificationCenter.default.removeObserver(cloudRefreshObserver) }
+        cloudRefreshObserver = nil
         preview.cancel()
         stopCastReceiver()
         remote.stop()

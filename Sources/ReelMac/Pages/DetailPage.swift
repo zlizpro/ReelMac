@@ -215,6 +215,11 @@ public struct SeriesDetailView: View {
                                 Label("续播第 \(resume.episodeIndex) 集 · \(resumeTimeText(resume.positionMs))", systemImage: "clock.arrow.circlepath")
                             }
                             .buttonStyle(RMGhostButtonStyle())
+                        } else if let resume, resume.episodeIndex > 0,
+                                  d.episodes.contains(where: { $0.index == resume.episodeIndex && $0.locked == true }) {
+                            Text("上次看到第 \(resume.episodeIndex) 集（当前不可免费播放）")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color.rmMuted)
                         }
                     } else if OtherSources.isOther(d.id) || !d.episodes.isEmpty {
                         Text("暂无可免费播放的分集")

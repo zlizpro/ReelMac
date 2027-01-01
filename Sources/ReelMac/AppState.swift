@@ -246,6 +246,10 @@ public final class AppState: ObservableObject {
     var lastProgressEpisodeKey = ""
     var commentsContextSeriesID = ""
     var commentsContextVid = ""
+    var cloudRefreshInFlight = false
+    var lastCloudRefreshAt: TimeInterval = 0
+    var cloudRefreshTimer: Timer?
+    var cloudRefreshObserver: NSObjectProtocol?
      var lastOutroSkippedKey = ""
      var openSeriesToken = 0
      var playRequestToken = 0
