@@ -84,6 +84,59 @@ extension AppState {
     public func runSearch(_ q: String) { search.runSearch(q) }
     public func loadMoreSearch() { search.loadMore() }
 
+    func applyCommentPage(_ res: CommentResponse, seriesID: String, vid: String, append: Bool) {
+        if append {
+            let existing = Set(comments.map(\.id))
+            comments.append(contentsOf: res.items.filter { !existing.contains($0.id) })
+        } else {
+            comments = res.items
+        }
+        commentsCursor = res.cursor
+        commentsHasMore = res.hasMore ?? false
+        commentsTotal = res.total
+        commentsContextSeriesID = seriesID
+        commentsContextVid = vid
+        commentsLoadingMore = false
+        syncMenuConfig()
+    }
+
+    func clearCommentsState() {
+        comments = []
+        commentsCursor = nil
+        commentsHasMore = false
+        commentsTotal = nil
+        commentsLoadingMore = false
+        commentsContextSeriesID = ""
+        commentsContextVid = ""
+    }
+
+    public func loadMoreComments() {
+        guard !commentsLoadingMore, commentsHasMore,
+              let cursor = commentsCursor, !cursor.isEmpty,
+              !commentsContextSeriesID.isEmpty, !commentsContextVid.isEmpty,
+              !OtherSources.isOther(commentsContextSeriesID) else { return }
+        commentsLoadingMore = true
+        let c = catalog
+        let sid = commentsContextSeriesID
+        let vid = commentsContextVid
+        Task.detached { [weak self] in
+            let res = try? c.comments(id: sid, vid: vid, cursor: cursor)
+            await MainActor.run {
+                guard let self else { return }
+                guard self.commentsContextSeriesID == sid, self.commentsContextVid == vid else {
+                    self.commentsLoadingMore = false
+                    return
+                }
+                if let res {
+                    self.applyCommentPage(res, seriesID: sid, vid: vid, append: true)
+                } else {
+                    self.commentsLoadingMore = false
+                    self.showNotice("加载更多评论失败", seconds: 2.2)
+                }
+            }
+        }
+    }
+
     /// 当前真正的播放上下文：独立播放窗口优先 playbackDetail，不用主窗口可能已经切走的 detail。
     func currentEngagementContext() -> (seriesID: String, vid: String, episodeIndex: Int, episodeNo: Int, duration: Int)? {
         guard let d = playbackDetail ?? detail else { return nil }
@@ -112,7 +165,7 @@ extension AppState {
                 let res = try c.comments(id: ctx.seriesID, vid: ctx.vid)
                 await MainActor.run {
                     if (self.playbackDetail?.id ?? self.detail?.id) == ctx.seriesID {
-                        self.comments = res.items
+                        self.applyCommentPage(res, seriesID: ctx.seriesID, vid: ctx.vid, append: false)
                     }
                     self.showNotice("评论已发送")
                     self.syncMenuConfig()

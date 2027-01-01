@@ -19,7 +19,7 @@ extension AppState {
                 seasons = []
                 gears = []
                 danmaku = []
-                comments = []
+                clearCommentsState()
                 path = [.detail(id)]
                 if startAt > 0 { showNotice("从上次观看位置继续") }
             } catch {
@@ -33,7 +33,7 @@ extension AppState {
             seasons = warm.seasons
             gears = []
             danmaku = []
-            comments = []
+            clearCommentsState()
             path = [.detail(id)]
             if let firstVid = warm.detail.episodes.first?.vid, !firstVid.isEmpty {
                 loadFirstComments(seriesId: warm.detail.id, firstVid: firstVid, token: token)
@@ -53,7 +53,7 @@ extension AppState {
             storeWarmDetail(id: id, detail: d, seasons: ss ?? [])
             gears = []
             danmaku = []
-            comments = []
+            clearCommentsState()
             path = [.detail(id)]
             // 首集评论异步加载，避免在主线程做核心/网络调用造成打开详情卡顿。
             if let firstVid = d.episodes.first?.vid, !firstVid.isEmpty {
@@ -69,11 +69,11 @@ extension AppState {
         let c = catalog
         Task.detached { [weak self] in
             guard let self else { return }
-            let items = (try? c.comments(id: seriesId, vid: firstVid))?.items ?? []
+            let res = try? c.comments(id: seriesId, vid: firstVid)
             await MainActor.run {
                 guard self.openSeriesToken == token, self.detail?.id == seriesId else { return }
-                self.comments = items
-                self.syncMenuConfig()
+                if let res { self.applyCommentPage(res, seriesID: seriesId, vid: firstVid, append: false) }
+                else { self.clearCommentsState(); self.syncMenuConfig() }
             }
         }
     }
@@ -264,8 +264,8 @@ extension AppState {
                       self.engine.meta.episodeIndex == episodeIndex else { return }
                 if let expected = expectedSeriesID, (self.playbackDetail?.id ?? self.detail?.id) != expected { return }
                 self.danmaku = dm?.items ?? []
-                self.comments = cm?.items ?? []
-                self.syncMenuConfig()
+                if let cm { self.applyCommentPage(cm, seriesID: seriesID, vid: vid, append: false) }
+                else { self.clearCommentsState(); self.syncMenuConfig() }
             }
         }
     }
@@ -332,7 +332,7 @@ extension AppState {
         lastOutroSkippedKey = ""
         if OtherSources.isOther(d.id) {
             danmaku = []
-            comments = []
+            clearCommentsState()
             return
         }
         guard meta.episodeIndex >= 0, meta.episodeIndex < d.episodes.count else { return }
@@ -346,8 +346,8 @@ extension AppState {
                 guard self.detail?.id == d.id,
                       self.engine.meta.episodeIndex == meta.episodeIndex else { return }
                 self.danmaku = dm?.items ?? []
-                self.comments = cm?.items ?? []
-                self.syncMenuConfig()
+                if let cm { self.applyCommentPage(cm, seriesID: d.id, vid: ep.vid, append: false) }
+                else { self.clearCommentsState(); self.syncMenuConfig() }
             }
         }
     }

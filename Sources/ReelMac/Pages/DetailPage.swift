@@ -289,11 +289,11 @@ public struct SeriesDetailView: View {
 
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("热门评论 \(state.comments.count) 条")
+                Text("热门评论 \(state.commentsTotal ?? state.comments.count) 条")
                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
                 Spacer()
                 if state.comments.count > 3 {
-                    Button(showAllComments ? "收起" : "展开全部 \(state.comments.count) 条") {
+                    Button(showAllComments ? "收起" : "展开全部 \(state.commentsTotal ?? state.comments.count) 条") {
                         showAllComments.toggle()
                     }
                     .buttonStyle(RMGhostButtonStyle())
@@ -319,6 +319,18 @@ public struct SeriesDetailView: View {
                     if c.id != visible.last?.id {
                         Rectangle().fill(Color.rmBorder).frame(height: 1)
                     }
+                }
+                if state.commentsHasMore {
+                    HStack {
+                        Spacer()
+                        Button(state.commentsLoadingMore ? "加载中…" : "加载更多评论") {
+                            state.loadMoreComments()
+                        }
+                        .buttonStyle(RMGhostButtonStyle())
+                        .disabled(state.commentsLoadingMore)
+                        Spacer()
+                    }
+                    .padding(.top, 8)
                 }
                 let commentsDisabled = !state.isLoggedIn || OtherSources.isOther(d.id)
                 HStack(spacing: 8) {

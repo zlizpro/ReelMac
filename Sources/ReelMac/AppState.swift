@@ -102,6 +102,10 @@ public final class AppState: ObservableObject {
     @Published public var gears: [Gear] = []
     @Published public var danmaku: [DanmakuItem] = []
     @Published public var comments: [CommentItem] = []
+    @Published public var commentsCursor: String?
+    @Published public var commentsHasMore = false
+    @Published public var commentsLoadingMore = false
+    @Published public var commentsTotal: Int?
     public var searchQuery: String { search.query }
     public var searchResults: [Series] { search.results }
     public var searchMore: Bool { search.more }
@@ -239,6 +243,8 @@ public final class AppState: ObservableObject {
     var lastProgressPersistAt: TimeInterval = 0
     var lastProgressReportAt: TimeInterval = 0
     var lastProgressEpisodeKey = ""
+    var commentsContextSeriesID = ""
+    var commentsContextVid = ""
      var lastOutroSkippedKey = ""
      var openSeriesToken = 0
      var playRequestToken = 0

@@ -224,7 +224,7 @@ extension AppState {
                     ])
                     let refreshed = try? c.comments(id: id, vid: vid)
                     await MainActor.run {
-                        if let refreshed { self.comments = refreshed.items }
+                        if let refreshed { self.applyCommentPage(refreshed, seriesID: id, vid: vid, append: false) }
                         self.showNotice("评论已发送")
                         self.syncMenuConfig()
                         cont.resume(returning: ["ok": true, "result": res])

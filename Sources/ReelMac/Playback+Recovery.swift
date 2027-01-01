@@ -148,7 +148,7 @@ extension AppState {
                 self.playbackDetail = newDetail
                 self.gears = []
                 self.danmaku = []
-                self.comments = []
+                self.clearCommentsState()
                 self.path = [.detail(newDetail.id), .player(newDetail.id)]
                 self.recordPlaybackTrace("换源成功：\(newDetail.title)")
                 self.showNotice("已切换到\(OtherSources.sourceLabel(forSeriesID: newDetail.id) ?? "其他片源")：\(newDetail.title)")
