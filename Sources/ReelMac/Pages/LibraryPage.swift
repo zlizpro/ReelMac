@@ -174,7 +174,7 @@ public struct DownloadsPageView: View {
         state.downloadTasks.filter { $0.status == "completed" }.count
     }
 
-    private var mergeableSeries: [(id: String, title: String, count: Int)] {
+    private var ownedSeries: [(id: String, title: String, count: Int)] {
         var map: [String: (String, Int)] = [:]
         for t in state.downloadTasks where t.status == "completed" {
             let id = t.seriesId ?? ""
@@ -182,9 +182,12 @@ public struct DownloadsPageView: View {
             let old = map[id] ?? (t.seriesTitle ?? id, 0)
             map[id] = (old.0, old.1 + 1)
         }
-        return map.filter { $0.value.1 >= 2 }
-            .map { (id: $0.key, title: $0.value.0, count: $0.value.1) }
+        return map.map { (id: $0.key, title: $0.value.0, count: $0.value.1) }
             .sorted { $0.title < $1.title }
+    }
+
+    private var mergeableSeries: [(id: String, title: String, count: Int)] {
+        ownedSeries.filter { $0.count >= 2 }
     }
 
     public var body: some View {
@@ -219,18 +222,20 @@ public struct DownloadsPageView: View {
                                 .buttonStyle(RMGhostButtonStyle())
                         }
                     }
-                    if !mergeableSeries.isEmpty {
+                    if !ownedSeries.isEmpty {
                         HStack(spacing: 8) {
-                            Text("整剧合并").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.rmSecondary)
-                            ForEach(mergeableSeries, id: \.id) { item in
-                                Button("合并 \(item.title)（\(item.count) 集）") {
-                                    state.mergeDownloadSeries(seriesId: item.id, seriesTitle: item.title)
+                            if !mergeableSeries.isEmpty {
+                                Text("整剧合并").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.rmSecondary)
+                                ForEach(mergeableSeries, id: \.id) { item in
+                                    Button("合并 \(item.title)（\(item.count) 集）") {
+                                        state.mergeDownloadSeries(seriesId: item.id, seriesTitle: item.title)
+                                    }
+                                    .buttonStyle(RMGhostButtonStyle())
                                 }
-                                .buttonStyle(RMGhostButtonStyle())
                             }
                             Menu("导出 / 检查") {
-                                ForEach(mergeableSeries, id: \.id) { item in
-                                    Button("导出《\(item.title)》弹幕/评论") {
+                                ForEach(ownedSeries, id: \.id) { item in
+                                    Button("导出《\(item.title)》弹幕/评论（\(item.count) 集）") {
                                         state.exportDownloadSidecars(seriesId: item.id, seriesTitle: item.title)
                                     }
                                     Button("检查《\(item.title)》缺失集/文件") {

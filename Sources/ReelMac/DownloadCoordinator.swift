@@ -96,6 +96,10 @@ public final class DownloadCoordinator: ObservableObject {
     }
 
     public func addDownload(detail: Detail, episodes: [DetailEpisode], quality: String) {
+        guard !OtherSources.isOther(detail.id) else {
+            onNotice("当前片源暂不支持下载", 2.4)
+            return
+        }
         guard !episodes.isEmpty else { return }
         let c = catalog
         let items: [[String: Any]] = episodes.map { ep in

@@ -35,6 +35,7 @@ public struct SeriesDetailView: View {
     @State private var commentDraft = ""
     @State private var showEmojiPicker = false
     @State private var showDownloadOptions = false
+    @State private var showAllComments = false
     @State private var showEpisodePicker = false
 
     private var loading: Bool { state.detail?.id != seriesID }
@@ -287,10 +288,20 @@ public struct SeriesDetailView: View {
         }
 
         VStack(alignment: .leading, spacing: 10) {
-            Text("热门评论 \(state.comments.count) 条")
-                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
+            HStack(spacing: 8) {
+                Text("热门评论 \(state.comments.count) 条")
+                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.rmText)
+                Spacer()
+                if state.comments.count > 3 {
+                    Button(showAllComments ? "收起" : "展开全部 \(state.comments.count) 条") {
+                        showAllComments.toggle()
+                    }
+                    .buttonStyle(RMGhostButtonStyle())
+                }
+            }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(state.comments.prefix(3))) { c in
+                let visible = showAllComments ? Array(state.comments) : Array(state.comments.prefix(3))
+                ForEach(visible) { c in
                     HStack(alignment: .top, spacing: 10) {
                         Text(String((c.user ?? "观").prefix(1)))
                             .font(.system(size: 10, weight: .medium))
@@ -305,7 +316,7 @@ public struct SeriesDetailView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.vertical, 8)
-                    if c.id != state.comments.prefix(3).last?.id {
+                    if c.id != visible.last?.id {
                         Rectangle().fill(Color.rmBorder).frame(height: 1)
                     }
                 }
