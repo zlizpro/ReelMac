@@ -172,6 +172,9 @@ struct ContinueCard: View {
             .frame(width: 218, alignment: .leading)
         }
         .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { state.prefetchDetailForContinue(item.seriesId) }
+        }
     }
 
     private func play() {

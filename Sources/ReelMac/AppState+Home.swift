@@ -139,22 +139,29 @@ extension AppState {
         }
     }
 
-    /// 首个可能点击项（继续观看第一部或 hero 第一部）180ms 后预热详情/分集/播放信息。
+    /// 预热继续观看前几部和 hero 首部的详情/分集/播放信息，降低点击等待。
     func warmFirstClick() {
-        let id: String? = historyItems.first?.seriesId
-            ?? homeDeck.hero.first?.id
-            ?? home?.forYou.items.first?.id
-            ?? rankItems.first?.id
-        guard let id, !id.isEmpty, !OtherSources.isOther(id) else { return }
-        if warmDetailLookup(id) != nil { return }
+        var ids: [String] = historyItems.prefix(3).map(\.seriesId)
+        if let hero = homeDeck.hero.first?.id ?? home?.forYou.items.first?.id ?? rankItems.first?.id {
+            ids.append(hero)
+        }
+        var seen = Set<String>()
+        for id in ids where !id.isEmpty && !seen.contains(id) {
+            seen.insert(id)
+            prefetchDetailForContinue(id)
+        }
+    }
+
+    public func prefetchDetailForContinue(_ id: String) {
+        guard !id.isEmpty, !OtherSources.isOther(id), warmDetailLookup(id) == nil else { return }
         let c = catalog
+        let quality = prefs.quality
         Task.detached { [weak self] in
             guard let self else { return }
-            try? await Task.sleep(nanoseconds: 180_000_000)
             guard let detail = try? c.detail(id: id) else { return }
             let seasons = (try? c.seasons(id: id)) ?? []
             if let ep = detail.episodes.first, !ep.vid.isEmpty {
-                _ = try? c.play(vid: ep.vid)
+                _ = try? c.play(vid: ep.vid, quality: quality)
             }
             await MainActor.run {
                 self.storeWarmDetail(id: id, detail: detail, seasons: seasons)

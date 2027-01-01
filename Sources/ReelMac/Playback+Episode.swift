@@ -46,11 +46,8 @@ extension AppState {
             let c = catalog
             let d = try await Task.detached { try c.detail(id: id) }.value
             guard token == openSeriesToken else { return }
-            let ss = try? await Task.detached { try c.seasons(id: id) }.value
-            guard token == openSeriesToken else { return }
             detail = d
-            seasons = ss ?? []
-            storeWarmDetail(id: id, detail: d, seasons: ss ?? [])
+            seasons = []
             gears = []
             danmaku = []
             clearCommentsState()
@@ -60,6 +57,15 @@ extension AppState {
                 loadFirstComments(seriesId: d.id, firstVid: firstVid, token: token)
             }
             if startAt > 0 { showNotice("从上次观看位置继续") }
+            // 季信息不阻塞详情/继续观看：后台补齐，随后更新缓存
+            Task.detached { [weak self] in
+                let ss = (try? c.seasons(id: id)) ?? []
+                await MainActor.run {
+                    guard let self, self.openSeriesToken == token, self.detail?.id == id else { return }
+                    self.seasons = ss
+                    self.storeWarmDetail(id: id, detail: d, seasons: ss)
+                }
+            }
         } catch {
             if token == openSeriesToken { setErrorMessage(error.localizedDescription) }
         }
