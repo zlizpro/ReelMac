@@ -20,10 +20,16 @@ struct WindowAccessor: NSViewRepresentable {
 /// 独立播放器窗口：共享主 AppState/PlaybackEngine，按视频方向自动定尺寸并锁定宽高比。
 struct IndependentPlayerView: View {
     @ObservedObject public var state: AppState
+    @ObservedObject private var engine: PlaybackEngine
     @Environment(\.openWindow) private var openWindow
     @State private var window: NSWindow?
     @State private var appliedAspect: CGFloat = 0
     @State private var didPosition = false
+
+    init(state: AppState) {
+        self.state = state
+        self._engine = ObservedObject(wrappedValue: state.engine)
+    }
 
     var body: some View {
         PlayerContainerView(state: state, inIndependentWindow: true)
@@ -49,7 +55,7 @@ struct IndependentPlayerView: View {
                 guard inside, NSApp.isActive, let window, !window.isKeyWindow else { return }
                 window.makeKey()
             }
-            .onChange(of: state.engine.presentationSize) { _ in
+            .onChange(of: engine.presentationSize) { _ in
                 adaptWindow(force: false)
             }
             .onChange(of: state.engine.meta.title) { _ in updateWindowTitle() }
@@ -140,7 +146,7 @@ struct IndependentPlayerView: View {
 
     private func adaptWindow(force: Bool) {
         guard let window else { return }
-        let ratio = state.engine.videoAspectRatio ?? (9.0 / 16.0)
+        let ratio = engine.videoAspectRatio ?? (9.0 / 16.0)
         guard ratio.isFinite, ratio > 0.1, ratio < 10 else { return }
         if !force, abs(ratio - appliedAspect) < 0.01 { return }
         let first = appliedAspect == 0
@@ -150,19 +156,23 @@ struct IndependentPlayerView: View {
         let screen = window.screen ?? NSScreen.main
         let visible = screen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
         let compact = state.autoDetachedCompact
-        let maxW = visible.width * (compact ? 0.36 : 0.72)
-        let maxH = visible.height * (compact ? 0.42 : 0.84)
+        let maxW = visible.width * (compact ? 0.50 : 0.80)
+        let maxH = visible.height * (compact ? 0.72 : 0.88)
         var w = maxW
         var h = w / ratio
         if h > maxH {
             h = maxH
             w = h * ratio
         }
-        w = max(320, min(maxW, w))
-        h = max(240, h)
-        let size = NSSize(width: round(w), height: round(h))
+        // 竖屏短剧按高度受限时，给一个可读的最小宽度；仍保持视频比例不拉伸
+        let minW: CGFloat = compact ? 340 : 420
+        let minH: CGFloat = compact ? 240 : 280
+        if w < minW { w = minW; h = w / ratio }
+        if h < minH { h = minH; w = h * ratio }
+        if h > maxH { h = maxH; w = h * ratio }
+        let size = NSSize(width: max(320, round(w)), height: max(240, round(h)))
         window.setContentSize(size)
-        if first || !didPosition || force {
+        if first || !didPosition || force || compact {
             if compact {
                 var frame = window.frame
                 let margin: CGFloat = 18
